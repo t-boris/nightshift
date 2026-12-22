@@ -10,10 +10,15 @@
 !.env.example
 *.pem
 *.p12
+*.pfx
 *.key
+
+# Local NightShift state, customer workspaces and artifacts
+/.nightshift/
 
 # Working data
 *.db
+*.db-journal
 *.db-shm
 *.db-wal
 *.sqlite*
