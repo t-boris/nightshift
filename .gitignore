@@ -1,0 +1,20 @@
+# Local editor and workspace state
+.dde/
+.DS_Store
+.idea/
+.vscode/
+
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.p12
+*.key
+
+# Working data
+*.db
+*.db-shm
+*.db-wal
+*.sqlite*
+*.log
