@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 // Native headless executor (F11). Runs on the owner's computer with the owner's installed tools.
+import { fileURLToPath } from 'node:url'
+import { execFile, spawn } from 'node:child_process'
 import { hostname } from 'node:os'
 import { basename, join, resolve } from 'node:path'
-import { execFile } from 'node:child_process'
 import { existsSync, rmSync, writeFileSync } from 'node:fs'
 import { assertSafeSite } from '../shared/protocol.mjs'
 import { DEFAULT_DESTINATIONS } from '../shared/agents.mjs'
 import { AGENTS } from './agents/index.mjs'
 import { capabilities, probe } from './capabilities.mjs'
+import * as model from './model.mjs'
 import * as recordings from './recordings.mjs'
 import { callService, ExecutorClient, pauseFile, repositoryId } from './client.mjs'
 import { serveMcp } from './mcp.mjs'
@@ -42,6 +44,7 @@ const USAGE = `Usage: npm run executor -- <command>
   record stop | list [--json] | retry <id>    Stop recording, show what is kept, try again
   record spaces [--json]                      Show the discovery spaces
   record model <ggml file> [--vad <file>]     The local speech model to transcribe with
+  record model download [--background]        Download the speech model NightShift recommends
   worktree list                               Show task worktrees kept on this computer
   limits [--slots <1-8>] [--hours <HH:MM-HH:MM>|always] [--agents <id,...>|any]
                                               What this computer may run, shown on the site too
@@ -97,6 +100,8 @@ async function readStatus (withTools) {
     recordings: recordings.list(home).slice(-20).reverse()
       .map(({ id, title, state, erasure, note }) => ({ id, title, state, erasure, note })),
     speechModel: recordings.modelPath(home),
+    modelSize: model.published().size,
+    modelDownload: model.downloadState(home),
     repositories: readJson(files.repositories, []),
     workspace: workspaceOf(home).path,
     worktrees: worktrees().map(({ worktree, ...rest }) => rest),
@@ -188,6 +193,26 @@ const waits = () => runningPid(home)
 const commands = {
   async record ([action, ...args]) {
     const flag = text => { const at = args.indexOf(text); if (at >= 0) args.splice(at, 1); return at >= 0 }
+    if (action === 'model' && args[0] === 'download') {
+      if (flag('--background')) {
+        const running = model.downloadState(home)
+        if (running && !running.error) {
+          throw new Error('The model is already being downloaded')
+        }
+        // Its own process, so that the app is free and may even be closed meanwhile.
+        const child = spawn(process.execPath, [fileURLToPath(import.meta.url), 'record', 'model', 'download'],
+          { detached: true, stdio: 'ignore' })
+        model.noteDownload(home, child.pid)
+        child.unref()
+        return console.log('Downloading the speech model')
+      }
+      let shown = -1
+      const path = await model.download(home, (received, total) => {
+        const percent = Math.floor(received / total * 100)
+        if (percent !== shown) console.log(`${(shown = percent)}%`)
+      })
+      return console.log(`Saved ${path}`)
+    }
     if (action === 'model') {
       const vad = option(args, '--vad')
       if (!args[0] || !existsSync(args[0])) throw new Error('Give the path of a ggml model file')

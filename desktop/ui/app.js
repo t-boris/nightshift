@@ -110,6 +110,17 @@ function renderRecordings (s, usable) {
   $('dictate').disabled = $('record-call').disabled = Boolean(s.recording) || !$('space').value
   $('add-recording').disabled = !$('space').value
   $('model').textContent = s.speechModel ?? 'not set'
+  const download = s.modelDownload
+  const loading = Boolean(download && !download.error)
+  const megabytes = `${Math.round(s.modelSize / 1e6)} MB`
+  // The offer goes once NightShift holds its own copy.
+  $('download-model').hidden = Boolean(s.speechModel?.startsWith(s.home))
+  $('download-model').disabled = loading
+  $('download-model').textContent = loading ? 'Downloading…' : download ? 'Continue download' : `Download (${megabytes})`
+  $('download-state').hidden = !download
+  $('download-state').textContent = !download
+    ? ''
+    : download.error ?? `${Math.floor(download.received / download.total * 100)}% of ${megabytes}`
   $('recordings').replaceChildren(...s.recordings.map(r => el('li', {},
     el('div', {}, el('strong', {}, r.title), ` ${r.state === 'recording' ? '● recording' : r.state}`,
       el('small', {}, `${r.erasure === 'verified' ? 'Recording removed' : r.erasure === 'failed' ? 'Removal failed, tried again' : 'Recording kept until transcribed'}${r.note ? ` · ${r.note}` : ''}`)),
@@ -285,6 +296,7 @@ $('add-recording').addEventListener('click', async () => {
   const file = await invoke('pick_file')
   if (file) run(['record', 'add', file, '--space', $('space').value])
 })
+$('download-model').addEventListener('click', () => run(['record', 'model', 'download', '--background']))
 $('choose-model').addEventListener('click', async () => {
   const file = await invoke('pick_file')
   if (file) run(['record', 'model', file])
