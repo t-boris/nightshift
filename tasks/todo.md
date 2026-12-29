@@ -286,6 +286,9 @@ Open: a workflow gate that opens without an agent request sends no push (`announ
 - [x] Computer operations: start and write to the concierge, stop one or all agents, pause and resume
 - [x] Terminal view on the site and in the app; stop an agent from the app
 - [x] Tests 103/103, real-agent check, screenshots
-- [ ] Release, production check, rebuilt app
+- [x] Release, production check, rebuilt app
+
+Review: PR #27, revision b6f2c8b, no schema change. The concierge of the owner's Mac is offered and online.
+Not checked: the signed-in Computers view on production, clicks inside the real app window.
 
 Later: a way to analyse the collected work (export with output, search). The data is kept; no tool reads it yet.

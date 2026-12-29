@@ -2,7 +2,7 @@
 type: feature
 id: agent-terminals-and-computer-operations
 title: Agent terminals and computer operations
-status: in-progress
+status: done
 owner: Boris Tsekinovsky
 created: 2026-12-29
 provenance: Created by an AI agent through MarkView from Owner request, 2026-12-29
