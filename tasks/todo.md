@@ -6,7 +6,7 @@ Source of scope: `docs/backlog.md` (P0.01–P0.11) and the "Build at this stage"
 
 - Keep the documented architecture: Node 22 ESM, PostgreSQL 18, Docker Compose for web and database, a native executor outside the containers, outbound WebSocket, managed `codex app-server`.
 - No new libraries. `pg` stays the only dependency. The WebSocket server side is a small module.
-- `api/health.js` (the Vercel handler) stays unchanged.
+- `api/health.js` was folded into `server/app.mjs` when the whole service became one Vercel function (stage 3).
 
 ## Steps
 

@@ -78,9 +78,12 @@ function checkCompatible (applied, migrations) {
   }
 }
 
-/** True when the database is exactly at this build's revision. */
-export async function schemaIsCurrent (pool, migrations) {
+/**
+ * True when the database has this build's revision. A deployment that cannot migrate also accepts later
+ * revisions: migrations only add, so a rolled back release keeps serving the records written since.
+ */
+export async function schemaIsCurrent (pool, migrations, { allowNewer = false } = {}) {
   const { rows } = await pool.query('SELECT version, checksum FROM schema_migration')
-  return rows.length === migrations.length &&
+  return (allowNewer || rows.length === migrations.length) &&
     migrations.every(m => rows.some(r => r.version === m.version && r.checksum === m.checksum))
 }

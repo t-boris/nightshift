@@ -2,7 +2,6 @@
 // Several instances may share one database.
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
-import health from '../api/health.js'
 import { isLoopbackHost, CHANNEL_PATH } from '../shared/protocol.mjs'
 import { rejectUpgrade } from '../shared/websocket.mjs'
 import * as accounts from './accounts.mjs'
@@ -35,9 +34,20 @@ const COCKPIT = {
   '/style.css': ['web/style.css', 'text/css; charset=utf-8']
 }
 
+/** On Vercel the address is the project's own in production and the deployment's in a preview. */
+function defaultPublicUrl () {
+  if (process.env.PUBLIC_URL) return process.env.PUBLIC_URL
+  const host = process.env.VERCEL_ENV === 'production'
+    ? process.env.VERCEL_PROJECT_PRODUCTION_URL
+    : process.env.VERCEL_URL
+  return host ? `https://${host}` : undefined
+}
+
 export async function createApp ({
   databaseUrl, leaseSeconds = 60, tickMs = 1000, log = console.log, webSocket = true,
-  publicUrl = process.env.PUBLIC_URL, providers = oauth.providersFromEnvironment()
+  publicUrl = defaultPublicUrl(), providers = oauth.providersFromEnvironment(),
+  // Where an instance lives only as long as its requests, it cannot migrate, print secrets or rely on its timer.
+  serverless = Boolean(process.env.VERCEL), revision = process.env.NIGHTSHIFT_REVISION || null
 }) {
   const publicOrigin = publicUrl ? new URL(publicUrl).origin : null
   const pool = createPool(databaseUrl)
@@ -48,9 +58,13 @@ export async function createApp ({
 
   async function prepare () {
     try {
-      await migrate(pool, migrations)
+      if (!serverless) await migrate(pool, migrations)
+      else if (!(await schemaIsCurrent(pool, migrations, { allowNewer: true }))) {
+        throw new Error('The database is behind this build. Run the migration job')
+      }
       ready = true
-      if (!(await accounts.hasAccount(pool))) await printSetupSecret()
+      // Function logs are kept by the host, so a secret never goes there.
+      if (!serverless && !(await accounts.hasAccount(pool))) await printSetupSecret()
     } catch (error) {
       log(`Service is not ready: ${error.message}`)
       if (!closed) retry = setTimeout(prepare, 2000)
@@ -77,6 +91,8 @@ export async function createApp ({
       if (originOf(request) === publicOrigin) response.setHeader('Strict-Transport-Security', 'max-age=31536000')
       const { pathname } = new URL(request.url, 'http://localhost')
       if (pathname === '/api/health') return await readiness(request, response)
+      // What is being served, so a release can be compared with what was meant to be released.
+      if (pathname === '/api/version') return json(response, 200, { revision })
       if (pathname.startsWith('/api/')) {
         if (!ready) {
           response.setHeader('Retry-After', '2')
@@ -154,10 +170,14 @@ export async function createApp ({
     response.writeHead(303, { Location: location, 'Cache-Control': 'no-store' }).end()
   }
 
+  /** Ready means the database answers and has this build's schema. No host, name or error is told. */
   async function readiness (request, response) {
-    const current = ready && await schemaIsCurrent(pool, migrations).catch(() => false)
-    if (!current) return json(response, 503, { ready: false })
-    await health(request, response)
+    if (request.method !== 'GET') {
+      response.setHeader('Allow', 'GET')
+      return json(response, 405, {})
+    }
+    const current = ready && await schemaIsCurrent(pool, migrations, { allowNewer: serverless }).catch(() => false)
+    json(response, current ? 200 : 503, { ready: current })
   }
 
   /**
