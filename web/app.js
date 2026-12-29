@@ -84,15 +84,51 @@ async function refresh () {
   timer = setTimeout(refresh, POLL_MS)
 }
 
+const AGENT_NAMES = { codex: 'Codex', claude: 'Claude Code', copilot: 'GitHub Copilot', antigravity: 'Antigravity', cline: 'Cline' }
+const agentName = id => AGENT_NAMES[id] ?? id ?? 'The agent'
+
+/** The agents of the computer that holds the chosen folder, with why one cannot be used there. */
+function agentChoices (repositoryId) {
+  const repository = overview.repositories.find(r => r.id === repositoryId)
+  const agents = overview.devices.find(d => d.id === repository?.device_id)?.agents ?? []
+  return agents.filter(a => a.found).map(a => ({
+    ...a,
+    blocked: !a.available
+      ? a.reason
+      : repository.destinations.includes(a.destination) ? null : `the folder does not permit "${a.destination}"`
+  }))
+}
+
+function renderAgents () {
+  const choices = agentChoices($('repository').value)
+  draw('agents', [$('repository').value, choices], () => {
+    const current = $('agent').value
+    $('agent').replaceChildren(...(choices.length ? choices : [{ id: 'codex', name: 'Codex' }]).map(a =>
+      el('option', { value: a.id }, a.blocked ? `${a.name} (blocked)` : a.name)))
+    const usable = choices.find(a => !a.blocked)?.id
+    $('agent').value = choices.some(a => a.id === current) ? current : usable ?? $('agent').options[0]?.value
+    agentNote()
+  })
+}
+
+function agentNote () {
+  const chosen = agentChoices($('repository').value).find(a => a.id === $('agent').value)
+  const text = chosen && (chosen.blocked
+    ? `${chosen.name} cannot start here: ${chosen.blocked}. A task stays queued until that changes.`
+    : `${chosen.name} sends project material to ${chosen.destination}.${chosen.limited ? ` ${chosen.limited}.` : ''}`)
+  $('agent-note').hidden = !text
+  $('agent-note').textContent = text ?? ''
+}
+
 /** What the agent is doing, from the last step the computer confirmed. */
 function stepLabel (item) {
   if (item.status === 'cancelling') return 'Stopping'
   if (item.approvals.length) return 'Waiting for your decision'
   return {
     started: 'Preparing the worktree',
-    turn_started: 'Codex is working',
-    approval_requested: 'Codex is working',
-    approval_resolved: 'Codex is working',
+    turn_started: `${agentName(item.agent)} is working`,
+    approval_requested: `${agentName(item.agent)} is working`,
+    approval_resolved: `${agentName(item.agent)} is working`,
     test_started: 'Running the test command',
     test_finished: 'Saving the result'
   }[item.step] ?? 'Waiting for the computer to start'
@@ -111,7 +147,7 @@ function activityCard (item) {
     el('div', { class: 'activity-head' },
       el('button', { class: 'plain', onclick: () => select(item.id) }, `#${item.number} ${item.instruction.slice(0, 80)}`),
       el('span', { class: `badge ${item.approvals.length ? 'waiting' : item.status}` }, stepLabel(item))),
-    el('small', {}, `Codex on ${item.device} · ${item.repository}${item.branch ? ` · ${item.branch}` : ''} · started ${new Date(item.started_at).toLocaleTimeString()}`),
+    el('small', {}, `${agentName(item.agent)} on ${item.device} · ${item.repository}${item.branch ? ` · ${item.branch}` : ''} · started ${new Date(item.started_at).toLocaleTimeString()}`),
     outputLine(item.output),
     ...item.approvals.map(a => approvalCard(item, a)),
     item.status !== 'cancelling' && el('div', { class: 'actions' },
@@ -133,7 +169,14 @@ function renderOverview () {
           el('span', { class: `badge ${device.online ? 'succeeded' : 'waiting'}` }, device.online ? 'online' : 'offline'),
           device.online && !device.accepting && el('span', { class: 'badge waiting' }, 'paused'),
           el('small', {}, `${device.platform}${device.online && device.transport === 'https' ? ' · HTTPS requests' : ''}`),
-          el('button', { class: 'plain danger', onclick: () => revoke(device) }, 'Revoke')))
+          el('button', { class: 'plain danger', onclick: () => revoke(device) }, 'Revoke'),
+          device.agents && el('details', {}, el('summary', {}, `Agents: ${device.agents.filter(a => a.available).length} ready`),
+            el('ul', { class: 'agents' }, device.agents.map(a => el('li', {},
+              el('strong', {}, a.name), ' ',
+              el('span', { class: `badge ${a.available ? 'succeeded' : 'waiting'}` }, a.available ? 'ready' : 'blocked'),
+              el('small', {}, a.found
+                ? `${a.version ?? 'unknown version'} · sends to ${a.destination}${a.reason ? ` · ${a.reason}` : ''}${a.limited ? ` · ${a.limited}` : ''}`
+                : 'not installed')))))))
       : [el('p', { class: 'hint' }, 'No computer is paired.')]))
   })
 
@@ -144,6 +187,7 @@ function renderOverview () {
     if (repositories.some(r => r.id === current)) $('repository').value = current
     $('no-repositories').hidden = repositories.length > 0
   })
+  renderAgents()
 
   const listed = found ?? tasks
   draw('tasks', [listed, selected], () => {
@@ -193,9 +237,10 @@ function waitingNote (task) {
 function approvalCard (task, approval) {
   const d = approval.detail
   return el('div', { class: 'approval' },
-    el('h3', {}, approval.kind === 'command' ? 'Codex asks to run a command' : 'Codex asks to change files'),
+    el('h3', {}, `${agentName(task.agent)} asks to ${approval.kind === 'command' ? 'run a command' : 'change files'}`),
     d.command && el('pre', {}, d.command),
     d.files?.length && el('pre', {}, d.files.join('\n')),
+    d.input && el('pre', {}, JSON.stringify(d.input, null, 2)),
     d.network && el('p', {}, `Network access: ${d.network.protocol}://${d.network.host}`),
     d.grantRoot && el('p', {}, `Requested write access: ${d.grantRoot}`),
     d.cwd && el('small', {}, `in ${d.cwd}`),
@@ -215,7 +260,8 @@ function resend (task) {
       headers: { 'Idempotency-Key': task.request_key },
       body: {
         repositoryId: task.repository_id, instruction: task.instruction,
-        testCommand: task.test_command, baseRef: task.base_ref
+        testCommand: task.test_command, baseRef: task.base_ref,
+        ...(task.agent === 'codex' ? {} : { agent: task.agent })
       }
     })
     alertLine(result.existing ? 'Same request key: the original task was returned, nothing new was created' : 'Task created')
@@ -226,11 +272,11 @@ function eventLine ({ kind, body, disposition }) {
   const d = body.data ?? {}
   const text = {
     started: `Worktree created on ${d.branch}`,
-    turn_started: 'Codex turn started',
+    turn_started: 'Agent session started',
     progress: d.type === 'command' ? `Command (exit ${d.exitCode ?? '?'}): ${d.text}`
       : d.type === 'file_change' ? `Changed: ${d.text}` : d.text,
     approval_requested: 'Approval requested',
-    approval_resolved: d.applied ? 'Decision delivered to Codex' : 'Decision or question was no longer valid',
+    approval_resolved: d.applied ? 'Decision delivered to the agent' : 'Decision or question was no longer valid',
     test_started: `Running: ${d.command}`,
     test_finished: `Test exited with code ${d.exitCode}`,
     worktree_removed: 'The worktree was removed from the computer. The task branch is kept'
@@ -391,15 +437,25 @@ function followUpForm (task, draft) {
   const input = el('textarea', { id: 'follow-up-text', rows: 3, required: true, maxlength: 20000,
     placeholder: task.status === 'succeeded' ? 'Ask for a change to this result' : 'Say what to correct' })
   input.value = draft
+  const choices = agentChoices(task.repository_id)
+  const agent = el('select', { id: 'follow-up-agent' }, choices.map(a =>
+    el('option', { value: a.id }, a.blocked ? `${a.name} (blocked)` : a.name)))
+  agent.value = task.agent
   const form = el('form', { id: 'follow-up', 'data-task': task.id },
-    el('label', {}, 'Follow-up on the same branch', input), el('button', {}, 'Continue task'))
+    el('label', {}, 'Follow-up on the same branch', input),
+    choices.length > 1 && el('label', {}, 'Agent', agent),
+    el('button', {}, 'Continue task'))
   let key = null
   form.addEventListener('submit', event => {
     event.preventDefault()
     key ??= crypto.randomUUID()
     act(async () => {
       await api(`/api/tasks/${task.id}/follow-ups`,
-        { method: 'POST', body: { instruction: input.value.trim() }, headers: { 'Idempotency-Key': key } })
+        {
+          method: 'POST',
+          body: { instruction: input.value.trim(), ...(choices.length > 1 ? { agent: agent.value } : {}) },
+          headers: { 'Idempotency-Key': key }
+        })
       input.value = ''
     })
   })
@@ -423,10 +479,14 @@ function historyView (task) {
         const events = task.events.filter(e => e.body.attempt === attempt.id)
         const answered = task.approvals.filter(a => a.status === 'answered' && events.some(e => e.body.data?.question === a.question))
         const test = attempt.result?.test
+        const used = attempt.result?.usage
         const open = attempt === task.attempts.at(-1)
         return el('details', { open },
-          el('summary', {}, `Attempt ${generation}: ${attempt.result?.status ?? attempt.state}` +
+          el('summary', {}, `Attempt ${generation}, ${agentName(attempt.agent)}: ${attempt.result?.status ?? attempt.state}` +
             (test ? ` · check exited ${test.exitCode}` : '')),
+          el('p', {}, el('small', {}, used
+            ? `Tokens: ${used.totalTokens?.toLocaleString()} (input ${used.input ?? '?'}, cached ${used.cacheRead ?? '?'}, output ${used.output ?? '?'})`
+            : 'Tokens: not reported')),
           el('ol', {}, events.map(eventLine)),
           answered.length > 0 && el('p', {}, el('small', {}, `Your answers: ${answered.map(a => a.decision).join(', ')}`)),
           !open && test && el('pre', {}, test.output || '(no output)'))
@@ -590,7 +650,8 @@ $('task-form').addEventListener('submit', async event => {
     repositoryId: $('repository').value,
     instruction: $('instruction').value.trim(),
     testCommand: $('test-command').value.trim(),
-    baseRef: $('base-ref').value.trim() || null
+    baseRef: $('base-ref').value.trim() || null,
+    agent: $('agent').value
   }
   const signature = JSON.stringify(body)
   let draft = JSON.parse(localStorage.getItem(DRAFT) ?? 'null')
@@ -607,6 +668,9 @@ $('task-form').addEventListener('submit', async event => {
       : 'Not confirmed. Submit again: the same request ID is reused'
   }
 })
+
+$('repository').addEventListener('change', renderAgents)
+$('agent').addEventListener('change', agentNote)
 
 pageError(arrivedError)
 

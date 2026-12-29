@@ -6,6 +6,7 @@ import health from '../api/health.js'
 import { isLoopbackHost, CHANNEL_PATH } from '../shared/protocol.mjs'
 import { rejectUpgrade } from '../shared/websocket.mjs'
 import * as accounts from './accounts.mjs'
+import { reportAgents } from './agents.mjs'
 import * as auth from './auth.mjs'
 import { createChannel } from './channel.mjs'
 import { createPool, loadMigrations, migrate, schemaIsCurrent } from './db.mjs'
@@ -148,6 +149,47 @@ export async function createApp ({
     await health(request, response)
   }
 
+  /**
+   * Task operations for a paired computer, used by its local MCP server. They act as the owner,
+   * but reach only tasks in folders this computer permits. Approvals are not offered: an IDE agent
+   * must not approve its own work.
+   */
+  async function deviceTasks (request, response, { path, method, deviceId, body }) {
+    const { rows: [device] } = await pool.query('SELECT account_id, name, agents FROM device WHERE id = $1', [deviceId])
+    const account = device.account_id
+    const own = async taskId => {
+      const { rowCount } = await pool.query(
+        `SELECT 1 FROM task t JOIN repository r ON r.id = t.repository_id
+         WHERE t.id = $1 AND t.account_id = $2 AND r.device_id = $3`, [taskId, account, deviceId])
+      if (!rowCount) throw new HttpError(404, 'Unknown task')
+      return taskId
+    }
+    let match
+    if (path === '/api/executor/workspace' && method === 'GET') {
+      const { rows } = await pool.query(
+        'SELECT id, name, path, destinations FROM repository WHERE device_id = $1 AND removed_at IS NULL ORDER BY name',
+        [deviceId])
+      return json(response, 200, { device: device.name, repositories: rows, agents: device.agents ?? [] })
+    }
+    if (path === '/api/executor/tasks' && method === 'POST') {
+      const { rowCount } = await pool.query(
+        'SELECT 1 FROM repository WHERE id = $1 AND device_id = $2 AND removed_at IS NULL', [body?.repositoryId, deviceId])
+      if (!rowCount) throw new HttpError(400, 'This computer does not permit that repository')
+      const result = await tasks.submitTask(pool, account, request.headers['idempotency-key'], body)
+      channel.tick()
+      return json(response, result.existing ? 200 : 201, result)
+    }
+    if ((match = path.match(/^\/api\/executor\/tasks\/([\w-]+)$/)) && method === 'GET') {
+      return json(response, 200, await tasks.taskDetail(pool, account, await own(match[1])))
+    }
+    if ((match = path.match(/^\/api\/executor\/tasks\/([\w-]+)\/cancel$/)) && method === 'POST') {
+      const result = await tasks.cancelTask(pool, account, await own(match[1]))
+      channel.tick()
+      return json(response, 200, result)
+    }
+    throw new HttpError(404, 'Not found')
+  }
+
   async function api (request, response, path) {
     const method = request.method
     const origin = originOf(request)
@@ -185,6 +227,15 @@ export async function createApp ({
         if (result.unsupported) throw new HttpError(400, 'Unsupported protocol version')
         if (result.tooLarge) throw new HttpError(400, 'Too many frames in one request')
         return json(response, 200, result)
+      }
+      if (path === '/api/executor/agents' && method === 'PUT') {
+        await reportAgents(pool, deviceId, body)
+        channel.tick()
+        return json(response, 200, {})
+      }
+      // The local MCP server of an IDE acts for the owner of this computer, on its own folders only (F16).
+      if (path.startsWith('/api/executor/tasks') || path === '/api/executor/workspace') {
+        return deviceTasks(request, response, { path, method, deviceId, body })
       }
       if (path === '/api/executor/repositories' && method === 'POST') {
         await tasks.addRepository(pool, deviceId, body)

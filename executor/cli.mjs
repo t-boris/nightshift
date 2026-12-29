@@ -5,7 +5,11 @@ import { basename, join } from 'node:path'
 import { execFile } from 'node:child_process'
 import { existsSync, rmSync, writeFileSync } from 'node:fs'
 import { assertSafeSite } from '../shared/protocol.mjs'
+import { DEFAULT_DESTINATIONS } from '../shared/agents.mjs'
+import { AGENTS } from './agents/index.mjs'
+import { capabilities, probe } from './capabilities.mjs'
 import { callService, ExecutorClient, pauseFile, repositoryId } from './client.mjs'
+import { serveMcp } from './mcp.mjs'
 import { inspectRepository, removeWorktree } from './git.mjs'
 import { acquireLock, ensureHome, readJson, runningPid, writeJson } from './state.mjs'
 
@@ -14,10 +18,15 @@ const USAGE = `Usage: npm run executor -- <command>
   pair <site> [--name <device name>]          Sign in through the browser and pair this computer
   pair <site> <code> [--name <device name>]   Pair with a code from the Cockpit instead
   repo add <path> [--name <label>]            Permit a local Git repository
+           [--allow <destination,...>]        Where its material may be sent (default: openai)
+  repo allow <path> <destination,...>         Change that: openai, anthropic, github, google, local
   repo list                                   Show permitted repositories
   repo remove <path>                          Withdraw permission
   start                                       Run the executor in this terminal
   status [--json] [--tools]                   Show whether it is running and connected
+  agent list                                  Show installed agents and what they may do
+  agent check <id>                            Check an agent's controls with two short real runs
+  mcp                                         Serve the local MCP server for an IDE on stdio
   pause | resume                              Stop or allow new work. Running work continues
   stop                                        Stop the running executor
   worktree list                               Show task worktrees kept on this computer
@@ -55,16 +64,6 @@ function worktrees () {
   }))
 }
 
-/** Which local agent tools answer a version probe. */
-function probeTools () {
-  const binary = process.env.NIGHTSHIFT_CODEX_BIN || 'codex'
-  return new Promise(resolve => {
-    execFile(binary, ['--version'], { timeout: 5000 }, (error, stdout) => resolve([{
-      name: 'Codex', command: binary, found: !error, version: error ? null : stdout.trim().split('\n')[0]
-    }]))
-  })
-}
-
 async function readStatus (withTools) {
   const pairing = readJson(files.pairing, null)
   const pid = runningPid(home)
@@ -79,7 +78,7 @@ async function readStatus (withTools) {
     active: pid ? status.active ?? null : null,
     repositories: readJson(files.repositories, []),
     worktrees: worktrees().map(({ worktree, ...rest }) => rest),
-    ...(withTools ? { tools: await probeTools() } : {})
+    ...(withTools ? { tools: await capabilities(home) } : {})
   }
 }
 
@@ -170,24 +169,41 @@ const commands = {
     const repositories = readJson(files.repositories, [])
     if (action === 'list') {
       if (!repositories.length) return console.log('No permitted repositories')
-      for (const r of repositories) console.log(`${r.name}\t${r.path}`)
+      for (const r of repositories) console.log(`${r.name}\t${r.path}\tmay send to: ${(r.destinations ?? DEFAULT_DESTINATIONS).join(', ') || 'nowhere'}`)
       return
     }
     const name = option(args, '--name')
-    if (!args[0] || !['add', 'remove'].includes(action)) throw new Error(USAGE)
+    const allow = option(args, '--allow') ?? (action === 'allow' ? args.splice(1, 1)[0] : undefined)
+    if (!args[0] || !['add', 'remove', 'allow'].includes(action) || (action === 'allow' && allow === undefined)) {
+      throw new Error(USAGE)
+    }
+    const destinations = allow === undefined ? undefined : allow.split(',').map(d => d.trim()).filter(Boolean)
+    if (destinations?.some(d => !/^[a-z][a-z0-9-]{0,39}$/.test(d) || d === 'unknown')) {
+      throw new Error('Destinations are names such as openai, anthropic, github, google or local')
+    }
     const pairing = requirePairing()
     const found = await inspectRepository(args[0])
     const id = repositoryId(pairing.deviceId, found.path)
     const others = repositories.filter(r => r.path !== found.path)
-    if (action === 'add') {
-      const repository = { name: name ?? basename(found.path), path: found.path, branch: found.branch }
+    const known = repositories.find(r => r.path === found.path)
+    if (action === 'allow' && !known) throw new Error('This folder is not permitted. Add it first')
+    if (action !== 'remove') {
+      const repository = {
+        name: name ?? known?.name ?? basename(found.path),
+        path: found.path,
+        branch: found.branch,
+        destinations: destinations ?? known?.destinations ?? DEFAULT_DESTINATIONS
+      }
       // Permit locally only what the service accepted.
       await callService(pairing.site, '/api/executor/repositories', {
         credential: pairing.credential,
-        body: { id, name: repository.name, path: repository.path, defaultBranch: repository.branch }
+        body: {
+          id, name: repository.name, path: repository.path, defaultBranch: repository.branch,
+          destinations: repository.destinations
+        }
       })
       writeJson(files.repositories, [...others, repository])
-      console.log(`Permitted ${found.path}`)
+      console.log(`Permitted ${found.path}. It may send to: ${repository.destinations.join(', ') || 'nowhere'}`)
     } else {
       writeJson(files.repositories, others)
       await callService(pairing.site, `/api/executor/repositories/${id}`, { method: 'DELETE', credential: pairing.credential })
@@ -222,8 +238,26 @@ const commands = {
     console.log(`Active:     ${status.active ? `task ${status.active.task}` : 'none'}`)
     console.log(`Permitted:  ${status.repositories.map(r => r.path).join(', ') || 'nothing'}`)
     console.log(`Worktrees:  ${status.worktrees.filter(w => w.exists).length} kept`)
-    for (const tool of status.tools ?? []) console.log(`${tool.name}:      ${tool.found ? tool.version : 'not found'}`)
+    for (const tool of status.tools ?? []) console.log(`${tool.name}: ${tool.available ? tool.version : tool.reason}`)
     console.log(`State:      ${home}`)
+  },
+
+  async agent ([action, id]) {
+    if (action === 'check') {
+      if (!AGENTS[id]) throw new Error(`Choose one of: ${Object.keys(AGENTS).join(', ')}`)
+      const result = await probe(home, id, message => console.log(message))
+      console.log(result.available ? `${result.name} is ready. ${result.limited ?? ''}` : `${result.name}: ${result.reason}`)
+      if (!result.available) process.exitCode = 1
+      return
+    }
+    if (action !== 'list') throw new Error(USAGE)
+    for (const a of await capabilities(home)) {
+      console.log(`${a.id}\t${a.available ? 'ready' : 'blocked'}\t${a.version ?? '-'}\tsends to ${a.destination}\t${a.reason ?? a.limited ?? ''}`)
+    }
+  },
+
+  async mcp () {
+    serveMcp(requirePairing())
   },
 
   async pause () {

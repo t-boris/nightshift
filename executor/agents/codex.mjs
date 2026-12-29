@@ -1,0 +1,122 @@
+// Codex through its app-server (F25).
+import { CodexAppServer } from '../codex.mjs'
+
+const APPROVALS = {
+  'item/commandExecution/requestApproval': 'command',
+  'item/fileChange/requestApproval': 'file_change'
+}
+
+const usageOf = total => total && {
+  input: total.inputTokens - (total.cachedInputTokens ?? 0),
+  cacheRead: total.cachedInputTokens ?? 0,
+  cacheWrite: 0,
+  output: total.outputTokens,
+  reasoning: total.reasoningOutputTokens ?? 0,
+  totalTokens: total.totalTokens
+}
+
+export function createSession ({ cwd, resume, hooks }) {
+  let codex
+  let threadId
+  let turnId
+  let usage = null
+  let summary = ''
+  let settled = false
+  let resolveTurn
+  let early
+  let cancelled = false
+  const fileChanges = new Map()
+  const settle = outcome => {
+    if (settled || !resolveTurn) return
+    settled = true
+    resolveTurn(outcome)
+  }
+
+  function notification (method, params) {
+    if (params.threadId && params.threadId !== threadId) return
+    if (method === 'turn/completed') {
+      const { id, status, error } = params.turn
+      const outcome = {
+        status: status === 'completed' ? 'completed' : status === 'failed' ? 'failed' : 'interrupted',
+        reason: error?.message
+      }
+      // The completion can arrive before the turn/start response has been read.
+      if (!turnId) early = { id, outcome }
+      else if (id === turnId) settle(outcome)
+    } else if (method === 'item/started' && params.item?.type === 'fileChange') {
+      fileChanges.set(params.item.id, params.item.changes?.map(c => c.path) ?? [])
+    } else if (method === 'item/completed') {
+      const item = params.item
+      if (item?.type === 'agentMessage' && item.text) {
+        summary = item.text
+        hooks.progress({ type: 'message', text: item.text })
+      } else if (item?.type === 'commandExecution') {
+        hooks.progress({ type: 'command', text: item.command, exitCode: item.exitCode ?? null, status: item.status })
+      } else if (item?.type === 'fileChange') {
+        hooks.progress({ type: 'file_change', status: item.status, text: (item.changes ?? []).map(c => c.path).join('\n') })
+      }
+    } else if (method === 'thread/tokenUsage/updated') {
+      usage = params.tokenUsage?.total ?? null
+    }
+  }
+
+  async function request (id, method, params) {
+    const kind = APPROVALS[method]
+    if (!kind) {
+      codex.refuse(id, 'NightShift does not support this request')
+      hooks.progress({ type: 'blocked', text: `Refused an unsupported Codex request: ${method}` })
+      return
+    }
+    if (params.threadId !== threadId || (turnId && params.turnId !== turnId)) {
+      return codex.respond(id, { decision: 'decline' })
+    }
+    const decision = await hooks.approve(kind, {
+      command: params.command ?? null,
+      cwd: params.cwd ?? null,
+      reason: params.reason ?? null,
+      files: fileChanges.get(params.itemId) ?? null,
+      grantRoot: params.grantRoot ?? null,
+      network: params.networkApprovalContext ?? null
+    })
+    codex.respond(id, { decision })
+  }
+
+  return {
+    async run (prompt) {
+      const completed = new Promise(resolve => { resolveTurn = resolve })
+      codex = new CodexAppServer({
+        cwd,
+        onNotification: notification,
+        onRequest: request,
+        onExit: reason => settle({ status: 'interrupted', reason })
+      })
+      await codex.initialize()
+      const policy = { cwd, sandbox: 'workspace-write', approvalPolicy: 'untrusted', approvalsReviewer: 'user' }
+      let thread
+      if (resume) {
+        thread = await codex.request('thread/resume', { threadId: resume, ...policy }).then(r => r.thread).catch(() => null)
+        if (!thread) hooks.progress({ type: 'blocked', text: 'The earlier Codex session could not be resumed. Starting a new one' })
+      }
+      thread ??= (await codex.request('thread/start', policy)).thread
+      threadId = thread.id
+      if (cancelled) return { status: 'interrupted', session: threadId, usage: null, summary }
+      const { turn } = await codex.request('turn/start', {
+        threadId,
+        input: [{ type: 'text', text: prompt, text_elements: [] }],
+        ...(process.env.NIGHTSHIFT_CODEX_EFFORT ? { effort: process.env.NIGHTSHIFT_CODEX_EFFORT } : {}),
+        ...(process.env.NIGHTSHIFT_CODEX_MODEL ? { model: process.env.NIGHTSHIFT_CODEX_MODEL } : {})
+      })
+      turnId = turn.id
+      hooks.started(threadId, turnId)
+      if (early?.id === turnId) settle(early.outcome)
+      if (cancelled) codex.request('turn/interrupt', { threadId, turnId }).catch(() => {})
+      const outcome = await completed
+      return { ...outcome, session: threadId, usage: usageOf(usage), summary }
+    },
+    cancel () {
+      cancelled = true
+      if (turnId && !settled) codex.request('turn/interrupt', { threadId, turnId }).catch(() => {})
+    },
+    close: () => codex?.close()
+  }
+}

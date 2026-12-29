@@ -9,6 +9,12 @@ const text = (value, name, max) => {
   return value.trim()
 }
 
+const agentId = value => {
+  if (value === undefined || value === null || value === '') return null
+  if (!/^[a-z][a-z0-9-]{1,30}$/.test(value)) throw new HttpError(400, 'Unknown agent')
+  return value
+}
+
 /** Append one command to the device outbox inside the caller's transaction. */
 export async function appendCommand (db, deviceId, attemptId, body) {
   const { rows } = await db.query(
@@ -31,7 +37,9 @@ export async function submitTask (pool, accountId, requestKey, input) {
     repositoryId: text(input?.repositoryId, 'Repository', 100),
     instruction: text(input?.instruction, 'Task', 20000),
     testCommand: text(input?.testCommand, 'Test command', 2000),
-    baseRef: input?.baseRef ? text(input.baseRef, 'Base ref', 200) : null
+    baseRef: input?.baseRef ? text(input.baseRef, 'Base ref', 200) : null,
+    // Left out of the hash when not chosen, so that requests made before agents existed still match.
+    agent: agentId(input?.agent) ?? undefined
   }
   if (payload.baseRef && !/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(payload.baseRef)) {
     throw new HttpError(400, 'Base ref may contain letters, digits and ._/-')
@@ -51,12 +59,12 @@ export async function submitTask (pool, accountId, requestKey, input) {
     const known = await original(db)
     if (known) return known
     const inserted = await db.query(
-      `INSERT INTO task (id, account_id, request_key, request_hash, repository_id, instruction, test_command, base_ref)
-       SELECT $1,$8,$2,$3,r.id,$5,$6,$7 FROM repository r JOIN device d ON d.id = r.device_id
+      `INSERT INTO task (id, account_id, request_key, request_hash, repository_id, instruction, test_command, base_ref, agent)
+       SELECT $1,$8,$2,$3,r.id,$5,$6,$7,$9 FROM repository r JOIN device d ON d.id = r.device_id
        WHERE r.id = $4 AND r.removed_at IS NULL AND d.revoked_at IS NULL AND d.account_id = $8
        ON CONFLICT (account_id, request_key) DO NOTHING RETURNING id`,
       [newId('task'), requestKey, hash, payload.repositoryId, payload.instruction, payload.testCommand, payload.baseRef,
-        accountId])
+        accountId, payload.agent ?? 'codex'])
     if (inserted.rowCount) return { id: inserted.rows[0].id, existing: false }
     const raced = await original(db)
     if (raced) return raced
@@ -75,7 +83,8 @@ export async function followUp (pool, accountId, taskId, requestKey, input) {
     throw new HttpError(400, 'An Idempotency-Key header of 8 to 100 characters is required')
   }
   const body = text(input?.instruction, 'Instruction', 20000)
-  const hash = sha256(body)
+  const agent = agentId(input?.agent)
+  const hash = sha256(agent ? canonical({ body, agent }) : body)
   return transaction(pool, async db => {
     const { rows: [task] } = await db.query(
       `SELECT t.status, t.generation, r.removed_at, d.revoked_at FROM task t
@@ -97,7 +106,7 @@ export async function followUp (pool, accountId, taskId, requestKey, input) {
        VALUES ($1,$2,$3,$4,$5,$6,$7)`,
       [newId('msg'), taskId, accountId, requestKey, hash, body, task.generation])
     await db.query(`UPDATE task SET status = 'waiting', status_reason = NULL, cancel_requested_at = NULL,
-      updated_at = now() WHERE id = $1`, [taskId])
+      agent = coalesce($2, agent), updated_at = now() WHERE id = $1`, [taskId, agent])
     return { existing: false }
   })
 }
@@ -190,11 +199,17 @@ export async function addRepository (pool, deviceId, input) {
   const name = text(input?.name, 'Name', 100)
   const path = text(input?.path, 'Path', 1000)
   const branch = text(input?.defaultBranch, 'Branch', 200)
+  const destinations = input?.destinations ?? ['openai']
+  if (!Array.isArray(destinations) || destinations.length > 20 ||
+      !destinations.every(d => typeof d === 'string' && /^[a-z][a-z0-9-]{0,39}$/.test(d) && d !== 'unknown')) {
+    throw new HttpError(400, 'Destinations must be a list of names')
+  }
   const result = await pool.query(
-    `INSERT INTO repository (id, device_id, name, path, default_branch) VALUES ($1,$2,$3,$4,$5)
-     ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, default_branch = EXCLUDED.default_branch, removed_at = NULL
+    `INSERT INTO repository (id, device_id, name, path, default_branch, destinations) VALUES ($1,$2,$3,$4,$5,$6)
+     ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, default_branch = EXCLUDED.default_branch,
+       destinations = EXCLUDED.destinations, removed_at = NULL
      WHERE repository.device_id = EXCLUDED.device_id AND repository.path = EXCLUDED.path`,
-    [id, deviceId, name, path, branch])
+    [id, deviceId, name, path, branch, destinations])
   if (!result.rowCount) throw new HttpError(409, 'Repository id is already in use')
 }
 
@@ -210,10 +225,10 @@ export async function removeRepository (pool, deviceId, repositoryId) {
 export async function overview (pool, accountId) {
   const [devices, repositories, tasks, active] = await Promise.all([
     // Presence comes from the database, so the answer is the same whichever instance holds the connection.
-    pool.query(`SELECT id, name, platform, created_at, revoked_at, last_seen_at, transport,
+    pool.query(`SELECT id, name, platform, created_at, revoked_at, last_seen_at, transport, agents,
                   accepting_work AS accepting, (revoked_at IS NULL AND coalesce(connected_until > now(), false)) AS online
                 FROM device WHERE account_id = $1 ORDER BY created_at DESC`, [accountId]),
-    pool.query(`SELECT r.id, r.name, r.path, r.default_branch, d.name AS device
+    pool.query(`SELECT r.id, r.name, r.path, r.default_branch, r.destinations, r.device_id, d.name AS device
                 FROM repository r JOIN device d ON d.id = r.device_id
                 WHERE d.account_id = $1 AND r.removed_at IS NULL AND d.revoked_at IS NULL
                 ORDER BY r.name, d.name`, [accountId]),
@@ -223,7 +238,7 @@ export async function overview (pool, accountId) {
                 FROM task t JOIN repository r ON r.id = t.repository_id
                 WHERE t.account_id = $1 ORDER BY t.number DESC LIMIT 100`, [accountId]),
     // What each agent is doing now: its latest confirmed step, last output and open questions.
-    pool.query(`SELECT t.id, t.number, t.instruction, t.status, r.name AS repository, d.name AS device,
+    pool.query(`SELECT t.id, t.number, t.instruction, t.status, a.agent, r.name AS repository, d.name AS device,
                   a.created_at AS started_at, a.branch,
                   (SELECT e.kind FROM event e WHERE e.device_id = a.device_id AND e.attempt_id = a.id
                      AND e.seq <= d.events_through AND e.kind <> 'progress' ORDER BY e.seq DESC LIMIT 1) AS step,
@@ -244,12 +259,12 @@ export async function overview (pool, accountId) {
 export async function taskDetail (pool, accountId, taskId) {
   const { rows: [task] } = await pool.query(
     `SELECT t.id, t.number, t.request_key, t.instruction, t.test_command, t.base_ref, t.status, t.status_reason,
-            t.created_at, t.updated_at, t.cancel_requested_at, t.repository_id, r.name AS repository, r.path
+            t.created_at, t.updated_at, t.cancel_requested_at, t.repository_id, t.agent, r.name AS repository, r.path
      FROM task t JOIN repository r ON r.id = t.repository_id WHERE t.id = $1 AND t.account_id = $2`,
     [taskId, accountId])
   if (!task) throw new HttpError(404, 'Unknown task')
   const [attempts, approvals, events, messages] = await Promise.all([
-    pool.query(`SELECT id, generation, state, invocation_id, thread_id, turn_id, branch, base_commit, worktree,
+    pool.query(`SELECT id, generation, state, agent, invocation_id, thread_id, turn_id, branch, base_commit, worktree,
                   result, created_at, finished_at FROM attempt WHERE task_id = $1 ORDER BY generation`, [taskId]),
     pool.query(`SELECT a.id, a.question, a.revision, a.kind, a.detail, a.status, a.decision, a.applied, a.created_at
                 FROM approval a JOIN attempt p ON p.id = a.attempt_id WHERE p.task_id = $1 ORDER BY a.created_at`, [taskId]),

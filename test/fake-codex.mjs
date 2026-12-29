@@ -5,6 +5,11 @@ import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { join } from 'node:path'
 
+if (process.argv.includes('--version')) {
+  console.log('codex-cli 0.0.0-fake')
+  process.exit(0)
+}
+
 const send = message => process.stdout.write(JSON.stringify(message) + '\n')
 const notify = (method, params) => send({ method, params })
 let cwd = process.cwd()
@@ -39,7 +44,7 @@ createInterface({ input: process.stdin }).on('line', line => {
     return
   }
   if (method === 'initialize') send({ id, result: {} })
-  else if (method === 'thread/start') { cwd = params.cwd; send({ id, result: { thread: { id: threadId } } }) }
+  else if (method === 'thread/start' || method === 'thread/resume') { cwd = params.cwd; send({ id, result: { thread: { id: threadId } } }) }
   else if (method === 'turn/start') {
     const turnId = `turn-${++turnCount}`
     send({ id, result: { turn: { id: turnId } } })

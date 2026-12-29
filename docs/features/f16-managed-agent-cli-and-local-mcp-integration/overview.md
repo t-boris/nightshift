@@ -2,7 +2,7 @@
 type: feature
 id: f16-managed-agent-cli-and-local-mcp-integration
 title: P1.04 · F16 Managed agent, CLI and local MCP integration
-status: backlog
+status: in-progress
 owner: Boris Tsekinovsky
 created: 2026-12-29
 provenance: Created by an AI agent through MarkView from NS-06A · V35 · docs/architecture/agent-adapters.md

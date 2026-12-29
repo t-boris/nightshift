@@ -3,6 +3,8 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { EXCHANGE_FRAMES_MAX, CHANNEL_PATH, CLOSE_REVOKED, PROTOCOL_VERSION, assertSafeSite, sha256 } from '../shared/protocol.mjs'
+import { blockReason, DEFAULT_DESTINATIONS } from '../shared/agents.mjs'
+import { capabilities } from './capabilities.mjs'
 import { recoverInvocation, Runner } from './runner.mjs'
 import { Journal, readJson, writeJson } from './state.mjs'
 
@@ -13,6 +15,8 @@ const POLL_WAIT_SECONDS = 20
 const UPGRADE_ATTEMPTS = 2
 const FALLBACK_MS = 5 * 60 * 1000
 const HOUSEKEEPING_MS = 5000
+// Installed tools change under a running executor, so what it offers is looked at again.
+const CAPABILITY_MS = 60000
 
 /** The owner's pause switch: a file, so the menu app and the command line share it with a running executor. */
 export const pauseFile = home => join(home, 'paused')
@@ -26,7 +30,7 @@ export class ServiceError extends Error {
   }
 }
 
-export async function callService (site, path, { method = 'POST', credential, body, timeoutMs = 10000, signal } = {}) {
+export async function callService (site, path, { method = 'POST', credential, body, headers, timeoutMs = 10000, signal } = {}) {
   const timeout = AbortSignal.timeout(timeoutMs)
   const response = await fetch(assertSafeSite(site) + path, {
     method,
@@ -34,7 +38,8 @@ export async function callService (site, path, { method = 'POST', credential, bo
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     headers: {
       ...(body ? { 'content-type': 'application/json' } : {}),
-      ...(credential ? { authorization: `Bearer ${credential}` } : {})
+      ...(credential ? { authorization: `Bearer ${credential}` } : {}),
+      ...headers
     },
     body: body ? JSON.stringify(body) : undefined
   })
@@ -66,6 +71,8 @@ export class ExecutorClient {
   #fallbackUntil = 0
   #transport = null
   #accepting = null
+  #agents = []
+  #reportedAgents = null
 
   constructor ({ home, pairing, log = console.log }) {
     this.home = home
@@ -76,6 +83,17 @@ export class ExecutorClient {
   }
 
   #repositories () { return readJson(join(this.home, 'repositories.json'), []) }
+
+  /** Tell the service which agents this computer offers, when that changed or a connection is new. */
+  async #reportAgents ({ always = false } = {}) {
+    this.#agents = await capabilities(this.home)
+    const agents = this.#agents.map(({ command, controls, ...rest }) => rest)
+    const report = JSON.stringify(agents)
+    if (!always && report === this.#reportedAgents) return
+    await callService(this.pairing.site, '/api/executor/agents',
+      { method: 'PUT', credential: this.pairing.credential, body: { agents } })
+    this.#reportedAgents = report
+  }
 
   #status (changes = {}) {
     writeJson(join(this.home, 'status.json'), {
@@ -98,6 +116,7 @@ export class ExecutorClient {
     this.#status()
     this.#timers.push(setInterval(() => this.#watch(), 250))
     this.#timers.push(setInterval(() => this.#housekeeping(), HOUSEKEEPING_MS))
+    this.#timers.push(setInterval(() => this.#reportAgents().catch(() => {}), CAPABILITY_MS))
     while (!this.#stopped) {
       try {
         await this.#session()
@@ -169,6 +188,7 @@ export class ExecutorClient {
     // The credential is checked first. An authentication failure never leads to another transport.
     const { token } = await callService(site, '/api/executor/token', { credential })
     await this.#syncRepositories()
+    await this.#reportAgents({ always: true })
     if (this.#stopped) return
     if (this.#mode() === 'https') return this.#pollSession()
     const welcomed = await this.#socketSession(token)
@@ -306,7 +326,8 @@ export class ExecutorClient {
             id: repositoryId(this.pairing.deviceId, repository.path),
             name: repository.name,
             path: repository.path,
-            defaultBranch: repository.branch
+            defaultBranch: repository.branch,
+            destinations: repository.destinations ?? DEFAULT_DESTINATIONS
           }
         })
       } catch (error) {
@@ -486,6 +507,15 @@ export class ExecutorClient {
       .find(r => repositoryId(this.pairing.deviceId, r.path) === invocation.command.repository)
     // The local list is the authority on what may be touched. Paths sent by the service are never used.
     if (!repository) return this.#decline(invocation, 'failed', 'This computer does not permit that repository')
+
+    // Checked here as well: the program may have changed since the service was told about it.
+    const agentId = invocation.command.agent ?? 'codex'
+    await this.#reportAgents().catch(() => {})
+    const agent = this.#agents.find(a => a.id === agentId)
+    const blocked = blockReason(this.#agents, agentId, repository.destinations ?? DEFAULT_DESTINATIONS, this.pairing.name)
+    if (!agent || blocked) return this.#decline(invocation, 'failed', blocked ?? 'Unsupported agent')
+    // A cancellation may have arrived while the agent was looked at.
+    if (this.journal.invocation(invocation.attempt).state !== 'accepted') return
 
     // The attempt id names a directory, so only the expected form is accepted.
     if (!/^att_[A-Za-z0-9_-]+$/.test(invocation.attempt)) {
