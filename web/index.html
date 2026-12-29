@@ -3,34 +3,40 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>NightShift Cockpit</title>
+  <meta name="theme-color" content="#252526">
+  <title>NightShift</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icons/app-192.png">
+  <link rel="apple-touch-icon" href="/icons/app-192.png">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
+  <canvas id="backdrop" aria-hidden="true"></canvas>
   <header>
-    <h1>NightShift</h1>
-    <span id="connection" role="status"></span>
-    <span id="notice" role="status"></span>
-    <nav id="views" hidden>
-      <button class="plain" data-view="work">Tasks</button>
-      <button class="plain" data-view="items">Work items</button>
-      <button class="plain" data-view="discovery">Discovery</button>
-      <button class="plain" data-view="flows">Workflows</button>
-      <button class="plain" data-view="usage">Usage</button>
-      <button class="plain" data-view="spending">Limits and costs</button>
-      <button class="plain" data-view="health">Health</button>
+    <h1 class="brand"><img src="/icons/app-192.png" alt="" width="18" height="18"> NightShift</h1>
+    <nav id="views" class="group" aria-label="Views" hidden>
+      <button class="tool" data-view="work" data-icon="list-checks" title="Tasks"><span>Tasks</span></button>
+      <button class="tool" data-view="items" data-icon="clipboard-list" title="Work items"><span>Work items</span></button>
+      <button class="tool" data-view="discovery" data-icon="messages-square" title="Discovery"><span>Discovery</span></button>
+      <button class="tool" data-view="flows" data-icon="workflow" title="Workflows"><span>Workflows</span></button>
+      <button class="tool" data-view="usage" data-icon="chart-column" title="Usage"><span>Usage</span></button>
+      <button class="tool" data-view="spending" data-icon="wallet" title="Limits and costs"><span>Limits and costs</span></button>
+      <button class="tool" data-view="health" data-icon="activity" title="Health"><span>Health</span></button>
     </nav>
-    <a href="/gallery.html">Design gallery</a>
-    <button id="open-account" class="plain" hidden>Account</button>
-    <button id="sign-out" class="plain" hidden>Sign out</button>
+    <div class="spacer"></div>
+    <a id="gallery-link" class="tool" href="/gallery.html" data-icon="images" title="Design gallery" hidden><span>Design gallery</span></a>
+    <button id="open-appearance" class="tool" data-icon="palette" title="Theme and background" aria-expanded="false" aria-controls="appearance"><span>Theme and background</span></button>
+    <button id="open-account" class="tool" data-icon="circle-user" title="Account" hidden><span>Account</span></button>
+    <button id="sign-out" class="tool" data-icon="log-out" title="Sign out" hidden><span>Sign out</span></button>
   </header>
+  <div id="appearance" class="popover" role="dialog" aria-label="Theme and background" hidden></div>
   <p id="page-error" class="error" role="alert" hidden></p>
 
   <main id="login" hidden>
     <section id="setup-intro" hidden>
       <h2>Create the first account</h2>
-      <p>Enter the one-time setup secret. The service printed it in its log. For a new one run
-        <code>docker compose exec web node scripts/setup-secret.mjs</code>.</p>
+      <p>Enter the one-time setup secret. A local installation prints it in its log. For a new one run
+        <code>node scripts/setup-secret.mjs</code> with the database of this installation.</p>
     </section>
     <section id="invite-intro" hidden>
       <h2>Create your account</h2>
@@ -87,9 +93,24 @@
       <section>
         <h2>Computer</h2>
         <div id="devices"></div>
-        <button id="pair">Create pairing code</button>
+        <button id="pair" class="plain" data-icon="monitor">Create pairing code</button>
         <div id="pairing" hidden></div>
       </section>
+      <section>
+        <h2>Tasks</h2>
+        <input id="task-search" type="search" maxlength="200" placeholder="Search instructions" aria-label="Search tasks">
+        <ul id="tasks"></ul>
+        <p><a href="/api/export" download>Export the whole history</a></p>
+      </section>
+    </aside>
+    <div id="work">
+      <div id="tabs" role="tablist" aria-label="Open tasks"></div>
+      <div id="work-body">
+        <section id="now" aria-label="Running now"></section>
+        <article id="detail" hidden></article>
+      </div>
+    </div>
+    <aside id="new-task">
       <section>
         <h2>New task</h2>
         <p id="no-repositories" class="hint">Permit a folder in the NightShift menu on the paired computer, or run
@@ -107,20 +128,15 @@
           <p id="task-error" class="error" role="alert"></p>
         </form>
       </section>
-      <section>
-        <h2>Tasks</h2>
-        <label>Search <input id="task-search" type="search" maxlength="200" placeholder="words in an instruction"></label>
-        <ul id="tasks"></ul>
-        <p><a href="/api/export" download>Export the whole history</a></p>
-      </section>
     </aside>
-    <div id="work">
-      <section id="now" aria-label="Running now"></section>
-      <article id="detail">
-        <p class="hint">Select a task to inspect it.</p>
-      </article>
-    </div>
   </main>
+  <footer id="status-bar">
+    <span id="connection" role="status"></span>
+    <span id="notice" role="status"></span>
+    <span class="spacer"></span>
+    <span id="status-computers"></span>
+    <button id="status-agents" class="link" hidden></button>
+  </footer>
   <script src="/app.js" type="module"></script>
 </body>
 </html>

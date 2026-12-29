@@ -26,3 +26,10 @@ MarkView refused `done` after the merge because nothing tied the work to the car
 - Put one `Feature: <slug>` line per card in every commit message and pull request description.
 - Branch names follow `feat/<feature-slug>`.
 - Data read from outside (prices, model lists, limits) goes stale. Ship it with a visible way to refresh it, showing what would change before it is applied.
+
+## A working page is not a finished interface
+
+The Cockpit passed every functional check and the owner could not bear to use it: a plain unstyled document. The owner wants it to look and feel like MarkView, a development environment.
+
+- For anything the owner will look at, design is part of done. Use MarkView as the reference: dense type, theme palettes, panes, tabs, status bar, backdrops.
+- Look at screenshots of every view before reporting a user interface as ready.

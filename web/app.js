@@ -4,11 +4,15 @@ import * as flow from './flow.js'
 import * as spend from './spend.js'
 import * as health from './health.js'
 import * as work from './work.js'
+import { setupAppearance } from './appearance.js'
+import { icon } from './icons.js'
 
 const $ = id => document.getElementById(id)
 const DRAFT = 'nightshift.draft'
 const POLL_MS = 1500
 const ACTIVE = ['waiting', 'assigned', 'running']
+const TABS = 'nightshift.tabs'
+const MAX_TABS = 8
 
 let selected = location.hash.slice(1) || null
 let overview = null
@@ -79,7 +83,54 @@ function show (signedIn) {
   $('discovery').hidden = !signedIn || view !== 'discovery'
   $('spending').hidden = !signedIn || view !== 'spending'
   $('health').hidden = !signedIn || view !== 'health'
-  $('open-account').textContent = view === 'account' ? 'Back to work' : 'Account'
+  $('open-account').setAttribute('aria-pressed', String(view === 'account'))
+  $('status-bar').hidden = !signedIn
+  for (const button of $('views').querySelectorAll('button')) {
+    button.setAttribute('aria-current', button.dataset.view === view ? 'page' : 'false')
+  }
+}
+
+/** Tasks opened in this browser tab, newest last. Home shows what is running now. */
+let tabs = JSON.parse(sessionStorage.getItem(TABS) ?? '[]')
+
+function renderTabs () {
+  if (selected && !tabs.includes(selected)) tabs = [...tabs, selected].slice(-MAX_TABS)
+  sessionStorage.setItem(TABS, JSON.stringify(tabs))
+  const listed = overview.tasks
+  const title = id => {
+    const task = listed.find(t => t.id === id)
+    return task ? `#${task.number} ${task.instruction.slice(0, 28)}` : 'Task'
+  }
+  const state = id => listed.find(t => t.id === id)?.status ?? ''
+  draw('tabs', [selected, tabs.map(id => [id, title(id), state(id)])], () => {
+    $('tabs').replaceChildren(
+      el('button', { class: 'tab home', role: 'tab', 'aria-selected': String(!selected), title: 'Running now', onclick: () => select(null) },
+        icon('house', 12)),
+      ...tabs.map(id => el('span', { class: 'tab', role: 'presentation', 'data-selected': String(id === selected) },
+        el('button', { role: 'tab', 'aria-selected': String(id === selected), onclick: () => select(id) },
+          el('i', { class: `dot ${state(id)}` }), title(id)),
+        el('button', { class: 'close', title: 'Close tab', 'aria-label': `Close ${title(id)}`, onclick: () => closeTab(id) }, icon('x', 10)))))
+  })
+  $('now').hidden = Boolean(selected)
+  $('detail').hidden = !selected
+}
+
+function closeTab (id) {
+  tabs = tabs.filter(t => t !== id)
+  if (id === selected) select(tabs.at(-1) ?? null)
+  else { sessionStorage.setItem(TABS, JSON.stringify(tabs)); renderTabs() }
+}
+
+function renderStatus () {
+  const paired = overview.devices.filter(d => !d.revoked_at)
+  const online = paired.filter(d => d.online).length
+  $('status-computers').textContent = paired.length ? `${online} of ${paired.length} computers online` : 'No computer paired'
+  const waiting = overview.active.filter(a => a.approvals.length).length
+  $('status-agents').hidden = !overview.active.length
+  $('status-agents').textContent = waiting
+    ? `${waiting} waiting for your decision`
+    : `${overview.active.length} agent${overview.active.length === 1 ? '' : 's'} working`
+  $('status-agents').dataset.waiting = String(Boolean(waiting))
 }
 
 function pageError (text) {
@@ -110,7 +161,10 @@ async function refresh () {
     if (!error.status) console.error(`${error.name}: ${error.message}\n${error.stack}`)
     // Keep the last confirmed view and say that it may be stale.
     $('connection').textContent = error.status === 404 ? error.message : 'Service unreachable. Showing the last saved view'
-    if (error.status === 404) selected = null
+    if (error.status === 404) {
+      tabs = tabs.filter(t => t !== selected)
+      selected = null
+    }
   }
   timer = setTimeout(refresh, POLL_MS)
 }
@@ -223,6 +277,8 @@ function renderOverview () {
     $('no-repositories').hidden = repositories.length > 0
   })
   renderAgents()
+  renderTabs()
+  renderStatus()
 
   const listed = found ?? tasks
   draw('tasks', [listed, selected], () => {
@@ -261,7 +317,10 @@ function limitsForm (device) {
 
 function select (id) {
   selected = id
-  location.hash = id
+  if (id) location.hash = id
+  else history.replaceState(null, '', location.pathname)
+  // Another task must not keep the previous one on screen while it loads.
+  $('detail').replaceChildren()
   delete rendered.detail
   refresh()
 }
@@ -582,6 +641,10 @@ $('task-search').addEventListener('input', () => {
 $('sign-out').addEventListener('click', () => {
   view = 'work'
   delete rendered.account
+  // The next person on this browser must not inherit the open tasks.
+  tabs = []
+  select(null)
+  sessionStorage.removeItem(TABS)
   act(() => api('/api/session', { method: 'DELETE' }))
 })
 
@@ -763,6 +826,10 @@ for (const module of [work, flow, spend, health, discovery]) module.setup(helper
 $('repository').addEventListener('change', renderAgents)
 $('agent').addEventListener('change', agentNote)
 
+$('status-agents').addEventListener('click', () => { view = 'work'; select(null) })
+$('gallery-link').hidden = !['localhost', '127.0.0.1'].includes(location.hostname)
+
+setupAppearance()
 pageError(arrivedError)
 
 addEventListener('hashchange', () => {
