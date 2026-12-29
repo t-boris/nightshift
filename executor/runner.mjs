@@ -19,6 +19,8 @@ const STOP_REASON = {
   budget: 'Stopped by the time limit of a budget'
 }
 const TEXT_LIMIT = 4000
+// What an agent said or saw in one step. Longer ones keep their beginning and end.
+const STEP_LIMIT = 64 * 1024
 // What the owner approves must be shown whole. Anything larger is declined instead of shortened.
 const APPROVAL_LIMIT = 64 * 1024
 const OUTPUT_LIMIT = 20000
@@ -27,6 +29,9 @@ const STOP_GRACE_MS = 10000
 const clip = (value, limit = TEXT_LIMIT) =>
   typeof value === 'string' && value.length > limit ? `${value.slice(0, limit)}…` : value
 const tail = (value, limit) => value.length > limit ? `…${value.slice(-limit)}` : value
+const ends = value => value.length > STEP_LIMIT
+  ? `${value.slice(0, STEP_LIMIT / 2)}\n… ${value.length - STEP_LIMIT} characters left out …\n${value.slice(-STEP_LIMIT / 2)}`
+  : value
 
 export class Runner {
   #session
@@ -283,9 +288,10 @@ export class Runner {
     }
   }
 
-  /** Forward a filtered view of progress. Raw tool output stays on this computer. */
-  #progress (item) {
-    this.#emit('progress', { ...item, text: clip(item.text, item.type === 'command' ? 1000 : TEXT_LIMIT) })
+  /** Everything the agent said and did goes to the site: the owner follows it there and keeps it for analysis. */
+  #progress ({ output, ...item }) {
+    const limit = item.type === 'message' ? STEP_LIMIT : item.type === 'command' ? 4000 : TEXT_LIMIT
+    this.#emit('progress', { ...item, text: clip(item.text, limit), ...(output ? { output: ends(String(output)) } : {}) })
   }
 
   #approve (kind, detail) {

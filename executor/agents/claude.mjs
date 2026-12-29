@@ -100,9 +100,20 @@ export function createSession ({ cwd, resume, model, hooks }) {
         const call = part.type === 'tool_result' && commands.get(part.tool_use_id)
         if (!call) continue
         const status = part.is_error ? 'failed' : 'completed'
-        if (call.name === 'Bash') hooks.progress({ type: 'command', text: call.input.command, exitCode: null, status })
-        else if (['Edit', 'Write', 'NotebookEdit'].includes(call.name)) {
-          hooks.progress({ type: 'file_change', status, text: String(call.input.file_path ?? call.input.notebook_path ?? '') })
+        const output = typeof part.content === 'string'
+          ? part.content
+          : (part.content ?? []).map(c => c.text ?? '').join('')
+        const file = call.input.file_path ?? call.input.notebook_path
+        if (call.name === 'Bash') {
+          hooks.progress({ type: 'command', text: call.input.command, exitCode: null, status, output })
+        } else if (['Edit', 'Write', 'NotebookEdit'].includes(call.name)) {
+          const { old_string: before, new_string: after, content } = call.input
+          hooks.progress({
+            type: 'file_change', status, text: String(file ?? ''),
+            output: content ?? (after === undefined ? output : `- ${before}\n+ ${after}`)
+          })
+        } else if (call.name !== 'AskUserQuestion') {
+          hooks.progress({ type: 'tool', status, output, text: `${call.name} ${file ?? call.input.pattern ?? call.input.path ?? ''}`.trim() })
         }
       }
     } else if (m.type === 'result') {

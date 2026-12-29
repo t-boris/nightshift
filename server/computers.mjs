@@ -47,7 +47,7 @@ export async function talk (pool, accountId, deviceId, requestKey, input) {
       `SELECT r.id FROM repository r JOIN device d ON d.id = r.device_id
        WHERE d.id = $1 AND d.account_id = $2 AND d.revoked_at IS NULL AND r.kind = 'concierge' AND r.removed_at IS NULL
        FOR UPDATE OF r`, [deviceId, accountId])
-    if (!desk) throw new HttpError(409, 'The concierge is off. Turn it on in NightShift on that computer')
+    if (!desk) throw new HttpError(409, 'This computer offers no concierge: it is forbidden there, or NightShift there has not connected since it was updated')
     const { rows: [task] } = input?.fresh
       ? { rows: [] }
       : await db.query('SELECT * FROM task WHERE repository_id = $1 AND mode = \'concierge\' ORDER BY number DESC LIMIT 1 FOR UPDATE',

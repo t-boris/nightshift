@@ -31,8 +31,8 @@ const USAGE = `Usage: npm run executor -- <command>
   repo ci <path> <check,...> | off            Require these CI checks before a merge, read with your gh sign-in
       [--repo owner/name] [--allow-rerun]     The repository on GitHub, and leave to start failed runs again
   workspace set <folder> | off | show         The working folder: every Git repository in it is offered
-  concierge on | off | status                 An agent that looks after this computer, asked from the site
-  live list | log <attempt> | say <attempt> <text>  Follow and answer the agents working now
+  concierge on | off | status                 Allow or forbid the agent that looks after this computer
+  live list | log | stop <attempt> | say <attempt> <text>  Follow the agents working now
   repo list                                   Show permitted repositories
   repo remove <path>                          Withdraw permission
   start                                       Run the executor in this terminal
@@ -420,8 +420,13 @@ const commands = {
     if (action === 'say') {
       if (!runningPid(home)) throw new Error('The executor is not running')
       if (!attempt || !words.join(' ').trim()) throw new Error(USAGE)
-      live.leave(home, attempt, words.join(' ').trim())
+      live.leave(home, attempt, { text: words.join(' ').trim() })
       return console.log('Sent to the agent')
+    }
+    if (action === 'stop') {
+      if (!runningPid(home) || !attempt) throw new Error('No such agent is working')
+      live.leave(home, attempt, { stop: true })
+      return console.log('Stopping the agent')
     }
     if (action !== 'list') throw new Error(USAGE)
     console.log(JSON.stringify(runningPid(home) ? readJson(files.status, {}).running ?? [] : []))

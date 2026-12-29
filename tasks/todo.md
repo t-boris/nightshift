@@ -278,3 +278,14 @@ Risks
 Review: PR #25, revision 3c364da, schema 15. npm test 101/101; concierge checked with real Claude Code and Codex.
 Not checked: the signed-in Computers view on production and the Working now page inside the real app window.
 Open: a workflow gate that opens without an agent request sends no push (`announce` is not called after `advance`).
+
+## Stage 2b: agents as terminals and computer operations (owner request, 2026-12-29)
+
+- [x] Command and tool output goes to the site (owner: send everything if it is not large); 64 KB per step, fetched apart
+- [x] Concierge offered by every paired computer; can be forbidden on the computer
+- [x] Computer operations: start and write to the concierge, stop one or all agents, pause and resume
+- [x] Terminal view on the site and in the app; stop an agent from the app
+- [x] Tests 103/103, real-agent check, screenshots
+- [ ] Release, production check, rebuilt app
+
+Later: a way to analyse the collected work (export with output, search). The data is kept; no tool reads it yet.

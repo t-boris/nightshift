@@ -30,6 +30,14 @@ main { background: color-mix(in srgb, var(--bg) var(--solid), transparent); }
 .destinations { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 label.check { display: inline-flex; width: auto; margin: 0; gap: 2px; }
 #home { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-.transcript { max-height: 45vh; overflow: auto; padding-left: 1.2rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 #live-say input { width: 100%; }
+
+.terminal { height: 50vh; overflow: auto; padding: 10px 12px; border: 1px solid #333; border-radius: 8px; background: #111; color: #d4d4d4; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.terminal .step { margin: 0 0 8px; }
+.terminal span { white-space: pre-wrap; overflow-wrap: anywhere; }
+.terminal pre { max-height: 18rem; margin: 2px 0 0; padding: 0 0 0 12px; overflow: auto; border: 0; border-left: 2px solid #333; border-radius: 0; background: none; color: #9a9a9a; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
+.terminal .command > span, .terminal .tool > span { color: #7ec699; }
+.terminal .file_change > span { color: #d7ba7d; }
+.terminal .mine > span { color: #6cb6ff; }
+.terminal .asks > span, .terminal .blocked > span { color: #f0a35e; }
+.terminal .who { color: #777; }

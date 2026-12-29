@@ -132,10 +132,12 @@ export async function insertTask (db, accountId, requestKey, input) {
        agent, mode, data, work_item_id, criteria, priority, fallback_agents)
      SELECT $1,$8,$2,$3,r.id,$5,$6,$7,$9,$10,$11,$12,$13,$14,$15 FROM repository r JOIN device d ON d.id = r.device_id
      WHERE r.id = $4 AND r.removed_at IS NULL AND d.revoked_at IS NULL AND d.account_id = $8
+       -- The concierge's folder takes its conversation and nothing else.
+       AND (r.kind = 'concierge') = ($16::boolean)
      ON CONFLICT (account_id, request_key) DO NOTHING RETURNING id`,
     [newId('task'), requestKey, hash, payload.repositoryId, payload.instruction, payload.testCommand, payload.baseRef,
       accountId, payload.agent ?? 'codex', mode, input?.data ?? {}, payload.workItemId ?? null, input?.criteria ?? [],
-      payload.priority ?? 0, payload.fallbackAgents ?? []])
+      payload.priority ?? 0, payload.fallbackAgents ?? [], mode === 'concierge'])
   if (inserted.rowCount) return { id: inserted.rows[0].id, existing: false }
   const raced = await original()
   if (raced) return raced
@@ -353,7 +355,7 @@ export async function overview (pool, accountId) {
                   a.created_at AS started_at, a.branch,
                   (SELECT e.kind FROM event e WHERE e.device_id = a.device_id AND e.attempt_id = a.id
                      AND e.seq <= d.events_through AND e.kind <> 'progress' ORDER BY e.seq DESC LIMIT 1) AS step,
-                  (SELECT e.body->'data' FROM event e WHERE e.device_id = a.device_id AND e.attempt_id = a.id
+                  (SELECT (e.body->'data') - 'output' FROM event e WHERE e.device_id = a.device_id AND e.attempt_id = a.id
                      AND e.seq <= d.events_through AND e.kind = 'progress' ORDER BY e.seq DESC LIMIT 1) AS output,
                   (SELECT coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'kind', p.kind, 'detail', p.detail,
                        'revision', p.revision) ORDER BY p.created_at), '[]'::jsonb)
@@ -386,6 +388,26 @@ export async function overview (pool, accountId) {
 export const latestCi = (attempts, head) =>
   attempts.findLast(a => a.mode === 'ci' && a.result?.ci?.commit === head)?.result.ci ?? null
 
+const OUTPUT_PAGE_BYTES = 1024 * 1024
+
+/** What the commands of a task printed, from one event on, in parts that fit one response. */
+export async function taskOutput (pool, accountId, taskId, after) {
+  const { rows } = await pool.query(
+    `SELECT e.seq, e.body->'data'->>'output' AS output FROM event e
+     JOIN attempt p ON p.id = e.attempt_id AND p.device_id = e.device_id
+     JOIN task t ON t.id = p.task_id JOIN device d ON d.id = e.device_id
+     WHERE t.id = $1 AND t.account_id = $2 AND e.seq <= d.events_through AND e.seq > $3 AND e.body->'data' ? 'output'
+     ORDER BY e.seq LIMIT 200`, [taskId, accountId, Number.isInteger(after) && after > 0 ? after : 0])
+  const outputs = []
+  let bytes = 0
+  for (const row of rows) {
+    bytes += Buffer.byteLength(row.output)
+    if (outputs.length && bytes > OUTPUT_PAGE_BYTES) break
+    outputs.push({ seq: Number(row.seq), output: row.output })
+  }
+  return { outputs, more: outputs.length < rows.length || rows.length === 200 }
+}
+
 export async function taskDetail (pool, accountId, taskId) {
   const { rows: [task] } = await pool.query(
     `SELECT t.id, t.number, t.request_key, t.instruction, t.test_command, t.base_ref, t.status, t.status_reason,
@@ -400,7 +422,8 @@ export async function taskDetail (pool, accountId, taskId) {
                   result, created_at, finished_at FROM attempt WHERE task_id = $1 ORDER BY generation`, [taskId]),
     pool.query(`SELECT a.id, a.question, a.revision, a.kind, a.detail, a.status, a.decision, a.answers, a.applied, a.created_at
                 FROM approval a JOIN attempt p ON p.id = a.attempt_id WHERE p.task_id = $1 ORDER BY a.created_at`, [taskId]),
-    pool.query(`SELECT e.seq, e.kind, e.body, e.disposition, e.received_at FROM event e
+    // Command output is large and fetched apart, by taskOutput.
+    pool.query(`SELECT e.seq, e.kind, e.body #- '{data,output}' AS body, e.disposition, e.received_at FROM event e
                 JOIN attempt p ON p.id = e.attempt_id AND p.device_id = e.device_id
                 JOIN device d ON d.id = e.device_id
                 WHERE p.task_id = $1 AND e.seq <= d.events_through AND e.kind <> 'finished' ORDER BY e.seq`, [taskId]),

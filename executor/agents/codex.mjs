@@ -61,9 +61,15 @@ export function createSession ({ cwd, resume, model: chosen, hooks }) {
         summary = item.text
         hooks.progress({ type: 'message', text: item.text })
       } else if (item?.type === 'commandExecution') {
-        hooks.progress({ type: 'command', text: item.command, exitCode: item.exitCode ?? null, status: item.status })
+        hooks.progress({
+          type: 'command', text: item.command, exitCode: item.exitCode ?? null, status: item.status,
+          output: item.aggregatedOutput ?? ''
+        })
       } else if (item?.type === 'fileChange') {
-        hooks.progress({ type: 'file_change', status: item.status, text: (item.changes ?? []).map(c => c.path).join('\n') })
+        hooks.progress({
+          type: 'file_change', status: item.status, text: (item.changes ?? []).map(c => c.path).join('\n'),
+          output: (item.changes ?? []).map(c => c.diff).filter(Boolean).join('\n')
+        })
       }
     } else if (method === 'thread/tokenUsage/updated') {
       const { total, last } = params.tokenUsage ?? {}

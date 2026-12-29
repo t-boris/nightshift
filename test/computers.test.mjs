@@ -45,13 +45,11 @@ const listening = id => until(async () => {
 
 const live = async () => JSON.parse((await executor.cli('live', 'list')).output)
 
-test('the concierge is refused until it is allowed on the computer', async () => {
-  assert.equal((await talk('concierge-off', { text: 'hello' })).status, 409)
-  assert.equal((await service.overview()).devices[0].concierge, false)
-  const on = await executor.cli('concierge', 'on')
-  assert.equal(on.code, 0, on.output)
-  const overview = await service.overview()
-  assert.equal(overview.devices[0].concierge, true)
+test('a paired computer offers its concierge without being asked to', async () => {
+  const overview = await until(async () => {
+    const overview = await service.overview()
+    return overview.devices[0].concierge && overview
+  }, 'the concierge', 30000)
   // Its directory is not a repository of the owner.
   assert.deepEqual(overview.repositories.map(r => r.id), [repositoryId])
 })
@@ -96,7 +94,29 @@ test('a task agent can be spoken to while it works, and not after', async () => 
   assert.equal((await service.call(`/api/tasks/${id}/say`, { method: 'POST', body: { text: 'late' } })).status, 409)
 })
 
-test('turning the concierge off withdraws it', async () => {
+test('a command reaches the site with what it printed, fetched apart', async () => {
+  const { body: { id } } = await talk('concierge-output', { text: 'check the computer', agent: 'codex', fresh: true }).then(async first => {
+    const approval = await until(async () => (await service.task(first.body.id)).approvals.find(a => a.status === 'pending'), 'a request', 30000)
+    await service.call(`/api/approvals/${approval.id}`, { method: 'POST', body: { decision: 'accept', revision: approval.revision } })
+    return first
+  })
+  const task = await ended(id)
+  assert.equal(task.status, 'succeeded', task.status_reason)
+  assert.doesNotMatch(JSON.stringify(task.events), /printed by the command/)
+  const { body } = await service.call(`/api/tasks/${id}/output`)
+  assert.match(JSON.stringify(body.outputs), /printed by the command/)
+  assert.equal((await service.call(`/api/tasks/${id}/output?after=${body.outputs.at(-1).seq}`)).body.outputs.length, 0)
+})
+
+test('an agent can be stopped from its own computer', async () => {
+  const { body: { id } } = await talk('concierge-stop', { text: 'chat until stopped', agent: 'codex', fresh: true })
+  await listening(id)
+  const [working] = await live()
+  assert.equal((await executor.cli('live', 'stop', working.attempt)).code, 0)
+  assert.equal((await ended(id)).status, 'cancelled')
+})
+
+test('forbidding the concierge on the computer withdraws it', async () => {
   assert.equal((await executor.cli('concierge', 'off')).code, 0)
   assert.equal((await service.overview()).devices[0].concierge, false)
   assert.equal((await talk('concierge-gone', { text: 'still there?' })).status, 409)

@@ -221,13 +221,13 @@ export async function createApp ({
     let match
     if (path === '/api/executor/workspace' && method === 'GET') {
       const { rows } = await pool.query(
-        'SELECT id, name, path, destinations FROM repository WHERE device_id = $1 AND removed_at IS NULL ORDER BY name',
+        'SELECT id, name, path, destinations FROM repository WHERE device_id = $1 AND removed_at IS NULL AND kind = \'git\' ORDER BY name',
         [deviceId])
       return json(response, 200, { device: device.name, repositories: rows, agents: device.agents ?? [] })
     }
     if (path === '/api/executor/tasks' && method === 'POST') {
       const { rowCount } = await pool.query(
-        'SELECT 1 FROM repository WHERE id = $1 AND device_id = $2 AND removed_at IS NULL', [body?.repositoryId, deviceId])
+        'SELECT 1 FROM repository WHERE id = $1 AND device_id = $2 AND removed_at IS NULL AND kind = \'git\'', [body?.repositoryId, deviceId])
       if (!rowCount) throw new HttpError(400, 'This computer does not permit that repository')
       const result = await tasks.submitTask(pool, account, request.headers['idempotency-key'], body)
       channel.tick()
@@ -574,6 +574,10 @@ export async function createApp ({
     if (path === '/api/export' && method === 'GET') {
       response.setHeader('Content-Disposition', 'attachment; filename="nightshift-history.json"')
       return json(response, 200, await tasks.exportHistory(pool, account))
+    }
+    if ((match = path.match(/^\/api\/tasks\/([\w-]+)\/output$/)) && method === 'GET') {
+      const after = Number(new URL(request.url, 'http://localhost').searchParams.get('after'))
+      return json(response, 200, await tasks.taskOutput(pool, account, match[1], after))
     }
     if ((match = path.match(/^\/api\/tasks\/([\w-]+)\/say$/)) && method === 'POST') {
       return json(response, 200, await computers.say(pool, account, match[1], await readBody(request)))

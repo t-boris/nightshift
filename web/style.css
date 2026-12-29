@@ -233,13 +233,21 @@ strong.code { font: 600 1.3rem var(--mono); letter-spacing: .15em; color: var(--
 #computers .item-list li > button { text-align: left; }
 #computer-talk { display: flex; flex-direction: column; gap: 8px; min-height: 0; overflow: auto; padding: 14px 18px; }
 #computer-talk h2 { margin: 0; }
-.chat { flex: 1; min-height: 6rem; overflow: auto; margin: 0; padding: 0; list-style: none; }
-.chat li { max-width: 80ch; margin: 0 0 8px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: color-mix(in srgb, var(--bg-side) 92%, transparent); }
-.chat li small { color: var(--dim); }
-.chat li p { margin: 2px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.chat li.mine { margin-left: auto; border-color: var(--accent); }
-.chat li.did { border-style: dashed; font-family: var(--mono, ui-monospace, monospace); font-size: 11px; }
+#computer-talk .terminal { flex: 1; min-height: 12rem; }
+.terminal { overflow: auto; padding: 10px 12px; border: 1px solid #333; border-radius: 8px; background: #111; color: #d4d4d4; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.terminal .step { margin: 0 0 8px; }
+.terminal span { white-space: pre-wrap; overflow-wrap: anywhere; }
+.terminal pre { max-height: 18rem; margin: 2px 0 0; padding: 0 0 0 12px; overflow: auto; border: 0; border-left: 2px solid #333; border-radius: 0; background: none; color: #9a9a9a; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
+.terminal .command > span, .terminal .tool > span { color: #7ec699; }
+.terminal .file_change > span { color: #d7ba7d; }
+.terminal .mine > span { color: #6cb6ff; }
+.terminal .asks > span, .terminal .blocked > span { color: #f0a35e; }
+.terminal .who { color: #777; }
+.operations { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 10px 8px; }
+.operations button { margin: 0; }
+#computer-agents li { display: flex; align-items: center; gap: 6px; }
+#computer-agents li > button:first-child { flex: 1; min-width: 0; }
 .composer textarea { width: 100%; margin: 0; }
 .composer .actions { align-items: center; }
 .composer select, .composer input { width: auto; margin: 0; }
-@media (max-width: 800px) { #computers { display: block; overflow: auto; } #computers > aside { border-right: 0; } .chat { overflow: visible; } }
+@media (max-width: 800px) { #computers { display: block; overflow: auto; } #computers > aside { border-right: 0; } #computer-talk .terminal { max-height: 65vh; } }

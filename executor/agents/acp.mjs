@@ -61,7 +61,8 @@ export function createSession ({ binary, args, cwd, resume, hooks }) {
       const call = { ...calls.get(u.toolCallId), ...u }
       calls.set(u.toolCallId, call)
       if (u.status !== 'completed' && u.status !== 'failed') return
-      if (commandOf(call)) hooks.progress({ type: 'command', text: commandOf(call), exitCode: null, status: u.status })
+      const output = (call.content ?? []).map(c => c.content?.text ?? '').join('')
+      if (commandOf(call)) hooks.progress({ type: 'command', text: commandOf(call), exitCode: null, status: u.status, output })
       else if (['edit', 'delete', 'move'].includes(call.kind)) {
         hooks.progress({ type: 'file_change', status: u.status, text: pathsOf(call).join('\n') })
       }

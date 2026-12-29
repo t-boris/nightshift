@@ -42,8 +42,8 @@
   </section>
   <section>
     <h2>Concierge</h2>
-    <p class="hint">An agent that looks after this computer. You talk to it on the site, under Computers. It asks before
-      it changes anything. Anyone signed in to your account can use it.</p>
+    <p class="hint">An agent that looks after this computer. Anyone signed in to your account can start it from the site,
+      under Computers. It asks before it changes anything.</p>
     <label class="check"><input id="concierge" type="checkbox"> Allow the concierge on this computer</label>
   </section>
   <section>
@@ -73,10 +73,10 @@
   </section>
   <section id="live-talk" hidden>
     <h2 id="live-title"></h2>
-    <ol id="live-log" class="transcript"></ol>
+    <div id="live-log" class="terminal"></div>
     <form id="live-say">
       <label>Say to this agent <input id="live-text" maxlength="4000" autocomplete="off" required></label>
-      <button>Send</button>
+      <div class="actions"><button>Send</button><button type="button" id="live-stop" class="plain danger">Stop agent</button></div>
     </form>
   </section>
       </div>
