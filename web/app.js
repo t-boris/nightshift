@@ -3,6 +3,7 @@ import * as discovery from './discovery.js'
 import * as flow from './flow.js'
 import * as spend from './spend.js'
 import * as health from './health.js'
+import * as inbox from './inbox.js'
 import * as projects from './projects.js'
 import * as work from './work.js'
 import { setupAppearance } from './appearance.js'
@@ -103,6 +104,8 @@ function show (signedIn) {
   $('items').hidden = !signedIn || view !== 'items'
   $('usage').hidden = !signedIn || view !== 'usage'
   $('views').hidden = !signedIn
+  $('open-inbox').hidden = !signedIn
+  if (!signedIn) inbox.hide()
   $('project').hidden = !signedIn
   $('projects').hidden = !signedIn || view !== 'projects'
   $('flows').hidden = !signedIn || view !== 'flows'
@@ -173,6 +176,7 @@ async function refresh () {
     show(true)
     renderProjectSwitch()
     renderOverview()
+    await inbox.render()
     if (view === 'projects') await projects.renderProjects()
     if (view === 'items') await work.renderItems()
     if (view === 'usage') await work.renderUsage()
@@ -263,7 +267,7 @@ function activityCard (item) {
       el('span', { class: `badge ${item.approvals.length ? 'waiting' : item.status}` }, stepLabel(item))),
     el('small', {}, `${agentName(item.agent)} on ${item.device} · ${item.repository}${item.branch ? ` · ${item.branch}` : ''} · started ${new Date(item.started_at).toLocaleTimeString()}`),
     outputLine(item.output),
-    ...item.approvals.map(a => approvalCard(item, a)),
+    ...item.approvals.map(a => inbox.card(a, agentName(item.agent), 'now')),
     item.status !== 'cancelling' && el('div', { class: 'actions' },
       el('button', { class: 'danger', onclick: () => act(() => api(`/api/tasks/${item.id}/cancel`, { method: 'POST' })) }, 'Stop')))
 }
@@ -316,7 +320,7 @@ function renderOverview () {
     $('tasks').replaceChildren(...listed.map(t => el('li', { class: t.id === selected ? 'selected' : '' },
       el('button', { class: 'plain', onclick: () => select(t.id) },
         `#${t.number} ${t.instruction.slice(0, 70)}`),
-      el('span', { class: `badge ${t.status}` }, t.pending_approvals ? 'needs approval' : t.status),
+      el('span', { class: `badge ${t.status}` }, t.pending_approvals ? 'needs you' : t.status),
       t.status === 'waiting' && el('small', { class: 'block' }, [t.priority ? ['', 'high priority', 'urgent'][t.priority] : null, t.status_reason].filter(Boolean).join(' · ')))))
   })
 }
@@ -384,25 +388,6 @@ function waitingNote (task) {
     ? 'Queued. It starts when the executor slot is free.'
     : 'Waiting for the paired computer. Nothing has been sent to any model.')
 }
-
-function approvalCard (task, approval) {
-  const d = approval.detail
-  return el('div', { class: 'approval' },
-    el('h3', {}, `${agentName(task.agent)} asks to ${approval.kind === 'command' ? 'run a command' : 'change files'}`),
-    d.command && el('pre', {}, d.command),
-    d.files?.length && el('pre', {}, d.files.join('\n')),
-    d.input && el('pre', {}, JSON.stringify(d.input, null, 2)),
-    d.network && el('p', {}, `Network access: ${d.network.protocol}://${d.network.host}`),
-    d.grantRoot && el('p', {}, `Requested write access: ${d.grantRoot}`),
-    d.cwd && el('small', {}, `in ${d.cwd}`),
-    d.reason && el('p', {}, d.reason),
-    el('div', { class: 'actions' },
-      el('button', { onclick: () => answer(approval, 'accept') }, 'Allow once'),
-      el('button', { class: 'danger', onclick: () => answer(approval, 'decline') }, 'Decline')))
-}
-
-const answer = (approval, decision) => act(() =>
-  api(`/api/approvals/${approval.id}`, { method: 'POST', body: { decision, revision: approval.revision } }))
 
 function resend (task) {
   act(async () => {
@@ -488,7 +473,7 @@ function renderTask (task, items) {
           el('p', { class: 'note' }, `${task.computer.name} is offline. This is the last status it confirmed` +
             `${task.computer.last_seen_at ? `, ${new Date(task.computer.last_seen_at).toLocaleString()}` : ''}. It may be out of date.`),
         waitingNote(task),
-        ...pending.map(a => approvalCard(task, a)),
+        ...pending.map(a => inbox.card(a, agentName(task.agent), 'task')),
         el('div', { class: 'actions' },
           ACTIVE.includes(task.status) && el('button', {
             class: 'danger', onclick: () => act(() => api(`/api/tasks/${task.id}/cancel`, { method: 'POST' }))
@@ -647,7 +632,7 @@ function historyView (task) {
             ? `Tokens: ${used.totalTokens?.toLocaleString()} (input ${used.input ?? '?'}, cached ${used.cacheRead ?? '?'}, output ${used.output ?? '?'})`
             : 'Tokens: not reported')),
           el('ol', {}, events.map(eventLine)),
-          answered.length > 0 && el('p', {}, el('small', {}, `Your answers: ${answered.map(a => a.decision).join(', ')}`)),
+          answered.length > 0 && el('p', {}, el('small', {}, `Your answers: ${answered.map(a => a.answers ? Object.values(a.answers).join('; ') : a.decision).join(', ')}`)),
           !open && test && el('pre', {}, test.output || '(no output)'))
       })))
   }
@@ -676,7 +661,8 @@ $('sign-out').addEventListener('click', () => {
   tabs = []
   select(null)
   sessionStorage.removeItem(TABS)
-  act(() => api('/api/session', { method: 'DELETE' }))
+  // The subscription is withdrawn while the session still allows it.
+  act(async () => { await inbox.forget().catch(() => {}); await api('/api/session', { method: 'DELETE' }) })
 })
 
 /** A computer asked to be paired. Its owner compares the code and approves. */
@@ -850,9 +836,17 @@ for (const button of $('views').querySelectorAll('button')) button.addEventListe
 const helpers = {
   el, api, act, draw, refresh, open, agentChoices,
   overview: () => overview,
-  openTask: id => { view = 'work'; delete rendered.detail; select(id) }
+  openTask: id => { view = 'work'; delete rendered.detail; inbox.toggle(false); select(id) }
 }
 for (const module of [work, flow, spend, health, discovery, projects]) module.setup(helpers)
+inbox.setup({
+  ...helpers,
+  refresh,
+  agentName,
+  openRun: id => { flow.openRun(id); inbox.toggle(false); open('flows') }
+})
+navigator.serviceWorker?.addEventListener('message', event => { if (event.data === 'inbox') inbox.toggle(true) })
+if (new URLSearchParams(location.search).has('inbox')) inbox.toggle(true)
 
 $('project').addEventListener('change', () => {
   project = $('project').value

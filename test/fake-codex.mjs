@@ -15,6 +15,7 @@ const notify = (method, params) => send({ method, params })
 let cwd = process.cwd()
 let turnCount = 0
 let approvalHandler = null
+let steered = null
 const threadId = 'thread-fake'
 
 const complete = (turnId, status) => notify('turn/completed', { threadId, turn: { id: turnId, status, error: null } })
@@ -39,6 +40,17 @@ function turn (turnId, text) {
     writeFileSync(join(cwd, 'notes.txt'), `${text.split('\n')[0]}\n`)
     return complete(turnId, 'completed')
   }
+  if (text.startsWith('question')) {
+    steered = input => {
+      notify('item/completed', { threadId, item: { id: 'i3', type: 'agentMessage', text: `Received: ${input}` } })
+      complete(turnId, 'completed')
+    }
+    notify('item/completed', {
+      threadId, turnId,
+      item: { id: 'q1', type: 'agentMessage', text: 'Which colour?', delivery: 'async', questions: [{ title: 'Which colour?', options: ['Red', 'Blue'] }] }
+    })
+    return
+  }
   approvalHandler = decision => {
     if (decision === 'accept') fix()
     notify('item/completed', { threadId, item: { id: 'i2', type: 'agentMessage', text: `Decision was ${decision}` } })
@@ -61,6 +73,9 @@ createInterface({ input: process.stdin }).on('line', line => {
     const turnId = `turn-${++turnCount}`
     send({ id, result: { turn: { id: turnId } } })
     setTimeout(() => turn(turnId, params.input[0].text), 20)
+  } else if (method === 'turn/steer') {
+    send({ id, result: {} })
+    steered?.(params.input[0].text)
   } else if (method === 'turn/interrupt') { send({ id, result: {} }); complete(params.turnId, 'interrupted') }
   else if (method === 'command/exec') {
     const child = spawn(params.command[0], params.command.slice(1), { cwd: params.cwd })

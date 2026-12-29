@@ -1,0 +1,26 @@
+// Woken by a push that carries nothing: ask the site what waits and show it.
+const show = (title, body, tag) => self.registration.showNotification(title, { body, tag, icon: '/icons/app-192.png' })
+
+async function announce () {
+  const response = await fetch('/api/questions', { credentials: 'same-origin' }).catch(() => null)
+  const { questions = [], gates = [] } = response?.ok ? await response.json() : {}
+  const all = [
+    ...questions.map(q => [`Task #${q.task_number} needs you`,
+      (q.kind === 'question' ? q.detail.questions[0]?.question : q.detail.command ?? q.detail.files?.join(', ')) ?? '', q.id]),
+    ...gates.map(g => [`Workflow run ${g.run_number} waits for your approval`, g.item, `${g.run_id}.${g.step_id}`])
+  ]
+  // A push must show something, even when the item was answered meanwhile.
+  if (!all.length) return show('NightShift', 'Open NightShift to see what happened', 'nightshift')
+  await Promise.all(all.map(([title, body, tag]) => show(title, body.slice(0, 200), tag)))
+}
+
+self.addEventListener('push', event => event.waitUntil(announce()))
+
+self.addEventListener('notificationclick', event => {
+  event.notification.close()
+  event.waitUntil(self.clients.matchAll({ type: 'window' }).then(async open => {
+    if (!open.length) return self.clients.openWindow('/?inbox')
+    await open[0].focus()
+    open[0].postMessage('inbox')
+  }))
+})

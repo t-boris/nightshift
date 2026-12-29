@@ -4,6 +4,7 @@ import { EXCHANGE_FRAMES_MAX, canonical, newId, sha256, CHANNEL_PATH, CLOSE_REPL
 import { redeemAccessToken } from './auth.mjs'
 import { recordHolds, secondsAllowed, settle } from './budget.mjs'
 import { transaction } from './db.mjs'
+import { announce } from './push.mjs'
 import { price } from './pricing.mjs'
 import { lockDevice, nextEligible } from './scheduler.mjs'
 import { advanceRuns } from './workflow.mjs'
@@ -136,6 +137,12 @@ export async function renewLease (pool, deviceId, attemptId, generation, leaseSe
  * Returns the contiguous cursor and, if something is missing, the first sequence to replay.
  */
 export async function ingestEvents (pool, deviceId, events) {
+  const result = await ingest(pool, deviceId, events)
+  if (events.some(e => e?.kind === 'approval_requested')) await announce(pool).catch(error => console.error(error.message))
+  return result
+}
+
+async function ingest (pool, deviceId, events) {
   return transaction(pool, async db => {
     const { rows: [device] } = await db.query(
       'SELECT events_through FROM device WHERE id = $1 AND revoked_at IS NULL FOR UPDATE', [deviceId])

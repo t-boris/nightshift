@@ -21,6 +21,8 @@ import { createPool, loadMigrations, migrate, schemaIsCurrent } from './db.mjs'
 import { HttpError } from './errors.mjs'
 import * as oauth from './oauth.mjs'
 import * as projects from './projects.mjs'
+import * as push from './push.mjs'
+import * as questions from './questions.mjs'
 import * as tasks from './tasks.mjs'
 import { usage } from './usage.mjs'
 import * as work from './work.mjs'
@@ -40,6 +42,8 @@ const COCKPIT = {
   '/discovery.js': ['web/discovery.js', 'text/javascript; charset=utf-8'],
   '/style.css': ['web/style.css', 'text/css; charset=utf-8'],
   '/projects.js': ['web/projects.js', 'text/javascript; charset=utf-8'],
+  '/inbox.js': ['web/inbox.js', 'text/javascript; charset=utf-8'],
+  '/sw.js': ['web/sw.js', 'text/javascript; charset=utf-8'],
   ...Object.fromEntries(['appearance', 'themes', 'icons', 'backdrops/host', 'backdrops/signal', 'backdrops/dev',
     'backdrops/nature', 'backdrops/science'].map(name => [`/${name}.js`, [`web/${name}.js`, 'text/javascript; charset=utf-8']])),
   '/manifest.webmanifest': ['web/manifest.webmanifest', 'application/manifest+json'],
@@ -374,6 +378,14 @@ export async function createApp ({
     }
     if (path === '/api/overview' && method === 'GET') {
       return json(response, 200, { ...await tasks.overview(pool, account), ...await projects.list(pool, account) })
+    }
+    if (path === '/api/questions' && method === 'GET') return json(response, 200, await questions.open(pool, account))
+    if (path === '/api/push' && method === 'GET') return json(response, 200, await push.publicKey(pool))
+    if (path === '/api/push' && method === 'PUT') {
+      return json(response, 200, await push.subscribe(pool, account, await readBody(request)))
+    }
+    if (path === '/api/push' && method === 'DELETE') {
+      return json(response, 200, await push.unsubscribe(pool, account, await readBody(request)))
     }
     if (path === '/api/projects' && method === 'POST') {
       return json(response, 201, await projects.create(pool, account, await readBody(request)))

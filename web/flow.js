@@ -7,6 +7,7 @@ let selected = { workflow: null, run: null }
 let editing = null
 
 export function setup (helpers) { ui = helpers }
+export function openRun (id) { selected = { workflow: null, run: id }; editing = null }
 export function reset () { selected = { workflow: null, run: null }; editing = null }
 
 const newKey = () => crypto.randomUUID()

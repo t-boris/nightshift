@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { jsonLines } from './process.mjs'
 
 // No web access, no sub-agents and no scheduling: only reading, editing and shell inside the worktree.
-const TOOLS = 'Bash,Read,Edit,Write,Glob,Grep,NotebookEdit'
+const TOOLS = 'Bash,Read,Edit,Write,Glob,Grep,NotebookEdit,AskUserQuestion'
 // Variables of a surrounding Claude Code session must not leak into the task's session.
 const SESSION_VARIABLES = /^(CLAUDECODE$|CLAUDE_CODE_(ENTRYPOINT|SSE_PORT|SESSION|CHILD|MESSAGING|BRIDGE|EXECPATH))/
 
@@ -49,6 +49,19 @@ export function createSession ({ cwd, resume, hooks }) {
 
   async function permission ({ request_id: id, request }) {
     const input = request.input ?? {}
+    const respond = response => child.write({
+      type: 'control_response', response: { subtype: 'success', request_id: id, response }
+    })
+    if (request.tool_name === 'AskUserQuestion') {
+      const asked = input.questions ?? []
+      const answers = await hooks.ask(asked.map((q, i) => ({
+        id: String(i), header: q.header ?? '', question: q.question, options: q.options ?? []
+      })))
+      return respond(answers
+        // Claude Code reads the answers by the text of each question.
+        ? { behavior: 'allow', updatedInput: { ...input, answers: Object.fromEntries(asked.map((q, i) => [q.question, answers[String(i)]])) } }
+        : { behavior: 'deny', message: 'The owner did not answer. Continue with your best judgement or stop' })
+    }
     const command = request.tool_name === 'Bash' ? String(input.command ?? '') : null
     const path = input.file_path ?? input.notebook_path ?? input.path ?? null
     const decision = await hooks.approve(command === null ? 'file_change' : 'command', {
@@ -61,16 +74,9 @@ export function createSession ({ cwd, resume, hooks }) {
       // A change the owner approves is shown whole.
       ...(command === null ? { tool: request.tool_name, input } : {})
     })
-    child.write({
-      type: 'control_response',
-      response: {
-        subtype: 'success',
-        request_id: id,
-        response: decision === 'accept'
-          ? { behavior: 'allow', updatedInput: input }
-          : { behavior: 'deny', message: 'The owner declined this action' }
-      }
-    })
+    respond(decision === 'accept'
+      ? { behavior: 'allow', updatedInput: input }
+      : { behavior: 'deny', message: 'The owner declined this action' })
   }
 
   function message (m) {

@@ -37,6 +37,12 @@ export function createSession ({ cwd, resume, hooks }) {
   }
 
   function notification (method, params) {
+    // Codex asks in a message of its own and keeps the turn open. The answer is steered into that turn.
+    if (method === 'item/completed' && params.item?.delivery === 'async' && params.item.questions?.length &&
+        params.threadId === threadId) {
+      answer(params.item.questions, params.turnId).catch(error =>
+        hooks.progress({ type: 'blocked', text: `The answer did not reach Codex: ${error.message}` }))
+    }
     if (params.threadId && params.threadId !== threadId) return
     if (method === 'turn/completed') {
       const { id, status, error } = params.turn
@@ -66,6 +72,16 @@ export function createSession ({ cwd, resume, hooks }) {
       usage = total
       requests += 1
     }
+  }
+
+  async function answer (questions, asked) {
+    const answers = await hooks.ask(questions.map((q, i) => ({
+      id: String(i), header: '', question: q.title, options: (q.options ?? []).map(label => ({ label, description: '' }))
+    })))
+    const text = answers
+      ? questions.map((q, i) => `${q.title}\nAnswer: ${answers[String(i)]}`).join('\n\n')
+      : 'The owner did not answer. Continue with your best judgement or stop.'
+    await codex.request('turn/steer', { threadId, expectedTurnId: asked, input: [{ type: 'text', text, text_elements: [] }] })
   }
 
   async function request (id, method, params) {
