@@ -93,6 +93,8 @@ NightShift then:
 3. Runs your test command in the Codex sandbox, without network access.
 4. Commits the result on the task branch and shows the changed files, diff, test output, exit status and branch.
 
+When a task has ended you can write a **follow-up**. It runs as a new attempt on the same branch, told about the previous failed check. **History** shows every instruction, attempt, answer and check result in order. You can search tasks and **Export the whole history** as JSON. A computer that is offline is named as such, and its task status is only the last one it confirmed.
+
 While a task runs, **Running now** at the top of the Cockpit shows its step, the last output, any open question and **Stop**.
 
 Review and merge the branch yourself. Remove finished worktrees from the menu app or with `worktree remove`. A worktree that holds anything not yet on its task branch is kept and reported. Files your repository ignores, such as build output and installed dependencies, are deleted with the worktree.

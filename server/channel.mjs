@@ -32,11 +32,41 @@ export async function dispatch (pool, deviceId, leaseSeconds) {
       WHERE id = $1`, [task.id, generation])
     await appendCommand(db, deviceId, attemptId, {
       op: 'start', attempt: attemptId, generation, task: task.id, number: Number(task.number),
-      repository: task.repository_id, instruction: task.instruction, testCommand: task.test_command,
-      baseRef: task.base_ref
+      repository: task.repository_id, testCommand: task.test_command, baseRef: task.base_ref,
+      ...await continuation(db, task)
     })
     return true
   })
+}
+
+const CHECK_TAIL = 4000
+
+/**
+ * What a follow-up adds to the start command: the new instruction, the previous failed check and
+ * the branch and agent session to continue.
+ */
+async function continuation (db, task) {
+  const { rows: messages } = await db.query(
+    'SELECT body FROM task_message WHERE task_id = $1 ORDER BY created_at, id', [task.id])
+  if (!messages.length) return { instruction: task.instruction }
+  const { rows: [previous] } = await db.query(
+    `SELECT id, branch, base_commit, thread_id, result FROM attempt WHERE task_id = $1 AND branch IS NOT NULL
+     ORDER BY generation DESC LIMIT 1`, [task.id])
+  const test = previous?.result?.test
+  const instruction = [
+    messages.at(-1).body,
+    `This continues an earlier task: ${task.instruction}`,
+    ...messages.slice(0, -1).map(m => `Earlier follow-up: ${m.body}`),
+    ...(test && test.exitCode !== 0
+      ? [`The last run of the check exited with code ${test.exitCode}:\n${String(test.output).slice(-CHECK_TAIL)}`]
+      : [])
+  ].join('\n\n')
+  return {
+    instruction,
+    ...(previous
+      ? { continueFrom: { attempt: previous.id, branch: previous.branch, baseCommit: previous.base_commit, session: previous.thread_id } }
+      : {})
+  }
 }
 
 /** End the authority of attempts whose lease ran out. Their late reports cannot advance the task. */

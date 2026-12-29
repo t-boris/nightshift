@@ -42,7 +42,9 @@ function option (args, name) {
 /** Task worktrees known to the journal. Only a finished one that still exists can be removed. */
 function worktrees () {
   const journal = readJson(join(home, 'journal.json'), null)
-  return Object.values(journal?.invocations ?? {}).filter(i => i.worktree).map(i => ({
+  const invocations = Object.values(journal?.invocations ?? {}).filter(i => i.worktree)
+  const latest = new Map(invocations.map(i => [i.worktree.directory, i]))
+  return [...latest.values()].map(i => ({
     attempt: i.attempt,
     task: i.command.number,
     branch: i.worktree.branch,

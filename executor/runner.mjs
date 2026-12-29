@@ -1,7 +1,7 @@
 // One invocation of the fixed sequence: edit with Codex, run the test command, return the evidence.
 import { join } from 'node:path'
 import { CodexAppServer } from './codex.mjs'
-import { checkpoint, createWorktree } from './git.mjs'
+import { checkpoint, continueWorktree, createWorktree } from './git.mjs'
 
 const APPROVALS = {
   'item/commandExecution/requestApproval': 'command',
@@ -114,12 +114,22 @@ export class Runner {
   async #prepare () {
     const { command } = this.invocation
     const suffix = this.attempt.slice(-6).toLowerCase().replace(/[^a-z0-9]/g, 'x')
-    this.#worktree = await createWorktree({
-      repository: this.repository.path,
-      directory: join(this.home, 'worktrees', this.attempt),
-      branch: `nightshift/task-${command.number}-${suffix}`,
-      baseRef: command.baseRef
-    })
+    const directory = join(this.home, 'worktrees', this.attempt)
+    const earlier = command.continueFrom
+    this.#worktree = earlier
+      ? await continueWorktree({
+        repository: this.repository.path,
+        directory,
+        branch: earlier.branch,
+        baseCommit: earlier.baseCommit,
+        previous: this.journal.invocation(earlier.attempt)?.worktree
+      })
+      : await createWorktree({
+        repository: this.repository.path,
+        directory,
+        branch: `nightshift/task-${command.number}-${suffix}`,
+        baseRef: command.baseRef
+      })
     this.#update({ worktree: this.#worktree })
     this.#emit('started', {
       invocation: this.invocation.invocation,
