@@ -159,3 +159,18 @@ agents; the price refresh read the live pages. Not verified: workflows with real
 - Uses `ffmpeg` and `whisper-cli` already installed on the computer; no new package dependency. Both can be replaced through environment variables.
 - Recording runs only on the computer: the service never receives media, so there is no browser upload.
 - Not covered: spending limits for readings, speaker identification beyond the two sides of a call, removal while the executor is stopped.
+
+## Phase 1 acceptance on production
+
+- [x] Stage 1: work item through real Claude Code and Codex, a failing and repaired test, review, merge, usage per attempt
+- [x] Stage 2: two agents and two approvals; a stopped run; a run refused by a limit that it names
+- [x] Stage 3: task queued from a phone-sized browser with the computer off, run once; rollback; backup restored into a disposable database
+- [x] Stage 4: real capture, whisper.cpp and Claude Code with synthetic speech; approval, promotion, recordings removed
+- [x] Verification account and its data removed from production
+
+Left for the owner's testing:
+
+- [ ] A real Zoom and Meet call with another participant
+- [ ] GitHub or Google sign-in (needs OAuth apps)
+- [ ] Pairing and recording from the menu app by hand
+- [ ] Watch both agents in the browser during a run
