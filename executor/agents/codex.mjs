@@ -15,7 +15,7 @@ const usageOf = total => total && {
   totalTokens: total.totalTokens
 }
 
-export function createSession ({ cwd, resume, hooks }) {
+export function createSession ({ cwd, resume, model: chosen, hooks }) {
   let codex
   let threadId
   let turnId
@@ -106,6 +106,10 @@ export function createSession ({ cwd, resume, hooks }) {
   }
 
   return {
+    async say (text) {
+      if (!codex || !turnId || settled) throw new Error('The agent has already finished')
+      await codex.request('turn/steer', { threadId, expectedTurnId: turnId, input: [{ type: 'text', text, text_elements: [] }] })
+    },
     async run (prompt) {
       const completed = new Promise(resolve => { resolveTurn = resolve })
       codex = new CodexAppServer({
@@ -134,7 +138,7 @@ export function createSession ({ cwd, resume, hooks }) {
         threadId,
         input: [{ type: 'text', text: prompt, text_elements: [] }],
         ...(process.env.NIGHTSHIFT_CODEX_EFFORT ? { effort: process.env.NIGHTSHIFT_CODEX_EFFORT } : {}),
-        ...(process.env.NIGHTSHIFT_CODEX_MODEL ? { model: process.env.NIGHTSHIFT_CODEX_MODEL } : {})
+        ...(chosen || process.env.NIGHTSHIFT_CODEX_MODEL ? { model: chosen || process.env.NIGHTSHIFT_CODEX_MODEL } : {})
       })
       turnId = turn.id
       hooks.started(threadId, turnId)
@@ -143,7 +147,7 @@ export function createSession ({ cwd, resume, hooks }) {
       const outcome = await completed
       const own = usage && Object.fromEntries(Object.entries(usage).map(([key, value]) => [key, value - (before[key] ?? 0)]))
       const counted = own && usageOf(own)
-      const used = process.env.NIGHTSHIFT_CODEX_MODEL || model
+      const used = chosen || process.env.NIGHTSHIFT_CODEX_MODEL || model
       const byModel = counted && used
         ? { models: [used], byModel: { [used]: { input: counted.input, cacheRead: counted.cacheRead, cacheWrite: 0, output: counted.output } } }
         : {}

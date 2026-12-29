@@ -5,7 +5,7 @@ async function announce () {
   const response = await fetch('/api/questions', { credentials: 'same-origin' }).catch(() => null)
   const { questions = [], gates = [] } = response?.ok ? await response.json() : {}
   const all = [
-    ...questions.map(q => [`Task #${q.task_number} needs you`,
+    ...questions.map(q => [q.mode === 'concierge' ? `The concierge of ${q.computer} needs you` : `Task #${q.task_number} needs you`,
       (q.kind === 'question' ? q.detail.questions[0]?.question : q.detail.command ?? q.detail.files?.join(', ')) ?? '', q.id]),
     ...gates.map(g => [`Workflow run ${g.run_number} waits for your approval`, g.item, `${g.run_id}.${g.step_id}`])
   ]

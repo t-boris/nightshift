@@ -265,3 +265,12 @@ Risks
 - 96 tests pass, 4 of them for questions and push. Pop-up, panel and answering checked in headless Chrome.
 - Not checked: a real push arriving on the owner's Mac or phone (it needs the owner to allow notifications).
 - Copilot and Cline ask permission only; they have no question tool here.
+
+## Stage 2: Computers, the concierge and speaking to agents (owner request, 2026-12-29)
+
+- [x] Concierge per computer: off until allowed on the computer; runs in `~/.nightshift/concierge`; reuses the task pipeline; takes no task slot
+- [x] Say something to a working agent (Codex `turn/steer`, Claude stream input; ACP agents cannot be spoken to mid-run)
+- [x] Site: Computers view with computers, their agents and a conversation with each
+- [x] App: Working now page (transcript and input) and the concierge switch
+- [ ] Tests, real-agent check, screenshots
+- [ ] Release, production check, MarkView card, rebuilt app

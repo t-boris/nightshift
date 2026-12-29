@@ -20,6 +20,7 @@ const result = (subtype, text) => send({
 })
 const say = text => send({ type: 'assistant', message: { content: [{ type: 'text', text }] } })
 let marker = false
+let listening = false
 
 createInterface({ input: process.stdin }).on('line', line => {
   const message = JSON.parse(line)
@@ -36,8 +37,20 @@ createInterface({ input: process.stdin }).on('line', line => {
     send({ type: 'assistant', message: { content: [{ type: 'text', text: allowed ? 'Done' : 'Declined' }] } })
     result('success', 'ok')
   } else if (message.type === 'user') {
-    const text = message.message.content
+    const given = message.message.content
+    send({ type: 'user', isReplay: true, message: message.message })
+    if (listening) {
+      say(`Heard: ${given}`)
+      return result('success', 'ok')
+    }
+    // The concierge is introduced before what was asked of it.
+    const text = given.startsWith('You are the concierge') ? given.split('\n\n').at(-1) : given
     send({ type: 'system', subtype: 'init', session_id: session })
+    // Works until it is told something.
+    if (text.startsWith('chat')) {
+      listening = true
+      return say('Listening')
+    }
     counted = Number(/\[usage (\d+)\]/.exec(text)?.[1]) || null
     // A transcript reading: passages are `[n] ...` lines between the conversation tags.
     if (text.includes('<conversation>')) {

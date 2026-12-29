@@ -33,7 +33,7 @@ const usageOf = result => result?.usage && {
     : {})
 }
 
-export function createSession ({ cwd, resume, hooks }) {
+export function createSession ({ cwd, resume, model, hooks }) {
   let child
   let session = resume ?? null
   let summary = ''
@@ -41,6 +41,8 @@ export function createSession ({ cwd, resume, hooks }) {
   let resolveRun
   let result = null
   const commands = new Map()
+  const unheard = new Set()
+  const user = content => child.write({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null, session_id: '' })
 
   const finish = outcome => {
     resolveRun?.({ ...outcome, session, usage: usageOf(result), summary })
@@ -91,6 +93,8 @@ export function createSession ({ cwd, resume, hooks }) {
           hooks.progress({ type: 'message', text: part.text })
         } else if (part.type === 'tool_use') commands.set(part.id, part)
       }
+    } else if (m.type === 'user' && m.isReplay) {
+      unheard.delete(m.message?.content)
     } else if (m.type === 'user' && Array.isArray(m.message?.content)) {
       for (const part of m.message.content) {
         const call = part.type === 'tool_result' && commands.get(part.tool_use_id)
@@ -104,6 +108,8 @@ export function createSession ({ cwd, resume, hooks }) {
     } else if (m.type === 'result') {
       result = m
       session = m.session_id ?? session
+      // A message said after the last step gets a turn of its own, which ends with another result.
+      if (unheard.size && !cancelled) return
       finish(m.subtype === 'success' && !m.is_error
         ? { status: 'completed' }
         : { status: cancelled ? 'interrupted' : 'failed', reason: m.result || `Claude Code ended with ${m.subtype}` })
@@ -121,11 +127,18 @@ export function createSession ({ cwd, resume, hooks }) {
           // No settings file may pre-approve actions, and no MCP server is inherited.
           '--setting-sources', '', '--strict-mcp-config', '--tools', TOOLS,
           ...(resume ? ['--resume', resume] : []),
-          ...(process.env.NIGHTSHIFT_CLAUDE_MODEL ? ['--model', process.env.NIGHTSHIFT_CLAUDE_MODEL] : [])
+          // Each message is echoed when the agent takes it up, so that none is left behind.
+          '--replay-user-messages',
+          ...(model || process.env.NIGHTSHIFT_CLAUDE_MODEL ? ['--model', model || process.env.NIGHTSHIFT_CLAUDE_MODEL] : [])
         ], { cwd, env, onMessage: message, onExit: reason => finish({ status: 'interrupted', reason }) })
         child.write({ type: 'control_request', request_id: randomUUID(), request: { subtype: 'initialize' } })
-        child.write({ type: 'user', message: { role: 'user', content: prompt }, parent_tool_use_id: null, session_id: '' })
+        user(prompt)
       })
+    },
+    say (text) {
+      if (!child || !resolveRun) throw new Error('The agent has already finished')
+      unheard.add(text)
+      user(text)
     },
     cancel () {
       cancelled = true

@@ -2,6 +2,7 @@
 import * as discovery from './discovery.js'
 import * as flow from './flow.js'
 import * as spend from './spend.js'
+import * as computers from './computers.js'
 import * as health from './health.js'
 import * as inbox from './inbox.js'
 import * as projects from './projects.js'
@@ -108,6 +109,7 @@ function show (signedIn) {
   if (!signedIn) inbox.hide()
   $('project').hidden = !signedIn
   $('projects').hidden = !signedIn || view !== 'projects'
+  $('computers').hidden = !signedIn || view !== 'computers'
   $('flows').hidden = !signedIn || view !== 'flows'
   $('discovery').hidden = !signedIn || view !== 'discovery'
   $('spending').hidden = !signedIn || view !== 'spending'
@@ -177,6 +179,7 @@ async function refresh () {
     renderProjectSwitch()
     renderOverview()
     await inbox.render()
+    if (view === 'computers') await computers.renderComputers()
     if (view === 'projects') await projects.renderProjects()
     if (view === 'items') await work.renderItems()
     if (view === 'usage') await work.renderUsage()
@@ -828,7 +831,7 @@ $('investigate').addEventListener('change', () => {
 function open (next) {
   view = next
   // Each view redraws when it is shown again.
-  for (const key of ['projects', 'item-list', 'item-detail', 'usage', 'detail', 'flow-list', 'flow-detail', 'spending', 'health', 'discovery-list', 'discovery-detail']) delete rendered[key]
+  for (const key of ['computer-list', 'computer-agents', 'computer-talk', 'projects', 'item-list', 'item-detail', 'usage', 'detail', 'flow-list', 'flow-detail', 'spending', 'health', 'discovery-list', 'discovery-detail']) delete rendered[key]
   refresh()
 }
 for (const button of $('views').querySelectorAll('button')) button.addEventListener('click', () => open(button.dataset.view))
@@ -836,9 +839,11 @@ for (const button of $('views').querySelectorAll('button')) button.addEventListe
 const helpers = {
   el, api, act, draw, refresh, open, agentChoices,
   overview: () => overview,
-  openTask: id => { view = 'work'; delete rendered.detail; inbox.toggle(false); select(id) }
+  openTask: id => { view = 'work'; delete rendered.detail; inbox.toggle(false); select(id) },
+  openComputer: id => { computers.choose(id); view = 'computers'; delete rendered['computer-talk']; inbox.toggle(false); refresh() }
 }
 for (const module of [work, flow, spend, health, discovery, projects]) module.setup(helpers)
+computers.setup({ ...helpers, agentName })
 inbox.setup({
   ...helpers,
   refresh,

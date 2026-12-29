@@ -260,3 +260,23 @@ The model can be downloaded from the app (**Recordings → Download**) or with `
 A recording and every converted copy stay in one directory under the NightShift state directory, excluded from Time Machine. It is removed as soon as its transcript is stored on the site, or at the deadline of its space if that never happens. Removal counts only after the directory is found gone; a failure stays visible and is retried. The running executor enforces this: while it is stopped, nothing is transcribed and nothing is removed until it starts again. A file you add is copied; your own file is not touched.
 
 **Propose requirements** has an agent on a computer read a transcript or note. The text is sent to that agent's provider. One revision of a source is read once; asking again returns the same result. A corrected passage marks what cited it as stale, and a withdrawn source is not sent. The usage appears under **Usage** as "Discovery: <space>". Spending limits of tasks do not cover these readings.
+
+## Computers, the concierge and speaking to agents
+
+**Computers** on the site lists your computers and, for each, the agents on it. Open one to read what it says and does,
+answer its questions and write to it. A message to a working agent reaches it during the run (Codex and Claude Code;
+agents connected over ACP cannot be spoken to while they work).
+
+The **concierge** is an agent that looks after one computer: it reports resources, checks what is installed and signed
+in, and installs or changes things when you agree. It is off until you allow it on that computer:
+
+```sh
+npm run executor -- concierge on    # or the checkbox under "This computer" in the menu bar app
+```
+
+It works in `~/.nightshift/concierge`, takes no task slot and answers outside working hours; pausing the computer stops
+it. Commands and file changes that need permission are shown on the site first. Like any agent task, it can read files
+on the computer, and what it reads goes to the model provider you chose.
+
+On the computer itself, the app's **Working now** page (or `npm run executor -- live list | log | say`) follows the
+agents at work and speaks to them without the site.

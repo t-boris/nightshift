@@ -2,7 +2,7 @@
 export async function open (pool, accountId) {
   const [asked, gates] = await Promise.all([
     pool.query(
-      `SELECT a.id, a.revision, a.kind, a.detail, a.created_at, p.agent, k.id AS task_id, k.number AS task_number,
+      `SELECT a.id, a.revision, a.kind, a.detail, a.created_at, p.agent, k.id AS task_id, k.number AS task_number, k.mode, d.id AS device_id,
               r.name AS repository, r.project_id, d.name AS computer
        FROM approval a JOIN attempt p ON p.id = a.attempt_id JOIN task k ON k.id = p.task_id
        JOIN repository r ON r.id = k.repository_id JOIN device d ON d.id = p.device_id
