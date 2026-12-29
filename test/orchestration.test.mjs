@@ -234,6 +234,19 @@ test('a subscription is split in proportion to API equivalents, and a correction
   assert.equal(statement.history.length, 1)
   assert.deepEqual(statement.shares.map(s => s.usd).sort(), [28.8, 43.2])
   assert.equal((await get('statement?period=2020-01')).subscriptions[0].unallocated, 80)
+  // A hosting bill of 30 split 18 and 12 between the two folders. The AI figures stay as they were.
+  const names = (await service.overview()).repositories.map(r => r.name)
+  const before = (await get('statement')).projects
+  const expense = { name: 'Vercel and Neon', usd: 30, period, shares: [{ project: names[0], usd: 18 }, { project: names[1], usd: 12 }] }
+  assert.equal((await post('expenses', expense, 'expense-key-1')).body.recorded, true)
+  assert.equal((await post('expenses', expense, 'expense-key-1')).body.recorded, false)
+  assert.equal((await post('expenses', { ...expense, shares: [{ project: names[0], usd: 31 }] }, 'expense-key-2')).status, 400)
+  const costs = await get('statement')
+  assert.equal(costs.expenses.length, 1)
+  assert.equal(costs.expenses[0].unallocated, 0)
+  assert.deepEqual(names.map(n => costs.projects.find(p => p.project === n).infrastructure), [18, 12])
+  assert.deepEqual(costs.projects.map(p => [p.ai, p.subscriptions]), before.map(p => [p.ai, p.subscriptions]))
+
   await executor.cli('repo', 'remove', second.directory)
   second.remove()
 })

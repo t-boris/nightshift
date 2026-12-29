@@ -225,3 +225,15 @@ Task branches, checkpoints, merges and decisions then go there, and each push is
 - **Refresh prices** reads the official OpenAI and Anthropic price pages, shows what is new or changed and stores it only when you apply it. Prices do not update by themselves. If a page changes its form, nothing is stored and the button says so. Long-prompt, batch and fast tiers are not priced.
 - **Limits** hold a share for each step before it starts: money, tokens, requests, time or repair attempts, per task, run, day or folder. Use that an agent did not report stays held. A run stopped by a limit names it.
 - **Subscriptions** split a monthly price over folders in proportion to their API equivalents, after the share you say was used elsewhere. The result is an estimate, not a bill.
+
+## Required CI checks
+
+`npm run executor -- repo ci <path> unit,lint` makes a merge wait for those checks of your repository's own CI. The computer reads them with your `gh` sign-in, on the pushed commit of the task, so `repo push` must be on. A check that is missing, running, failed or cannot be read blocks the merge, and the computer reads them once more before it writes. The site can only read unless you add `--allow-rerun`, which lets it start failed runs again. It never edits a workflow.
+
+## Health
+
+The **Health** view lists what is stuck: a computer that is offline or paused with work waiting, a lost lease, an unconfirmed command, missing or conflicting reports, a failed push and usage still held on a limit. Each entry has a reference to search for and the step that recovers it. A request that fails unexpectedly answers with a `correlationId`, and the service log has one line with it. Logs carry error messages only, never bodies, headers or instructions. There are no external alerts yet.
+
+## Operating expenses
+
+Under **Limits and costs**, enter what hosting or other services cost in a month and share it between projects. **Cost per project** shows the API equivalent of the AI work, the subscription share and the infrastructure share side by side. They are not added up: the first two are estimates. What is not shared stays unallocated, and sharing changes no AI figure. Human time and client invoicing are not recorded.

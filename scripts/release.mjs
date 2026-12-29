@@ -1,0 +1,129 @@
+// Build an exact revision, prove what it serves in an environment of its own, then put it in place
+// of the local installation with a way back (F65). The database volume is never removed here.
+//   node scripts/release.mjs verify [revision] [--check "<command>"]
+//   node scripts/release.mjs promote [revision] [--check "<command>"]
+//   node scripts/release.mjs rollback
+// The command of --check runs against the candidate, with its address in NIGHTSHIFT_URL.
+import { execFileSync, spawnSync } from 'node:child_process'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const root = fileURLToPath(new URL('..', import.meta.url))
+const PROJECT = process.env.NIGHTSHIFT_PROJECT || 'nightshift'
+const PORT = process.env.NIGHTSHIFT_PORT || '4317'
+const CANDIDATE_PORT = process.env.NIGHTSHIFT_CANDIDATE_PORT || '4398'
+const image = tag => `${PROJECT}-web:${tag}`
+
+const out = (command, args, options) => execFileSync(command, args, { cwd: root, encoding: 'utf8', ...options }).trim()
+const git = (...args) => out('git', args)
+
+function compose (project, directory, args, env) {
+  const result = spawnSync('docker', ['compose', '-p', project, ...args],
+    { cwd: directory, stdio: ['ignore', 'ignore', 'inherit'], env: { ...process.env, ...env } })
+  if (result.status !== 0) throw new Error(`docker compose ${args[0]} failed`)
+}
+
+/** Health, the revision actually served and the page itself. A wrong version is a failed release. */
+async function served (port, revision, check) {
+  const url = `http://127.0.0.1:${port}`
+  for (let attempt = 0; ; attempt++) {
+    const health = await fetch(`${url}/api/health`).then(r => r.ok).catch(() => false)
+    if (health) break
+    if (attempt > 120) throw new Error('The service did not become ready')
+    await new Promise(resolve => setTimeout(resolve, 500))
+  }
+  const answer = await fetch(`${url}/api/version`).then(r => r.ok ? r.json() : {}).catch(() => ({}))
+  if (revision && answer.revision !== revision) {
+    throw new Error(`Serves revision ${answer.revision ?? 'unknown'}, not ${revision}`)
+  }
+  const page = await fetch(url)
+  if (!page.ok) throw new Error('The page is not served')
+  // Everything the page loads, and what those modules import, must be in the image too.
+  const wanted = [...(await page.text()).matchAll(/(?:src|href)="(\/[^"#?]+\.(?:js|css))"/g)].map(m => m[1])
+  for (const file of wanted) {
+    const response = await fetch(url + file)
+    if (!response.ok) throw new Error(`${file} is not served`)
+    if (!file.endsWith('.js')) continue
+    for (const [, name] of (await response.text()).matchAll(/from '\.\/([\w-]+\.js)'/g)) {
+      if (!wanted.includes(`/${name}`)) wanted.push(`/${name}`)
+    }
+  }
+  if (check) {
+    const result = spawnSync(check, { shell: true, stdio: 'inherit', env: { ...process.env, NIGHTSHIFT_URL: url } })
+    if (result.status !== 0) throw new Error(`The feature check exited with code ${result.status}`)
+  }
+}
+
+/** Build the committed revision, never the working tree, and run it beside the installation on an empty database. */
+async function verify (revision, check) {
+  const directory = mkdtempSync(join(tmpdir(), 'ns-release-'))
+  const project = `${PROJECT}-candidate`
+  const env = { NIGHTSHIFT_PORT: CANDIDATE_PORT, NIGHTSHIFT_REVISION: revision, NIGHTSHIFT_IMAGE: image(revision) }
+  try {
+    git('worktree', 'add', '--detach', '--quiet', directory, revision)
+    compose(project, directory, ['up', '-d', '--build'], env)
+    await served(CANDIDATE_PORT, revision, check)
+    console.log(`Verified ${revision}`)
+  } finally {
+    try { compose(project, directory, ['down', '-v'], env) } catch {}
+    try { git('worktree', 'remove', '--force', directory) } catch {}
+    rmSync(directory, { recursive: true, force: true })
+  }
+}
+
+const exists = tag => spawnSync('docker', ['image', 'inspect', image(tag)], { stdio: 'ignore' }).status === 0
+
+/** Serve the image with this tag. An older build is told that the database may be ahead of it. */
+function start (tag, revision, allowNewer) {
+  compose(PROJECT, root, ['up', '-d', '--no-build'], {
+    NIGHTSHIFT_PORT: PORT,
+    NIGHTSHIFT_IMAGE: image(tag),
+    NIGHTSHIFT_REVISION: revision ?? '',
+    NIGHTSHIFT_ALLOW_NEWER_SCHEMA: allowNewer ? '1' : ''
+  })
+}
+
+/** Remember the image that serves now, before anything replaces it. */
+function keepPrevious () {
+  const container = out('docker', ['compose', '-p', PROJECT, 'ps', '-q', 'web'])
+  if (!container) return false
+  out('docker', ['tag', out('docker', ['inspect', '-f', '{{.Image}}', container]), image('previous')])
+  return true
+}
+
+async function rollback () {
+  if (!exists('previous')) throw new Error('There is no previous build to return to')
+  start('previous', null, true)
+  await served(PORT)
+  console.log('The previous build serves again. Saved records are unchanged')
+}
+
+async function promote (revision, check) {
+  await verify(revision, check)
+  const kept = keepPrevious()
+  try {
+    start(revision, revision, false)
+    await served(PORT, revision)
+    console.log(`Promoted ${revision}`)
+  } catch (error) {
+    if (kept) await rollback()
+    throw new Error(`Promotion failed: ${error.message}`)
+  }
+}
+
+const args = process.argv.slice(2)
+const at = args.indexOf('--check')
+const check = at >= 0 ? args.splice(at, 2)[1] : null
+const [command, named] = args
+try {
+  const revision = () => git('rev-parse', '--short=12', `${named ?? 'HEAD'}^{commit}`)
+  if (command === 'verify') await verify(revision(), check)
+  else if (command === 'promote') await promote(revision(), check)
+  else if (command === 'rollback') await rollback()
+  else throw new Error('Use: release.mjs verify|promote [revision] [--check "<command>"], or rollback')
+} catch (error) {
+  console.error(error.message)
+  process.exitCode = 1
+}

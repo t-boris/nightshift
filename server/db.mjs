@@ -41,7 +41,7 @@ export async function loadMigrations (directory = MIGRATIONS) {
  * Apply each pending migration once. Concurrent starters are serialized by an advisory lock.
  * Throws when the database is newer than this build or an applied file has changed.
  */
-export async function migrate (pool, migrations) {
+export async function migrate (pool, migrations, { allowNewer = false } = {}) {
   const client = await pool.connect()
   try {
     await client.query('SELECT pg_advisory_lock($1)', [LOCK_KEY])
@@ -50,7 +50,7 @@ export async function migrate (pool, migrations) {
       applied_at timestamptz NOT NULL DEFAULT now())`)
     const { rows } = await client.query('SELECT version, checksum FROM schema_migration ORDER BY version')
     const applied = new Map(rows.map(r => [r.version, r.checksum]))
-    checkCompatible(applied, migrations)
+    checkCompatible(applied, migrations, allowNewer)
     for (const migration of migrations) {
       if (applied.has(migration.version)) continue
       await client.query('BEGIN')
@@ -70,10 +70,13 @@ export async function migrate (pool, migrations) {
   }
 }
 
-function checkCompatible (applied, migrations) {
+function checkCompatible (applied, migrations, allowNewer) {
   const known = new Map(migrations.map(m => [m.version, m.checksum]))
   for (const [version, checksum] of applied) {
-    if (!known.has(version)) throw new Error(`Database schema revision ${version} is newer than this build`)
+    if (!known.has(version)) {
+      if (allowNewer) continue
+      throw new Error(`Database schema revision ${version} is newer than this build`)
+    }
     if (known.get(version) !== checksum) throw new Error(`Applied migration ${version} has changed`)
   }
 }

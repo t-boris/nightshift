@@ -2,6 +2,7 @@
 import { join } from 'node:path'
 import { AGENTS } from './agents/index.mjs'
 import { runCheck } from './check.mjs'
+import { readChecks, rerunFailed } from './ci.mjs'
 import {
   checkpoint, continueWorktree, createDetached, createWorktree, integrate, mergeBase, publishFile, push, removeWorktree,
   snapshot
@@ -90,6 +91,8 @@ export class Runner {
       this.#update({ state: 'launched' })
       if (this.#mode === 'merge' || this.#mode === 'decision') {
         done = await this.#publish()
+      } else if (this.#mode === 'ci') {
+        done = await this.#readCi()
       } else {
         await this.#prepare()
         this.#assertContinuing()
@@ -119,12 +122,34 @@ export class Runner {
     const into = this.repository.branch
     this.#emit('started', { invocation: this.invocation.invocation, agent: null })
     this.#assertContinuing()
+    const { ci } = this.repository
+    if (this.#mode === 'merge' && ci) {
+      // Asked again here: a check may have changed since the site last heard.
+      const now = await readChecks(ci, command.head)
+      if (!now.ok) {
+        throw new Error(`Required CI checks have not passed: ${now.checks.filter(c => c.state !== 'passed')
+          .map(c => `${c.name} is ${c.state}`).join(', ')}`)
+      }
+      this.#assertContinuing()
+    }
     const commit = this.#mode === 'merge'
       ? await integrate(this.repository.path, { into, ...command })
       : await publishFile(this.repository.path,
         { into, path: command.path, content: command.content, message: `Record a decision\n\n${command.instruction}\n` })
     const pushed = await this.#push(commit, `refs/heads/${into}`)
     return { integratedCommit: commit, ...(pushed ? { pushed } : {}) }
+  }
+
+  /** Report the required checks of one revision, first starting failed runs again when asked and allowed. */
+  async #readCi () {
+    const { command } = this.invocation
+    const { ci } = this.repository
+    this.#emit('started', { invocation: this.invocation.invocation, agent: null })
+    this.#assertContinuing()
+    if (!ci) throw new Error('This computer has no CI checks configured for the folder')
+    if (command.rerun && !ci.rerun) throw new Error('This computer only allows CI to be read')
+    const restarted = command.rerun ? await rerunFailed(ci, command.head) : undefined
+    return { ci: { ...await readChecks(ci, command.head), ...(restarted === undefined ? {} : { restarted }) } }
   }
 
   /** Send a commit to the destination the owner authorized. Lost authority prevents the write. */

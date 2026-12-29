@@ -14,12 +14,18 @@ services:
       timeout: 3s
       retries: 20
   web:
-    build: .
+    build:
+      context: .
+      args:
+        NIGHTSHIFT_REVISION: ${NIGHTSHIFT_REVISION:-}
+    image: ${NIGHTSHIFT_IMAGE:-nightshift-web:current}
     ports:
       - "127.0.0.1:${NIGHTSHIFT_PORT:-4317}:3000"
     environment:
       DATABASE_URL: postgres://nightshift:local-compose-only@db:5432/nightshift
       HOST: 0.0.0.0
+      # Set only by a rollback: the previous build serves a database that a later one has migrated.
+      NIGHTSHIFT_ALLOW_NEWER_SCHEMA: ${NIGHTSHIFT_ALLOW_NEWER_SCHEMA:-}
       # Optional. Without them the provider buttons are absent and email sign-in works.
       PUBLIC_URL: ${PUBLIC_URL:-}
       GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}

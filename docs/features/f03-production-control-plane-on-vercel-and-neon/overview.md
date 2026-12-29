@@ -2,7 +2,7 @@
 type: feature
 id: f03-production-control-plane-on-vercel-and-neon
 title: P1.26 · F03 Production control plane on Vercel and Neon
-status: in-progress
+status: done
 owner: Boris Tsekinovsky
 created: 2026-12-29
 provenance: Created by an AI agent through MarkView from V11 · docs/architecture/hosting.md · Owner brief · Docker Compose, Vercel and Neon

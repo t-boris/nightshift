@@ -1,6 +1,7 @@
 // Cockpit (F55): one screen to launch, answer approvals, cancel and inspect. State lives in the service.
 import * as flow from './flow.js'
 import * as spend from './spend.js'
+import * as health from './health.js'
 import * as work from './work.js'
 
 const $ = id => document.getElementById(id)
@@ -75,6 +76,7 @@ function show (signedIn) {
   $('views').hidden = !signedIn
   $('flows').hidden = !signedIn || view !== 'flows'
   $('spending').hidden = !signedIn || view !== 'spending'
+  $('health').hidden = !signedIn || view !== 'health'
   $('open-account').textContent = view === 'account' ? 'Back to work' : 'Account'
 }
 
@@ -94,6 +96,7 @@ async function refresh () {
     if (view === 'usage') await work.renderUsage()
     if (view === 'flows') await flow.renderFlows()
     if (view === 'spending') await spend.renderSpending()
+    if (view === 'health') await health.renderHealth()
     if (view === 'work' && selected) {
       const [task, { items }] = await Promise.all([api(`/api/tasks/${selected}`), api('/api/items')])
       renderTask(task, items)
@@ -529,7 +532,7 @@ function historyView (task) {
   const sections = []
   let generation = 0
   const instructions = [{ body: task.instruction, after_generation: 0, created_at: task.created_at }, ...task.messages]
-  const LABELS = { refresh: 'Refresh from the base', merge: 'Merge' }
+  const LABELS = { refresh: 'Refresh from the base', merge: 'Merge', ci: 'CI' }
   for (const [index, instruction] of instructions.entries()) {
     const until = instructions[index + 1]?.after_generation ?? Infinity
     const attempts = task.attempts.filter(a => a.generation > instruction.after_generation && a.generation <= until)
@@ -742,7 +745,7 @@ $('investigate').addEventListener('change', () => {
 function open (next) {
   view = next
   // Each view redraws when it is shown again.
-  for (const key of ['item-list', 'item-detail', 'usage', 'detail', 'flow-list', 'flow-detail', 'spending']) delete rendered[key]
+  for (const key of ['item-list', 'item-detail', 'usage', 'detail', 'flow-list', 'flow-detail', 'spending', 'health']) delete rendered[key]
   refresh()
 }
 for (const button of $('views').querySelectorAll('button')) button.addEventListener('click', () => open(button.dataset.view))
@@ -752,7 +755,7 @@ const helpers = {
   overview: () => overview,
   openTask: id => { view = 'work'; delete rendered.detail; select(id) }
 }
-for (const module of [work, flow, spend]) module.setup(helpers)
+for (const module of [work, flow, spend, health]) module.setup(helpers)
 
 $('repository').addEventListener('change', renderAgents)
 $('agent').addEventListener('change', agentNote)

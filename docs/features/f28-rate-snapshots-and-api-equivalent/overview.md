@@ -2,7 +2,7 @@
 type: feature
 id: f28-rate-snapshots-and-api-equivalent
 title: P1.20 · F28 Rate snapshots and API equivalent
-status: in-progress
+status: done
 owner: Boris Tsekinovsky
 created: 2026-12-29
 provenance: Created by an AI agent through MarkView from NS-23A · V12 · docs/architecture/pricing.md

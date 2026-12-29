@@ -2,7 +2,7 @@
 type: feature
 id: f19-machine-offers-and-owner-controls
 title: P1.17 · F19 Machine offers and owner controls
-status: in-progress
+status: done
 owner: Boris Tsekinovsky
 created: 2026-12-29
 provenance: Created by an AI agent through MarkView from NS-18A · V28 · V47 · docs/architecture/workers.md

@@ -1,11 +1,14 @@
 // The web and API service. It answers on loopback, or at the one public HTTPS address it is configured with.
 // Several instances may share one database.
 import { createServer } from 'node:http'
+import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { isLoopbackHost, CHANNEL_PATH } from '../shared/protocol.mjs'
 import { rejectUpgrade } from '../shared/websocket.mjs'
 import * as accounts from './accounts.mjs'
 import * as delivery from './delivery.mjs'
+import { diagnostics } from './diagnostics.mjs'
+import * as expenses from './expenses.mjs'
 import * as budgets from './budget.mjs'
 import { addRate, listRates } from './pricing.mjs'
 import { applyPrices, checkPrices } from './price-sources.mjs'
@@ -31,6 +34,7 @@ const COCKPIT = {
   '/work.js': ['web/work.js', 'text/javascript; charset=utf-8'],
   '/flow.js': ['web/flow.js', 'text/javascript; charset=utf-8'],
   '/spend.js': ['web/spend.js', 'text/javascript; charset=utf-8'],
+  '/health.js': ['web/health.js', 'text/javascript; charset=utf-8'],
   '/style.css': ['web/style.css', 'text/css; charset=utf-8']
 }
 
@@ -47,7 +51,8 @@ export async function createApp ({
   databaseUrl, leaseSeconds = 60, tickMs = 1000, log = console.log, webSocket = true,
   publicUrl = defaultPublicUrl(), providers = oauth.providersFromEnvironment(),
   // Where an instance lives only as long as its requests, it cannot migrate, print secrets or rely on its timer.
-  serverless = Boolean(process.env.VERCEL), revision = process.env.NIGHTSHIFT_REVISION || null
+  serverless = Boolean(process.env.VERCEL), revision = process.env.NIGHTSHIFT_REVISION || null,
+  allowNewerSchema = serverless || process.env.NIGHTSHIFT_ALLOW_NEWER_SCHEMA === '1'
 }) {
   const publicOrigin = publicUrl ? new URL(publicUrl).origin : null
   const pool = createPool(databaseUrl)
@@ -58,7 +63,7 @@ export async function createApp ({
 
   async function prepare () {
     try {
-      if (!serverless) await migrate(pool, migrations)
+      if (!serverless) await migrate(pool, migrations, { allowNewer: allowNewerSchema })
       else if (!(await schemaIsCurrent(pool, migrations, { allowNewer: true }))) {
         throw new Error('The database is behind this build. Run the migration job')
       }
@@ -103,9 +108,11 @@ export async function createApp ({
       await serveFile(request, response, pathname)
     } catch (error) {
       if (error instanceof HttpError) return json(response, error.status, { error: error.message })
-      console.warn('Request failed:', error.message)
+      // The identifier ties what the caller saw to this line. The message alone is logged: never a body or a header.
+      const correlationId = randomUUID()
+      log(`Request ${correlationId} failed: ${error.message}`)
       response.setHeader('Retry-After', '2')
-      json(response, 503, { error: 'The service could not complete the request. Try again' })
+      json(response, 503, { error: 'The service could not complete the request. Try again', correlationId })
     }
   }
 
@@ -176,7 +183,7 @@ export async function createApp ({
       response.setHeader('Allow', 'GET')
       return json(response, 405, {})
     }
-    const current = ready && await schemaIsCurrent(pool, migrations, { allowNewer: serverless }).catch(() => false)
+    const current = ready && await schemaIsCurrent(pool, migrations, { allowNewer: allowNewerSchema }).catch(() => false)
     json(response, current ? 200 : 503, { ready: current })
   }
 
@@ -388,7 +395,7 @@ export async function createApp ({
     if ((match = path.match(/^\/api\/evidence\/([\w-]+)\/bug$/)) && method === 'POST') {
       return json(response, 200, await work.bugFromEvidence(pool, account, match[1]))
     }
-    if ((match = path.match(/^\/api\/tasks\/([\w-]+)\/(review|refresh|merge)$/)) && method === 'POST') {
+    if ((match = path.match(/^\/api\/tasks\/([\w-]+)\/(review|refresh|merge|ci)$/)) && method === 'POST') {
       const result = await delivery[match[2]](pool, account, match[1], await readBody(request))
       channel.tick()
       return json(response, 200, result)
@@ -421,7 +428,15 @@ export async function createApp ({
     }
     if (path === '/api/statement' && method === 'GET') {
       const search = new URL(request.url, 'http://localhost').searchParams
-      return json(response, 200, await subscriptions.statement(pool, account, search.get('period')))
+      const statement = await subscriptions.statement(pool, account, search.get('period'))
+      return json(response, 200, { ...statement, ...await expenses.projectCosts(pool, account, statement) })
+    }
+    if (path === '/api/expenses' && method === 'POST') {
+      return json(response, 201, await expenses.addExpense(pool, account,
+        request.headers['idempotency-key'], await readBody(request)))
+    }
+    if ((match = path.match(/^\/api\/expenses\/([\w-]+)$/)) && method === 'PATCH') {
+      return json(response, 200, await expenses.changeExpense(pool, account, match[1], await readBody(request)))
     }
     if (path === '/api/subscriptions' && method === 'POST') {
       return json(response, 201, await subscriptions.addSubscription(pool, account, await readBody(request)))
@@ -465,6 +480,7 @@ export async function createApp ({
       channel.tick()
       return json(response, 200, result)
     }
+    if (path === '/api/diagnostics' && method === 'GET') return json(response, 200, await diagnostics(pool, account))
     if (path === '/api/usage' && method === 'GET') {
       const search = new URL(request.url, 'http://localhost').searchParams
       return json(response, 200, await usage(pool, account, { group: search.get('group'), key: search.get('key') }))

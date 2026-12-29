@@ -2,7 +2,7 @@
 type: feature
 id: f30-subscription-attribution-and-corrections
 title: P1.22 · F30 Subscription attribution and corrections
-status: in-progress
+status: done
 owner: Boris Tsekinovsky
 created: 2026-12-29
 provenance: Created by an AI agent through MarkView from NS-23C · NS-23D · NS-23E · V23 · V24 · V25 · docs/architecture/economics.md

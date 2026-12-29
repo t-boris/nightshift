@@ -74,6 +74,25 @@ The local password in Compose is for an isolated, disposable development databas
 
 `docker compose down` stops the containers and retains the named volume. Run the start command again to resume. A stopped database returns HTTP 503 with `ready:false`. A working query returns HTTP 200 with `ready:true`. Locally the service also requires the schema revision of its build. It applies the migrations in `db/migrations/` at startup.
 
+## Updating the local installation
+
+```sh
+node scripts/release.mjs verify            # build the committed HEAD beside the installation and check what it serves
+node scripts/release.mjs promote           # verify, then replace the installation; keeps the image that served before
+node scripts/release.mjs rollback          # return to that image; records stay, also after a new migration
+```
+
+`--check "<command>"` adds a check of the feature itself against the candidate at `NIGHTSHIFT_URL`. A candidate that serves another revision than asked, misses a file of the page or fails the check is not promoted.
+
+## Backup and restore
+
+```sh
+node scripts/backup.mjs save ~/nightshift.dump       # DATABASE_URL set: that database instead of the Compose one
+node scripts/backup.mjs restore ~/nightshift.dump    # only into an empty database
+```
+
+The file holds password hashes and private records, so keep it private. A restore signs everyone out, marks unfinished attempts interrupted and pauses every computer: check each branch, then resume. Nothing is run again by itself. After restoring a Neon branch by other means, run `DATABASE_URL=… node scripts/backup.mjs reconcile` before the service takes work. Git holds code, checkpoints and published decisions; restoring Git alone does not bring back tasks, history or usage.
+
 ## Provisioned resources
 
 - [Vercel project nightshift](https://vercel.com/tboris-7928s-projects/nightshift) in the existing team. The local checkout is linked through ignored CLI metadata. Automatic Git deployment and a public launch are outside this setup.
