@@ -216,4 +216,11 @@ by creating a new project; code may be sent to every agent configured on the com
 - [x] Repositories already permitted outside the working folder keep working
 - [x] Projects: a project groups several repositories (migration 013); switcher in the header; Projects view; every
       view follows the chosen project; usage totals "by repository" keep the old API name
-- [ ] Verify: tests for the scan, the address checks and both requests; full suite; production; rebuild the app
+- [x] Verify: tests for the scan, the address checks and both requests; full suite; production; rebuild the app
+
+### Review
+
+- 89/89 tests pass. PR #19 merged (39efb08). Migration 013 applied to production; production serves 39efb08 and is ready.
+- The menu app was rebuilt and installed in /Applications.
+- Not verified: the signed-in Projects view on production, and a clone with the owner's own Git access on this Mac
+  (no working folder is chosen yet). Both belong to the owner's testing.
