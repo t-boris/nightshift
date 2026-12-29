@@ -12,21 +12,46 @@
     <span id="connection" role="status"></span>
     <span id="notice" role="status"></span>
     <a href="/gallery.html">Design gallery</a>
+    <button id="open-account" class="plain" hidden>Account</button>
     <button id="sign-out" class="plain" hidden>Sign out</button>
   </header>
+  <p id="page-error" class="error" role="alert" hidden></p>
 
   <main id="login" hidden>
-    <section>
-      <h2>Owner sign-in</h2>
-      <p>Enter the one-time setup secret. Print a new one with
+    <section id="setup-intro" hidden>
+      <h2>Create the first account</h2>
+      <p>Enter the one-time setup secret. The service printed it in its log. For a new one run
         <code>docker compose exec web node scripts/setup-secret.mjs</code>.</p>
-      <form id="login-form">
-        <label>Setup secret <input id="secret" type="password" required autocomplete="off"></label>
-        <button>Sign in</button>
-      </form>
-      <p id="login-error" class="error" role="alert"></p>
     </section>
+    <section id="invite-intro" hidden>
+      <h2>Create your account</h2>
+      <p>You have an invitation. It works once.</p>
+    </section>
+
+    <form id="signin-form">
+      <h2>Sign in</h2>
+      <label>Email <input id="signin-email" type="email" required autocomplete="username"></label>
+      <label>Password <input id="signin-password" type="password" required autocomplete="current-password"></label>
+      <button>Sign in</button>
+    </form>
+
+    <form id="register-form" hidden>
+      <label id="grant-label"><span id="grant-name">Setup secret</span>
+        <input id="grant" type="password" required autocomplete="off"></label>
+      <label>Name <input id="register-name" required maxlength="100" autocomplete="name"></label>
+      <label>Email <input id="register-email" type="email" required autocomplete="username"></label>
+      <label>Password <input id="register-password" type="password" required minlength="10" autocomplete="new-password"></label>
+      <button>Create account</button>
+    </form>
+
+    <div id="providers" class="actions"></div>
+    <p><button id="have-invitation" class="plain">I have an invitation</button></p>
+    <p id="login-error" class="error" role="alert"></p>
   </main>
+
+  <main id="pair-approval" hidden></main>
+
+  <main id="account" hidden></main>
 
   <main id="app" hidden>
     <aside>

@@ -2,7 +2,7 @@
 type: feature
 id: f14-durable-local-event-spool-and-result-delivery
 title: P0.07 · F14 Durable local event spool and result delivery
-status: in-progress
+status: done
 owner: Boris Tsekinovsky
 created: 2026-12-29
 provenance: Created by an AI agent through MarkView from V09 · V26 · docs/architecture/storage.md

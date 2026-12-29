@@ -2,7 +2,7 @@
 type: feature
 id: f25-codex-app-server-session-bridge
 title: P0.10 · F25 Codex app-server session bridge
-status: in-progress
+status: done
 owner: Boris Tsekinovsky
 created: 2026-12-29
 provenance: Created by an AI agent through MarkView from V35 · docs/architecture/agent-adapters.md

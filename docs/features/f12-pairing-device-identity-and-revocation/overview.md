@@ -2,7 +2,7 @@
 type: feature
 id: f12-pairing-device-identity-and-revocation
 title: P0.04 · F12 Pairing, device identity and revocation
-status: in-progress
+status: done
 owner: Boris Tsekinovsky
 created: 2026-12-29
 provenance: Created by an AI agent through MarkView from NS-06E · V47 · docs/architecture/workers.md

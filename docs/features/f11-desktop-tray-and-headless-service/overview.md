@@ -2,7 +2,7 @@
 type: feature
 id: f11-desktop-tray-and-headless-service
 title: P0.03 · F11 Desktop tray and headless service
-status: in-progress
+status: done
 owner: Boris Tsekinovsky
 created: 2026-12-29
 provenance: Created by an AI agent through MarkView from NS-06D · V36 · docs/architecture/workers.md

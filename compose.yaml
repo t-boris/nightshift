@@ -20,6 +20,12 @@ services:
     environment:
       DATABASE_URL: postgres://nightshift:local-compose-only@db:5432/nightshift
       HOST: 0.0.0.0
+      # Optional. Without them the provider buttons are absent and email sign-in works.
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
     depends_on:
       db:
         condition: service_healthy

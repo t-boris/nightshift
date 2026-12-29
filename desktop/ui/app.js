@@ -131,10 +131,46 @@ $('toggle').addEventListener('click', async () => {
 $('pause').addEventListener('click', () => run([status?.paused ? 'resume' : 'pause'], { quiet: true }))
 $('cockpit').addEventListener('click', () => invoke('open_site', { url: status.paired.site }).catch(e => say(String(e))))
 $('unpair').addEventListener('click', () => run(['unpair']))
+// Sign in through the browser: show the code, open the approval page and wait for the answer.
+let waiting = null
+function stopWaiting () {
+  clearInterval(waiting)
+  waiting = null
+  $('pair-waiting').hidden = true
+}
 $('pair-form').addEventListener('submit', async event => {
   event.preventDefault()
+  stopWaiting()
+  say('')
+  try {
+    const started = await cli('pair', $('pair-site').value.trim(), '--start')
+    if (started.code) return say(started.stderr.trim())
+    const { userCode, approveUrl } = JSON.parse(started.stdout)
+    $('pair-user-code').textContent = userCode
+    $('pair-waiting').hidden = false
+    await invoke('open_site', { url: approveUrl })
+    waiting = setInterval(async () => {
+      const answer = await cli('pair', '--finish', '--json')
+      if (answer.code) {
+        stopWaiting()
+        return say(answer.stderr.trim())
+      }
+      if (JSON.parse(answer.stdout).paired) {
+        stopWaiting()
+        say('This computer is paired', false)
+        refresh()
+      }
+    }, 2000)
+  } catch (error) {
+    say(String(error))
+  }
+})
+$('pair-with-code').addEventListener('click', async () => {
+  const code = $('pair-code').value.trim()
+  if (!code) return say('Enter the pairing code')
+  stopWaiting()
   // A revoked pairing is replaced by the new one for the same site.
-  if (await run(['pair', $('pair-site').value.trim(), $('pair-code').value.trim()])) $('pair-code').value = ''
+  if (await run(['pair', $('pair-site').value.trim(), code])) $('pair-code').value = ''
 })
 $('add-folder').addEventListener('click', async () => {
   const folder = await invoke('pick_folder')

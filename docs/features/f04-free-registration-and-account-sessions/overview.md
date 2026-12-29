@@ -2,7 +2,7 @@
 type: feature
 id: f04-free-registration-and-account-sessions
 title: P1.01 · F04 Free registration and account sessions
-status: backlog
+status: in-progress
 owner: Boris Tsekinovsky
 created: 2026-12-29
 provenance: Created by an AI agent through MarkView from NS-24D · V46 · docs/architecture/engine.md

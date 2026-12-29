@@ -2,7 +2,7 @@
 type: feature
 id: f55-cockpit-operator-questions-and-replanning
 title: P0.11 · F55 Cockpit, operator questions and replanning
-status: in-progress
+status: done
 owner: Boris Tsekinovsky
 created: 2026-12-29
 provenance: Created by an AI agent through MarkView from NS-15B · V22 · V26 · docs/architecture/workflows.md

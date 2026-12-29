@@ -52,3 +52,8 @@ li.stale { color: var(--muted); }
 .activity-head button { text-align: left; border: 0; padding: 0; font-weight: 600; }
 .last-output { max-height: 7rem; overflow: auto; margin: .4rem 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 strong.code { font: 600 1.2rem ui-monospace, monospace; letter-spacing: .15em; }
+#account, #pair-approval, #login { max-width: 34rem; margin: 2rem auto; }
+#page-error { margin: .5rem 1rem; }
+#account ul { padding-left: 1.2rem; }
+#account li { margin-bottom: .4rem; }
+.device { margin-bottom: .8rem; }
