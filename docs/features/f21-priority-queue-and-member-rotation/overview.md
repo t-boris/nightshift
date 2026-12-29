@@ -2,7 +2,7 @@
 type: feature
 id: f21-priority-queue-and-member-rotation
 title: P1.18 · F21 Priority queue and member rotation
-status: backlog
+status: in-progress
 owner: Boris Tsekinovsky
 created: 2026-12-29
 provenance: Created by an AI agent through MarkView from NS-19A · NS-19B · V28 · V48 · docs/architecture/routing.md

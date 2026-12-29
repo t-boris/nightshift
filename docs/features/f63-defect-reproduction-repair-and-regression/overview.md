@@ -2,7 +2,7 @@
 type: feature
 id: f63-defect-reproduction-repair-and-regression
 title: P1.13 · F63 Defect reproduction, repair and regression
-status: in-progress
+status: done
 owner: Boris Tsekinovsky
 created: 2026-12-29
 provenance: Created by an AI agent through MarkView from NS-20B · V10 · V22 · docs/architecture/quality.md

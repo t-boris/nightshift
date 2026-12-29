@@ -150,7 +150,7 @@ async function gates (db, item, state) {
   return missing
 }
 
-async function move (db, item, state) {
+export async function move (db, item, state) {
   await db.query('UPDATE work_item SET state = $2, updated_at = now() WHERE id = $1', [item.id, state])
   await db.query('INSERT INTO work_event (work_item_id, from_state, to_state) VALUES ($1,$2,$3)', [item.id, item.state, state])
 }

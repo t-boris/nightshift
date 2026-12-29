@@ -2,7 +2,7 @@
 type: feature
 id: f60-risk-based-final-review
 title: P1.14 · F60 Risk-based final review
-status: in-progress
+status: done
 owner: Boris Tsekinovsky
 created: 2026-12-29
 provenance: Created by an AI agent through MarkView from NS-17G · V21 · docs/architecture/workflows.md

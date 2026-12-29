@@ -143,6 +143,36 @@ function renderTools () {
       t.available ? 'ready' : t.found ? 'blocked' : 'missing'))))
 }
 
+let limitsFor = null
+
+/** Read once per pairing and after saving, so that what is being typed is not replaced. */
+async function loadLimits () {
+  const result = await cli('limits', '--json')
+  if (result.code) return
+  const limits = JSON.parse(result.stdout)
+  limitsFor = status.paired.site
+  $('slots').value = limits.slots
+  $('hours-from').value = limits.hours?.from ?? ''
+  $('hours-to').value = limits.hours?.to ?? ''
+  $('allowed-agents').replaceChildren(el('small', {}, 'Agents that may run here:'), ...(tools ?? []).filter(t => t.found).map(t => {
+    const box = el('input', {
+      type: 'checkbox', value: t.id, checked: !limits.allowedAgents || limits.allowedAgents.includes(t.id)
+    })
+    return el('label', { class: 'check' }, box, ` ${t.name}`)
+  }))
+}
+
+$('limits-form').addEventListener('submit', async event => {
+  event.preventDefault()
+  const from = $('hours-from').value
+  const to = $('hours-to').value
+  const boxes = [...$('allowed-agents').querySelectorAll('input')]
+  const chosen = boxes.filter(b => b.checked).map(b => b.value)
+  await run(['limits', '--slots', $('slots').value, '--hours', from && to ? `${from}-${to}` : 'always',
+    ...(boxes.length ? ['--agents', chosen.length === boxes.length ? 'any' : chosen.join(',') || 'none'] : [])], { quiet: true })
+  await loadLimits()
+})
+
 async function refresh (withTools = false) {
   try {
     const result = await cli('status', '--json', ...(withTools ? ['--tools'] : []))
@@ -150,6 +180,8 @@ async function refresh (withTools = false) {
     status = JSON.parse(result.stdout)
     if (status.tools) { tools = status.tools; renderTools() }
     render()
+    $('limits-section').hidden = !status.paired
+    if (status.paired && tools && limitsFor !== status.paired.site) await loadLimits()
   } catch (error) {
     say(String(error))
   }

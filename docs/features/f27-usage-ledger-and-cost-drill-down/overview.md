@@ -2,7 +2,7 @@
 type: feature
 id: f27-usage-ledger-and-cost-drill-down
 title: P1.16 · F27 Usage ledger and cost drill-down
-status: in-progress
+status: done
 owner: Boris Tsekinovsky
 created: 2026-12-29
 provenance: Created by an AI agent through MarkView from NS-22A · NS-22B · V12 · V49 · docs/architecture/pricing.md

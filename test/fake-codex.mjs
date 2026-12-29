@@ -27,6 +27,13 @@ function turn (turnId, text) {
     return
   }
   if (text.startsWith('crash')) return process.exit(7)
+  // `[usage N]` reports N input tokens, so that estimates and limits can be checked.
+  const counted = Number(/\[usage (\d+)\]/.exec(text)?.[1])
+  if (counted) {
+    const total = { inputTokens: counted, cachedInputTokens: 0, outputTokens: 0, reasoningOutputTokens: 0, totalTokens: counted }
+    notify('thread/tokenUsage/updated', { threadId, turnId, tokenUsage: { total, last: total } })
+    return complete(turnId, 'completed')
+  }
   // A further change with no question, so that a reviewed revision can be amended.
   if (text.startsWith('amend')) {
     writeFileSync(join(cwd, 'notes.txt'), `${text.split('\n')[0]}\n`)
@@ -49,7 +56,7 @@ createInterface({ input: process.stdin }).on('line', line => {
     return
   }
   if (method === 'initialize') send({ id, result: {} })
-  else if (method === 'thread/start' || method === 'thread/resume') { cwd = params.cwd; send({ id, result: { thread: { id: threadId } } }) }
+  else if (method === 'thread/start' || method === 'thread/resume') { cwd = params.cwd; send({ id, result: { thread: { id: threadId }, model: 'gpt-5.4' } }) }
   else if (method === 'turn/start') {
     const turnId = `turn-${++turnCount}`
     send({ id, result: { turn: { id: turnId } } })

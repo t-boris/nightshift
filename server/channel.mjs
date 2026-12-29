@@ -2,8 +2,11 @@
 import { acceptUpgrade, rejectUpgrade } from '../shared/websocket.mjs'
 import { EXCHANGE_FRAMES_MAX, canonical, newId, sha256, CHANNEL_PATH, CLOSE_REPLACED, CLOSE_REVOKED, PROTOCOL_VERSION } from '../shared/protocol.mjs'
 import { redeemAccessToken } from './auth.mjs'
-import { blockReason } from '../shared/agents.mjs'
+import { recordHolds, secondsAllowed, settle } from './budget.mjs'
 import { transaction } from './db.mjs'
+import { price } from './pricing.mjs'
+import { lockDevice, nextEligible } from './scheduler.mjs'
+import { advanceRuns } from './workflow.mjs'
 import { appendCommand } from './tasks.mjs'
 
 const PING_MS = 10000
@@ -12,57 +15,37 @@ const PRESENCE_SECONDS = 30
 const POLL_PRESENCE_SECONDS = 10
 const POLL_WAIT_MAX_SECONDS = 25
 
-/** Give the oldest waiting task to the device if its single slot is free. All or nothing. */
+/** Give the computer as many waiting tasks as it has free slots. Each assignment is all or nothing. */
 export async function dispatch (pool, deviceId, leaseSeconds) {
+  let assigned = false
+  while (await dispatchOne(pool, deviceId, leaseSeconds)) assigned = true
+  return assigned
+}
+
+async function dispatchOne (pool, deviceId, leaseSeconds) {
   return transaction(pool, async db => {
-    const device = await db.query(
-      'SELECT 1 FROM device WHERE id = $1 AND revoked_at IS NULL AND accepting_work FOR UPDATE', [deviceId])
-    if (!device.rowCount) return false
-    const busy = await db.query(`SELECT 1 FROM attempt WHERE device_id = $1 AND state = 'open'`, [deviceId])
-    if (busy.rowCount) return false
-    const task = await nextEligible(db, deviceId)
-    if (!task) return false
+    const device = await lockDevice(db, deviceId)
+    if (!device) return false
     const attemptId = newId('att')
+    const chosen = await nextEligible(db, device, attemptId)
+    if (!chosen) return false
+    const { task, agent, why } = chosen
     const generation = task.generation + 1
     const next = await continuation(db, task)
-    await db.query(`INSERT INTO attempt (id, task_id, device_id, generation, lease_expires_at, agent, mode)
-      VALUES ($1,$2,$3,$4, now() + make_interval(secs => $5), $6, $7)`,
-    [attemptId, task.id, deviceId, generation, leaseSeconds, task.agent, next.mode])
+    await db.query(`INSERT INTO attempt (id, task_id, device_id, generation, lease_expires_at, agent, mode, reason)
+      VALUES ($1,$2,$3,$4, now() + make_interval(secs => $5), $6, $7, $8)`,
+    [attemptId, task.id, deviceId, generation, leaseSeconds, agent, next.mode, why])
+    await recordHolds(db, task, attemptId)
     await db.query(`UPDATE task SET status = 'assigned', status_reason = NULL, generation = $2, updated_at = now()
       WHERE id = $1`, [task.id, generation])
     await appendCommand(db, deviceId, attemptId, {
       op: 'start', attempt: attemptId, generation, task: task.id, number: Number(task.number),
-      repository: task.repository_id, testCommand: task.test_command, baseRef: task.base_ref, agent: task.agent,
+      repository: task.repository_id, testCommand: task.test_command, baseRef: task.base_ref, agent,
+      maxSeconds: secondsAllowed(task) ?? undefined,
       ...next
     })
     return true
   })
-}
-
-/**
- * The oldest waiting task whose agent can work in its folder. A blocked task says why and lets
- * the ones behind it run.
- */
-async function nextEligible (db, deviceId) {
-  const { rows } = await db.query(
-    `SELECT t.*, r.destinations, d.agents, d.name AS device_name FROM task t
-     JOIN repository r ON r.id = t.repository_id JOIN device d ON d.id = r.device_id
-     WHERE t.status = 'waiting' AND r.device_id = $1 AND r.removed_at IS NULL
-     ORDER BY t.number LIMIT 50 FOR UPDATE OF t SKIP LOCKED`, [deviceId])
-  for (const task of rows) {
-    // Only work done by an agent needs one. A check, a merge or a publication does not.
-    const { rows: [queued] } = await db.query(
-      'SELECT mode FROM task_message WHERE task_id = $1 ORDER BY created_at DESC, id DESC LIMIT 1', [task.id])
-    const mode = queued?.mode ?? task.mode
-    const reason = mode === 'change' || mode === 'investigate'
-      ? blockReason(task.agents, task.agent, task.destinations, task.device_name)
-      : null
-    if (!reason) return task
-    if (task.status_reason !== reason) {
-      await db.query('UPDATE task SET status_reason = $2, updated_at = now() WHERE id = $1', [task.id, reason])
-    }
-  }
-  return null
 }
 
 const CHECK_TAIL = 4000
@@ -119,6 +102,7 @@ export async function expireLeases (pool) {
       await db.query(`UPDATE approval SET status = 'expired' WHERE attempt_id = $1 AND status = 'pending'`, [attempt.id])
       if (!attempt.launch_granted_at) {
         // The executor was never allowed to launch, and this attempt can no longer get permission.
+        await settle(db, attempt.id, { launched: false })
         await db.query(
           `UPDATE task SET updated_at = now(),
              status = CASE WHEN status = 'cancelling' THEN 'cancelled' ELSE 'waiting' END,
@@ -217,8 +201,8 @@ async function tolerateBadData (db, work) {
 /** Project one event onto the task. Only the open attempt of the current generation may advance it. */
 async function applyEvent (db, deviceId, event) {
   const { rows: [attempt] } = await db.query(
-    `SELECT a.id, a.task_id, a.state, a.generation, a.mode, t.status, t.generation AS current, t.test_command,
-       t.work_item_id, t.criteria
+    `SELECT a.id, a.task_id, a.state, a.generation, a.mode, a.invocation_id, a.created_at, t.account_id, t.status,
+       t.generation AS current, t.test_command, t.work_item_id, t.criteria
      FROM attempt a JOIN task t ON t.id = a.task_id
      WHERE a.id = $1 AND a.device_id = $2 FOR UPDATE OF a, t`, [event.attempt, deviceId])
   if (!attempt || attempt.generation !== event.generation) return false
@@ -234,6 +218,8 @@ async function applyEvent (db, deviceId, event) {
     // Late evidence from an expired attempt is kept. It may confirm a requested stop but never revive the task.
     if (event.kind !== 'finished' || attempt.state !== 'expired' || attempt.current !== attempt.generation) return false
     await db.query('UPDATE attempt SET result = $2 WHERE id = $1', [attempt.id, data])
+    // A late report settles what was still held for this attempt.
+    await account(db, attempt, data)
     if (attempt.status === 'cancelling') await setTask(db, attempt.task_id, 'cancelled', 'The executor confirmed the stop')
     return false
   }
@@ -264,6 +250,7 @@ async function applyEvent (db, deviceId, event) {
         [attempt.id, data])
       await db.query(`UPDATE approval SET status = 'expired' WHERE attempt_id = $1 AND status = 'pending'`, [attempt.id])
       await recordOutcome(db, attempt, status, data)
+      await account(db, attempt, data)
       // A requested stop that lost the race with completion is reported truthfully.
       await setTask(db, attempt.task_id, status, data.reason ?? null)
       return true
@@ -271,6 +258,16 @@ async function applyEvent (db, deviceId, event) {
     default:
       return true
   }
+}
+
+/** Price the reported use and settle the limits held for the attempt. */
+async function account (db, attempt, data) {
+  const launched = Boolean(attempt.invocation_id)
+  const uses = attempt.mode === 'change' || attempt.mode === 'investigate'
+  const cost = launched && uses ? await price(db, attempt.account_id, data.usage, attempt.created_at) : null
+  if (cost) await db.query('UPDATE attempt SET cost = $2 WHERE id = $1', [attempt.id, cost])
+  const seconds = (Date.now() - new Date(attempt.created_at).getTime()) / 1000
+  await settle(db, attempt.id, { launched, usage: data.usage, cost, seconds })
 }
 
 /** What a finished attempt proves for the criteria of its task, and what it integrated. */
@@ -340,6 +337,7 @@ export function createChannel ({ pool, leaseSeconds, tickMs = 1000, isReady, web
         if (!isReady()) return
         await expireLeases(pool)
         await dropRevoked()
+        await advanceRuns(pool)
         for (const [deviceId, session] of sessions) {
           if (!session.ready) continue
           await dispatch(pool, deviceId, leaseSeconds)

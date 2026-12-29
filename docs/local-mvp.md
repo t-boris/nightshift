@@ -212,3 +212,16 @@ npm run executor -- repo push /path/to/repository origin
 ```
 
 Task branches, checkpoints, merges and decisions then go there, and each push is confirmed by reading the remote. A remote of that name that later points elsewhere is not written to. `worktree discard <attempt> --yes` is the only command that deletes a task branch.
+
+## Computers, the queue and workflows
+
+- **Limits** of a computer (on the site under the computer, in the menu app, or `npm run executor -- limits`): tasks at once, working hours and allowed agents. **Pause new work** lets running work finish. A tightened limit applies before the next assignment.
+- The queue starts higher **priority** first and keeps submission order within a priority. A waiting task says why it waits; an attempt says why it went to its agent and computer.
+- **Workflows**: steps are agent work (plan, implement, review), checks and approvals. A check or a review may send the change back to an implement step at most five times. Publishing is refused for a cycle, an unbounded repair, a step no connected agent can take, or a path around a check or approval. A run keeps the version it started with. A review step passes only when the agent ends with `VERDICT: approve`.
+
+## Cost, limits and subscriptions
+
+- Each attempt is priced at the official API rate in force on its day, and keeps that rate and its source. A model without a rate has no estimate.
+- **Refresh prices** reads the official OpenAI and Anthropic price pages, shows what is new or changed and stores it only when you apply it. Prices do not update by themselves. If a page changes its form, nothing is stored and the button says so. Long-prompt, batch and fast tiers are not priced.
+- **Limits** hold a share for each step before it starts: money, tokens, requests, time or repair attempts, per task, run, day or folder. Use that an agent did not report stays held. A run stopped by a limit names it.
+- **Subscriptions** split a monthly price over folders in proportion to their API equivalents, after the share you say was used elsewhere. The result is an estimate, not a bill.

@@ -2,7 +2,7 @@
 type: feature
 id: f29-budget-limits-and-atomic-reservations
 title: P1.21 · F29 Budget limits and atomic reservations
-status: backlog
+status: in-progress
 owner: Boris Tsekinovsky
 created: 2026-12-29
 provenance: Created by an AI agent through MarkView from NS-23B · V13 · docs/architecture/pricing.md

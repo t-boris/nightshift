@@ -42,6 +42,18 @@
     </form>
   </section>
 
+  <section id="limits-section" hidden>
+    <h2>Limits</h2>
+    <p class="hint">How much this computer may run. The same settings are on the site.</p>
+    <form id="limits-form">
+      <label>Tasks at once <input id="slots" type="number" min="1" max="8" required></label>
+      <label>Work from <input id="hours-from" type="time"> to <input id="hours-to" type="time"></label>
+      <small>Leave both empty to work at any time.</small>
+      <div id="allowed-agents" class="destinations"></div>
+      <button class="plain">Save limits</button>
+    </form>
+  </section>
+
   <section>
     <h2>Folders NightShift may work in</h2>
     <p class="hint">Each folder is a Git repository. Tasks run in separate worktrees, never in the folder itself.</p>

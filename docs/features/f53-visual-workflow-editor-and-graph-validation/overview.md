@@ -2,7 +2,7 @@
 type: feature
 id: f53-visual-workflow-editor-and-graph-validation
 title: P1.19 · F53 Visual workflow editor and graph validation
-status: backlog
+status: in-progress
 owner: Boris Tsekinovsky
 created: 2026-12-29
 provenance: Created by an AI agent through MarkView from NS-14B · V07 · docs/architecture/workflows.md

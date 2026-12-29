@@ -23,6 +23,7 @@ export function createSession ({ cwd, resume, hooks }) {
   // A resumed thread reports totals that include earlier attempts, so they are measured from where this one began.
   let before = null
   let requests = 0
+  let model = null
   let summary = ''
   let settled = false
   let resolveTurn
@@ -101,10 +102,16 @@ export function createSession ({ cwd, resume, hooks }) {
       const policy = { cwd, sandbox: 'workspace-write', approvalPolicy: 'untrusted', approvalsReviewer: 'user' }
       let thread
       if (resume) {
-        thread = await codex.request('thread/resume', { threadId: resume, ...policy }).then(r => r.thread).catch(() => null)
+        const resumed = await codex.request('thread/resume', { threadId: resume, ...policy }).catch(() => null)
+        thread = resumed?.thread
+        model = resumed?.model
         if (!thread) hooks.progress({ type: 'blocked', text: 'The earlier Codex session could not be resumed. Starting a new one' })
       }
-      thread ??= (await codex.request('thread/start', policy)).thread
+      if (!thread) {
+        const started = await codex.request('thread/start', policy)
+        thread = started.thread
+        model = started.model
+      }
       threadId = thread.id
       if (cancelled) return { status: 'interrupted', session: threadId, usage: null, summary }
       const { turn } = await codex.request('turn/start', {
@@ -119,7 +126,12 @@ export function createSession ({ cwd, resume, hooks }) {
       if (cancelled) codex.request('turn/interrupt', { threadId, turnId }).catch(() => {})
       const outcome = await completed
       const own = usage && Object.fromEntries(Object.entries(usage).map(([key, value]) => [key, value - (before[key] ?? 0)]))
-      return { ...outcome, session: threadId, usage: own && { ...usageOf(own), requests }, summary }
+      const counted = own && usageOf(own)
+      const used = process.env.NIGHTSHIFT_CODEX_MODEL || model
+      const byModel = counted && used
+        ? { models: [used], byModel: { [used]: { input: counted.input, cacheRead: counted.cacheRead, cacheWrite: 0, output: counted.output } } }
+        : {}
+      return { ...outcome, session: threadId, usage: counted && { ...counted, requests, ...byModel }, summary }
     },
     cancel () {
       cancelled = true

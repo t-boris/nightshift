@@ -1,0 +1,351 @@
+// Publishing workflows and running them (F53). The engine keeps no memory of its own: each pass reads the
+// run from the database and starts what has become possible, so any instance can continue any run.
+import { newId, sha256 } from '../shared/protocol.mjs'
+import { blockReason } from '../shared/agents.mjs'
+import { transaction } from './db.mjs'
+import { HttpError } from './errors.mjs'
+import { ancestors, normalize, validate } from './graph.mjs'
+import { cancelTask, FINISHED, insertTask, queueAttempt } from './tasks.mjs'
+import { move } from './work.mjs'
+
+const CONTEXT = 6000
+const VERDICT = /VERDICT:\s*(approve|changes)/gi
+
+/** Whether any connected, ready agent of this account can take a step. */
+async function eligibility (db, accountId) {
+  const { rows } = await db.query(
+    `SELECT d.name AS device, d.agents, d.allowed_agents, r.destinations FROM device d
+     JOIN repository r ON r.device_id = d.id AND r.removed_at IS NULL
+     WHERE d.account_id = $1 AND d.revoked_at IS NULL`, [accountId])
+  return agent => rows.some(row => (!row.allowed_agents || row.allowed_agents.includes(agent)) &&
+    !blockReason(row.agents, agent, row.destinations, row.device))
+}
+
+async function ownedWorkflow (db, accountId, id, lock = false) {
+  const { rows: [workflow] } = await db.query(
+    `SELECT * FROM workflow WHERE id = $1 AND account_id = $2 ${lock ? 'FOR UPDATE' : ''}`, [id, accountId])
+  if (!workflow) throw new HttpError(404, 'Unknown workflow')
+  return workflow
+}
+
+export async function saveWorkflow (pool, accountId, id, input = {}) {
+  const name = String(input.name ?? '').trim().slice(0, 100)
+  const draft = normalize(input.definition)
+  if (id) {
+    await ownedWorkflow(pool, accountId, id)
+    await pool.query(`UPDATE workflow SET draft = $2, name = coalesce(nullif($3, ''), name) WHERE id = $1`, [id, draft, name])
+    return { id }
+  }
+  if (!name) throw new HttpError(400, 'A name is required')
+  const created = newId('wf')
+  await pool.query('INSERT INTO workflow (id, account_id, name, draft) VALUES ($1,$2,$3,$4)', [created, accountId, name, draft])
+  return { id: created }
+}
+
+export async function workflowDetail (pool, accountId, id) {
+  const workflow = await ownedWorkflow(pool, accountId, id)
+  const { rows: versions } = await pool.query(
+    'SELECT id, number, published_at FROM workflow_version WHERE workflow_id = $1 ORDER BY number DESC', [id])
+  return {
+    id, name: workflow.name, draft: workflow.draft, versions,
+    problems: validate(workflow.draft, await eligibility(pool, accountId))
+  }
+}
+
+export async function listWorkflows (pool, accountId) {
+  const [workflows, runs] = await Promise.all([
+    pool.query(`SELECT w.id, w.name, (SELECT max(number) FROM workflow_version v WHERE v.workflow_id = w.id) AS version
+                FROM workflow w WHERE w.account_id = $1 ORDER BY w.created_at`, [accountId]),
+    pool.query(`SELECT r.id, r.number, r.status, r.reason, r.created_at, w.name, v.number AS version,
+                  i.title AS item,
+                  EXISTS (SELECT 1 FROM run_step s WHERE s.run_id = r.id AND s.current AND s.status = 'waiting') AS awaits_owner
+                FROM run r JOIN workflow_version v ON v.id = r.version_id JOIN workflow w ON w.id = v.workflow_id
+                JOIN work_item i ON i.id = r.work_item_id
+                WHERE r.account_id = $1 ORDER BY r.number DESC LIMIT 50`, [accountId])
+  ])
+  return { workflows: workflows.rows, runs: runs.rows }
+}
+
+export async function publish (pool, accountId, id) {
+  return transaction(pool, async db => {
+    const workflow = await ownedWorkflow(db, accountId, id, true)
+    const problems = validate(workflow.draft, await eligibility(db, accountId))
+    if (problems.length) throw new HttpError(409, `Not published: ${problems.map(p => p.message).join('; ')}`)
+    const { rows: [version] } = await db.query(
+      `INSERT INTO workflow_version (id, workflow_id, number, definition)
+       VALUES ($1, $2, (SELECT coalesce(max(number), 0) + 1 FROM workflow_version WHERE workflow_id = $2), $3)
+       RETURNING id, number`, [newId('wfv'), id, workflow.draft])
+    return version
+  })
+}
+
+/** Run one work item through the newest published version. */
+export async function startRun (pool, accountId, requestKey, input = {}) {
+  if (typeof requestKey !== 'string' || !/^[A-Za-z0-9_-]{8,100}$/.test(requestKey)) {
+    throw new HttpError(400, 'An Idempotency-Key header of 8 to 100 characters is required')
+  }
+  const result = await transaction(pool, async db => {
+    const { rows: [known] } = await db.query('SELECT id FROM run WHERE account_id = $1 AND request_key = $2',
+      [accountId, requestKey])
+    if (known) return { id: known.id, existing: true }
+    await ownedWorkflow(db, accountId, input.workflowId)
+    const { rows: [version] } = await db.query(
+      'SELECT id, definition FROM workflow_version WHERE workflow_id = $1 ORDER BY number DESC LIMIT 1', [input.workflowId])
+    if (!version) throw new HttpError(409, 'Publish the workflow first')
+    const { rows: [item] } = await db.query('SELECT * FROM work_item WHERE id = $1 AND account_id = $2 FOR UPDATE',
+      [input.workItemId, accountId])
+    if (!item) throw new HttpError(404, 'Unknown work item')
+    if (!['ready', 'implementing'].includes(item.state)) throw new HttpError(409, 'Mark the work item ready first')
+    const problems = validate(version.definition, await eligibility(db, accountId))
+    if (problems.length) throw new HttpError(409, problems.map(p => p.message).join('; '))
+    const id = newId('run')
+    await db.query(
+      `INSERT INTO run (id, account_id, request_key, version_id, work_item_id, repository_id, priority)
+       VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+      [id, accountId, requestKey, version.id, item.id, item.repository_id, ['normal', 'high', 'urgent'].indexOf(input.priority ?? 'normal')])
+    if (item.state === 'ready') await move(db, item, 'implementing')
+    return { id, existing: false }
+  })
+  await advance(pool, result.id)
+  return result
+}
+
+export async function runDetail (pool, accountId, id) {
+  const { rows: [run] } = await pool.query(
+    `SELECT r.*, v.number AS version, v.definition, w.name, i.title AS item, i.number AS item_number
+     FROM run r JOIN workflow_version v ON v.id = r.version_id JOIN workflow w ON w.id = v.workflow_id
+     JOIN work_item i ON i.id = r.work_item_id WHERE r.id = $1 AND r.account_id = $2`, [id, accountId])
+  if (!run) throw new HttpError(404, 'Unknown run')
+  const { rows: steps } = await pool.query(
+    `SELECT s.step_id, s.iteration, s.current, s.status, s.task_id, s.output, s.started_at, s.finished_at,
+            t.number AS task_number, t.status AS task_status, t.status_reason, t.instruction AS input,
+            a.agent, d.name AS computer, a.result->'usage'->>'totalTokens' AS tokens, a.cost->>'usd' AS usd,
+            (SELECT count(*)::int FROM approval p WHERE p.attempt_id = a.id AND p.status = 'pending') AS questions
+     FROM run_step s LEFT JOIN task t ON t.id = s.task_id
+     LEFT JOIN attempt a ON a.task_id = t.id AND a.generation = t.generation
+     LEFT JOIN device d ON d.id = a.device_id
+     WHERE s.run_id = $1 ORDER BY s.started_at, s.iteration`, [id])
+  return { ...run, steps }
+}
+
+/** The owner passes or refuses an approval gate. */
+export async function decide (pool, accountId, runId, stepId, { approve } = {}) {
+  await transaction(pool, async db => {
+    const run = await lockRun(db, runId)
+    if (!run || run.account_id !== accountId) throw new HttpError(404, 'Unknown run')
+    const done = await db.query(
+      `UPDATE run_step SET status = $3, finished_at = now()
+       WHERE run_id = $1 AND step_id = $2 AND current AND status = 'waiting'`, [runId, stepId, approve ? 'passed' : 'failed'])
+    if (!done.rowCount) throw new HttpError(409, 'This approval is not waiting')
+  })
+  await advance(pool, runId)
+  return { id: runId }
+}
+
+export async function stopRun (pool, accountId, runId) {
+  const running = await transaction(pool, async db => {
+    const run = await lockRun(db, runId)
+    if (!run || run.account_id !== accountId) throw new HttpError(404, 'Unknown run')
+    return run.status === 'running' ? finishRun(db, run, 'stopped', 'Stopped by the owner') : []
+  })
+  await cancelAll(pool, accountId, running)
+  return { id: runId }
+}
+
+const lockRun = async (db, id, skip = false) => (await db.query(
+  `SELECT * FROM run WHERE id = $1 FOR UPDATE ${skip ? 'SKIP LOCKED' : ''}`, [id])).rows[0]
+
+/** End a run. Returns the tasks that still have to be told to stop. */
+async function finishRun (db, run, status, reason) {
+  await db.query('UPDATE run SET status = $2, reason = $3, finished_at = now() WHERE id = $1', [run.id, status, reason])
+  const { rows } = await db.query(
+    `UPDATE run_step s SET status = 'stopped', finished_at = now() WHERE s.run_id = $1 AND s.current
+       AND s.status IN ('active','waiting') RETURNING s.task_id`, [run.id])
+  return rows.map(r => r.task_id).filter(Boolean)
+}
+
+async function cancelAll (pool, accountId, taskIds) {
+  for (const id of taskIds) await cancelTask(pool, accountId, id).catch(error => { if (error.status !== 409) throw error })
+}
+
+/** Advance every run that is still going. */
+export async function advanceRuns (pool) {
+  const { rows } = await pool.query(`SELECT id FROM run WHERE status = 'running'`)
+  for (const { id } of rows) await advance(pool, id)
+}
+
+export async function advance (pool, runId) {
+  const { cancel, accountId } = await transaction(pool, async db => {
+    const run = await lockRun(db, runId, true)
+    if (!run || run.status !== 'running') return { cancel: [] }
+    const { rows: [{ definition }] } = await db.query('SELECT definition FROM workflow_version WHERE id = $1',
+      [run.version_id])
+    return { cancel: await pass(db, run, definition.steps), accountId: run.account_id }
+  })
+  await cancelAll(pool, accountId, cancel)
+}
+
+async function currentSteps (db, runId) {
+  const { rows } = await db.query('SELECT * FROM run_step WHERE run_id = $1 AND current', [runId])
+  return new Map(rows.map(row => [row.step_id, row]))
+}
+
+/** One pass: collect finished tasks, repair or fail, then start what is ready. */
+async function pass (db, run, steps) {
+  let rows = await currentSteps(db, run.id)
+
+  for (const step of steps) {
+    const row = rows.get(step.id)
+    if (row?.status !== 'active') continue
+    const { rows: [task] } = await db.query('SELECT * FROM task WHERE id = $1', [row.task_id])
+    // A step that a limit keeps from starting ends the run and names the limit.
+    if (task.status === 'waiting' && task.status_reason?.startsWith('Stopped by the')) {
+      return finishRun(db, run, 'stopped', `${step.name}: ${task.status_reason}`)
+    }
+    if (!FINISHED.includes(task.status)) continue
+    if (task.status === 'cancelled') return finishRun(db, run, 'stopped', `${step.name} was stopped`)
+    const { rows: [attempt] } = await db.query(
+      'SELECT result FROM attempt WHERE task_id = $1 AND generation = $2', [task.id, task.generation])
+    const summary = attempt?.result?.summary ?? ''
+    const verdict = [...summary.matchAll(VERDICT)].at(-1)?.[1].toLowerCase()
+    const passed = task.status === 'succeeded' && (step.role !== 'review' || verdict === 'approve')
+    const output = step.kind === 'check' || (!passed && task.status !== 'succeeded')
+      ? [attempt?.result?.test ? `Exit ${attempt.result.test.exitCode}\n${String(attempt.result.test.output ?? '')}` : task.status_reason, summary].filter(Boolean).join('\n')
+      : step.role === 'review' && !verdict ? `The review gave no verdict.\n${summary}` : summary
+    await db.query(`UPDATE run_step SET status = $4, output = $5, finished_at = now()
+      WHERE run_id = $1 AND step_id = $2 AND iteration = $3`,
+    [run.id, step.id, row.iteration, passed ? 'passed' : 'failed', output.slice(-CONTEXT)])
+  }
+
+  rows = await currentSteps(db, run.id)
+  for (const step of steps) {
+    const row = rows.get(step.id)
+    if (row?.status !== 'failed') continue
+    if (step.retry) {
+      const { rows: [{ failures }] } = await db.query(
+        `SELECT count(*)::int AS failures FROM run_step WHERE run_id = $1 AND step_id = $2 AND status = 'failed'`,
+        [run.id, step.id])
+      if (failures <= step.retry.max) {
+        return repair(db, run, steps, step, row, rows)
+      }
+      return finishRun(db, run, 'failed', `${step.name} still fails after ${step.retry.max} repair${step.retry.max > 1 ? 's' : ''}`)
+    }
+    if (!steps.some(s => s.after.some(e => e.step === step.id && e.on === 'failed'))) {
+      return finishRun(db, run, 'failed', `${step.name} ${step.kind === 'approval' ? 'was refused' : 'failed'}`)
+    }
+  }
+
+  // Start or skip everything whose dependencies are settled. Skipping can settle more, so repeat.
+  for (let changed = true; changed;) {
+    changed = false
+    for (const step of steps) {
+      if (rows.has(step.id)) continue
+      const before = step.after.map(edge => ({ edge, row: rows.get(edge.step) }))
+      if (before.some(({ row }) => !row || row.status === 'active' || row.status === 'waiting')) continue
+      const open = before.every(({ edge, row }) => row.status === edge.on)
+      const started = open ? await start(db, run, steps, step, rows) : { status: 'skipped' }
+      const { rows: [{ n }] } = await db.query(
+        'SELECT count(*)::int AS n FROM run_step WHERE run_id = $1 AND step_id = $2', [run.id, step.id])
+      const { rows: [row] } = await db.query(
+        `INSERT INTO run_step (run_id, step_id, iteration, status, task_id) VALUES ($1,$2,$3,$4,$5) RETURNING *`,
+        [run.id, step.id, n + 1, started.status, started.taskId ?? null])
+      rows.set(step.id, row)
+      changed = true
+    }
+  }
+
+  if (steps.every(s => ['passed', 'failed', 'skipped'].includes(rows.get(s.id)?.status))) {
+    return finishRun(db, run, 'succeeded', null)
+  }
+  return []
+}
+
+/** Send the failure back to the implement step. It and everything after it run again; history stays. */
+async function repair (db, run, steps, failed, failedRow, rows) {
+  const target = steps.find(s => s.id === failed.retry.step)
+  const redo = steps.filter(s => s.id === target.id || ancestors(steps, s.id).has(target.id)).map(s => s.id)
+  const row = rows.get(target.id)
+  const { rows: [task] } = await db.query('SELECT * FROM task WHERE id = $1 FOR UPDATE', [row.task_id])
+  // Work still looking at the revision being replaced is stopped.
+  const { rows: superseded } = await db.query(
+    `UPDATE run_step SET status = 'stopped', finished_at = now()
+     WHERE run_id = $1 AND step_id = ANY($2) AND current AND status IN ('active','waiting') RETURNING task_id`,
+    [run.id, redo])
+  await db.query('UPDATE run_step SET current = false WHERE run_id = $1 AND step_id = ANY($2)', [run.id, redo])
+  const iteration = row.iteration + 1
+  await queueAttempt(db, task, {
+    requestKey: `${run.id}-${target.id}-${iteration}`.slice(0, 100),
+    body: `${failed.name} did not pass. Correct the change.\n\n${failedRow.output ?? ''}`.slice(0, 20000),
+    mode: 'change',
+    data: {}
+  })
+  await db.query(`INSERT INTO run_step (run_id, step_id, iteration, status, task_id) VALUES ($1,$2,$3,'active',$4)`,
+    [run.id, target.id, iteration, task.id])
+  return superseded.map(r => r.task_id).filter(Boolean)
+}
+
+/** The newest commit of the change made so far in this run. */
+async function changeOf (db, run) {
+  const { rows: [change] } = await db.query(
+    `SELECT a.result->>'headCommit' AS head, a.base_commit AS base, t.id AS task_id FROM run_step s
+     JOIN task t ON t.id = s.task_id JOIN attempt a ON a.task_id = t.id AND a.generation = t.generation
+     WHERE s.run_id = $1 AND t.mode = 'change' AND a.result->>'headCommit' IS NOT NULL
+     ORDER BY s.started_at DESC LIMIT 1`, [run.id])
+  return change
+}
+
+async function start (db, run, steps, step, rows) {
+  if (step.kind === 'approval') return { status: 'waiting' }
+  const { rows: [item] } = await db.query('SELECT * FROM work_item WHERE id = $1', [run.work_item_id])
+  const { rows: criteria } = await db.query(
+    'SELECT id, body, check_command FROM criterion WHERE work_item_id = $1 AND removed_at IS NULL ORDER BY position',
+    [item.id])
+  const change = await changeOf(db, run)
+
+  // A later implement step continues the same branch and session.
+  if (step.role === 'implement' && change) {
+    const { rows: [task] } = await db.query('SELECT * FROM task WHERE id = $1 FOR UPDATE', [change.task_id])
+    await queueAttempt(db, task, {
+      requestKey: `${run.id}-${step.id}`.slice(0, 100), body: step.instruction, mode: 'change', data: {}
+    })
+    return { status: 'active', taskId: task.id }
+  }
+
+  // Everything produced on the way here, also across approval gates.
+  const before = ancestors(steps, step.id)
+  const earlier = steps.filter(s => before.has(s.id) && rows.get(s.id)?.output)
+    .map(s => `Result of ${s.name}:\n${rows.get(s.id).output.slice(-CONTEXT / 2)}`)
+  const command = step.command || criteria.find(c => c.check_command)?.check_command || 'true'
+  const instruction = step.kind === 'check'
+    ? `${step.name}: ${step.command}`
+    : [
+        step.instruction,
+        `Work item: ${item.title}\n${item.description}`,
+        criteria.length ? `Acceptance criteria:\n${criteria.map(c => `- ${c.body}`).join('\n')}` : '',
+        ...earlier,
+        step.role === 'review'
+          ? `Review the change from ${change?.base} to ${change?.head} (git diff). Do not change files.\n` +
+            'End your answer with exactly one line: "VERDICT: approve" or "VERDICT: changes".'
+          : step.role === 'plan' ? 'Describe the plan. Do not change files.' : ''
+      ].filter(Boolean).join('\n\n').slice(0, 20000)
+
+  const mode = step.kind === 'check' ? 'check' : step.role === 'implement' ? 'change' : 'investigate'
+  const [agent, ...fallbackAgents] = step.agents ?? []
+  const task = await insertTask(db, run.account_id, `${run.id}-${sha256(step.id).slice(0, 12)}-${await iterations(db, run, step)}`, {
+    repositoryId: run.repository_id,
+    instruction,
+    testCommand: command,
+    baseRef: mode === 'change' ? null : change?.head ?? null,
+    agent,
+    fallbackAgents,
+    mode,
+    priority: ['normal', 'high', 'urgent'][run.priority],
+    workItemId: item.id,
+    criteria: criteria.filter(c => c.check_command === command && mode !== 'investigate').map(c => c.id)
+  })
+  await db.query('UPDATE task SET run_id = $2 WHERE id = $1', [task.id, run.id])
+  return { status: 'active', taskId: task.id }
+}
+
+const iterations = async (db, run, step) => (await db.query(
+  'SELECT count(*)::int AS n FROM run_step WHERE run_id = $1 AND step_id = $2', [run.id, step.id])).rows[0].n
