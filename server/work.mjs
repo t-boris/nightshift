@@ -1,0 +1,338 @@
+// Work items: criteria, notes, evidence and the gated lifecycle (F35, F52, F62, F63).
+import { newId } from '../shared/protocol.mjs'
+import { transaction } from './db.mjs'
+import { HttpError } from './errors.mjs'
+import { insertTask } from './tasks.mjs'
+
+const text = (value, name, max) => {
+  if (typeof value !== 'string' || !value.trim()) throw new HttpError(400, `${name} is required`)
+  if (value.length > max) throw new HttpError(400, `${name} is too long`)
+  return value.trim()
+}
+const optional = (value, name, max) => value === undefined || value === null || value === '' ? null : text(value, name, max)
+
+async function owned (db, accountId, itemId, lock = false) {
+  const { rows: [item] } = await db.query(
+    `SELECT * FROM work_item WHERE id = $1 AND account_id = $2 ${lock ? 'FOR UPDATE' : ''}`, [itemId, accountId])
+  if (!item) throw new HttpError(404, 'Unknown work item')
+  return item
+}
+
+async function addCriterion (db, itemId, input) {
+  const body = text(input?.body, 'Criterion', 2000)
+  const command = optional(input?.checkCommand, 'Check command', 2000)
+  await db.query(
+    `INSERT INTO criterion (id, work_item_id, position, body, check_command)
+     SELECT $1, $2::text, coalesce(max(position), 0) + 1, $3, $4 FROM criterion WHERE work_item_id = $2`,
+    [newId('crit'), itemId, body, command])
+}
+
+export async function createItem (pool, accountId, input) {
+  const kind = input?.kind === 'bug' ? 'bug' : 'feature'
+  const title = text(input?.title, 'Title', 200)
+  const description = optional(input?.description, 'Description', 20000) ?? ''
+  const criteria = Array.isArray(input?.criteria) ? input.criteria.slice(0, 50) : []
+  return transaction(pool, async db => {
+    const id = newId('item')
+    const inserted = await db.query(
+      `INSERT INTO work_item (id, account_id, repository_id, kind, title, description)
+       SELECT $1, $2, r.id, $4, $5, $6 FROM repository r JOIN device d ON d.id = r.device_id
+       WHERE r.id = $3 AND d.account_id = $2 AND r.removed_at IS NULL AND d.revoked_at IS NULL`,
+      [id, accountId, String(input?.repositoryId ?? ''), kind, title, description])
+    if (!inserted.rowCount) throw new HttpError(400, 'The repository is not permitted')
+    for (const criterion of criteria) await addCriterion(db, id, criterion)
+    return { id }
+  })
+}
+
+export async function editItem (pool, accountId, itemId, input) {
+  return transaction(pool, async db => {
+    const item = await owned(db, accountId, itemId, true)
+    if (['done', 'dropped'].includes(item.state)) throw new HttpError(409, `The item is ${item.state}`)
+    if (input?.title !== undefined || input?.description !== undefined) {
+      await db.query('UPDATE work_item SET title = $2, description = $3, updated_at = now() WHERE id = $1',
+        [itemId, text(input.title ?? item.title, 'Title', 200),
+          optional(input.description ?? item.description, 'Description', 20000) ?? ''])
+    }
+    if (input?.addCriterion) await addCriterion(db, itemId, input.addCriterion)
+    if (input?.removeCriterion) {
+      // Evidence keeps pointing at a removed criterion, so it stays in the history.
+      await db.query('UPDATE criterion SET removed_at = now() WHERE id = $1 AND work_item_id = $2',
+        [input.removeCriterion, itemId])
+    }
+    return {}
+  })
+}
+
+/** Link a task, for example an investigation, to an item created later (F18). */
+export async function linkTask (pool, accountId, itemId, taskId) {
+  return transaction(pool, async db => {
+    const item = await owned(db, accountId, itemId, true)
+    const result = await db.query(
+      `UPDATE task SET work_item_id = $1, updated_at = now()
+       WHERE id = $2 AND account_id = $3 AND repository_id = $4 AND (work_item_id IS NULL OR work_item_id = $1)`,
+      [itemId, taskId, accountId, item.repository_id])
+    if (!result.rowCount) {
+      throw new HttpError(409, 'The task is unknown, belongs to another folder or is linked to another item')
+    }
+    return {}
+  })
+}
+
+/** The revision under discussion: the newest result of a change to this item. */
+const currentRevision = async (db, itemId) => (await db.query(
+  `SELECT a.result->>'headCommit' AS head FROM attempt a JOIN task t ON t.id = a.task_id
+   WHERE t.work_item_id = $1 AND a.mode IN ('change','refresh') AND a.result->>'headCommit' IS NOT NULL
+   ORDER BY a.finished_at DESC, a.generation DESC LIMIT 1`, [itemId])).rows[0]?.head ?? null
+
+async function criteriaWithProof (db, itemId) {
+  const [{ rows: criteria }, { rows: evidence }, revision] = [
+    await db.query(
+      'SELECT id, position, body, check_command FROM criterion WHERE work_item_id = $1 AND removed_at IS NULL ORDER BY position',
+      [itemId]),
+    await db.query(
+      `SELECT e.*, a.task_id FROM evidence e JOIN attempt a ON a.id = e.attempt_id
+       WHERE e.work_item_id = $1 ORDER BY e.created_at, e.id`, [itemId]),
+    await currentRevision(db, itemId)
+  ]
+  return {
+    revision,
+    evidence,
+    criteria: criteria.map(criterion => {
+      const latest = evidence.filter(e => e.criterion_id === criterion.id).at(-1)
+      // Proof of an older revision says nothing about the current one.
+      const proof = !latest ? 'uncovered'
+        : latest.outcome === 'unavailable' ? 'blocked'
+          : revision && latest.revision !== revision ? 'stale' : latest.outcome
+      return { ...criterion, proof, latest: latest ?? null }
+    })
+  }
+}
+
+/** What still has to happen before the item may enter `state`. Empty when nothing does. */
+async function gates (db, item, state) {
+  const missing = []
+  const from = {
+    ready: ['draft'],
+    implementing: ['ready', 'checking', 'review'],
+    checking: ['implementing'],
+    review: ['checking'],
+    done: ['review'],
+    dropped: ['draft', 'ready', 'implementing', 'checking', 'review'],
+    draft: ['ready', 'dropped']
+  }[state]
+  if (!from) throw new HttpError(400, 'Unknown state')
+  if (!from.includes(item.state)) return [`An item in "${item.state}" cannot move to "${state}"`]
+  if (state === 'draft' || state === 'dropped') return missing
+  const { criteria, revision } = await criteriaWithProof(db, item.id)
+  if (!criteria.length) missing.push('At least one acceptance criterion')
+  if (['checking', 'review', 'done'].includes(state) && !revision) missing.push('A finished change')
+  if (['review', 'done'].includes(state)) {
+    for (const c of criteria) {
+      if (c.proof !== 'passed') missing.push(`Criterion ${c.position}: a passing check of the current revision (now ${c.proof})`)
+    }
+  }
+  if (state === 'done') {
+    // Every change of this item must have been reviewed at its latest revision and integrated.
+    const { rows } = await db.query(
+      `SELECT t.number, t.integrated_commit,
+         (SELECT r.verdict = 'approved' AND r.head_commit = a.result->>'headCommit' FROM review r
+          WHERE r.task_id = t.id ORDER BY r.created_at DESC LIMIT 1) AS reviewed
+       FROM task t JOIN LATERAL (SELECT result FROM attempt WHERE task_id = t.id AND mode IN ('change','refresh')
+          AND result->>'headCommit' IS NOT NULL ORDER BY generation DESC LIMIT 1) a ON true
+       WHERE t.work_item_id = $1 AND jsonb_array_length(coalesce(a.result->'files', '[]')) > 0`, [item.id])
+    if (!rows.some(t => t.integrated_commit)) missing.push('An integrated change')
+    for (const t of rows) {
+      if (!t.reviewed) missing.push(`Task ${t.number}: an approved review of its current revision`)
+      else if (!t.integrated_commit) missing.push(`Task ${t.number}: its merge`)
+    }
+  }
+  return missing
+}
+
+async function move (db, item, state) {
+  await db.query('UPDATE work_item SET state = $2, updated_at = now() WHERE id = $1', [item.id, state])
+  await db.query('INSERT INTO work_event (work_item_id, from_state, to_state) VALUES ($1,$2,$3)', [item.id, item.state, state])
+}
+
+/** A state changes only here, by the owner's decision, never because a command finished. */
+export async function transition (pool, accountId, itemId, state) {
+  return transaction(pool, async db => {
+    const item = await owned(db, accountId, itemId, true)
+    // Repeating a request changes nothing.
+    if (item.state === state) return { state }
+    const missing = await gates(db, item, state)
+    if (missing.length) throw new HttpError(409, `Not yet. Missing: ${missing.join('; ')}`)
+    await move(db, item, state)
+    return { state }
+  })
+}
+
+/**
+ * The workflow attached to "implementing": start a task for the item. Repeating it with the same
+ * request key returns the same task.
+ */
+export async function implement (pool, accountId, itemId, requestKey, input) {
+  return transaction(pool, async db => {
+    const item = await owned(db, accountId, itemId, true)
+    const { rows: criteria } = await db.query(
+      'SELECT id, position, body, check_command FROM criterion WHERE work_item_id = $1 AND removed_at IS NULL ORDER BY position',
+      [itemId])
+    const { rows: decisions } = await db.query(
+      `SELECT body, answer FROM work_note WHERE work_item_id = $1 AND status = 'accepted' ORDER BY created_at`, [itemId])
+    const instruction = [
+      optional(input?.instruction, 'Instruction', 10000) ??
+        `Implement the ${item.kind} "${item.title}".${item.description ? `\n\n${item.description}` : ''}`,
+      `Acceptance criteria:\n${criteria.map(c => `${c.position}. ${c.body}`).join('\n')}`,
+      ...(decisions.length
+        ? [`Decisions already taken:\n${decisions.map(d => `- ${d.body}${d.answer ? `: ${d.answer}` : ''}`).join('\n')}`]
+        : [])
+    ].join('\n\n')
+    const result = await insertTask(db, accountId, requestKey, {
+      repositoryId: item.repository_id,
+      instruction,
+      testCommand: input?.testCommand,
+      baseRef: input?.baseRef,
+      agent: input?.agent,
+      workItemId: itemId,
+      criteria: criteria.map(c => c.id)
+    })
+    if (!result.existing) {
+      if (item.state === 'implementing') return result
+      const missing = await gates(db, item, 'implementing')
+      // Throwing rolls the task back with everything else.
+      if (missing.length) throw new HttpError(409, `Not yet. Missing: ${missing.join('; ')}`)
+      await move(db, item, 'implementing')
+    }
+    return result
+  })
+}
+
+/** Run one criterion's declared check on an exact revision, without an agent (F62). */
+export async function runCheck (pool, accountId, itemId, requestKey, input) {
+  return transaction(pool, async db => {
+    const item = await owned(db, accountId, itemId, true)
+    const { rows: [criterion] } = await db.query(
+      'SELECT id, body, check_command FROM criterion WHERE id = $1 AND work_item_id = $2 AND removed_at IS NULL',
+      [String(input?.criterionId ?? ''), itemId])
+    if (!criterion) throw new HttpError(404, 'Unknown criterion')
+    if (!criterion.check_command) throw new HttpError(409, 'This criterion declares no check command')
+    const revision = optional(input?.revision, 'Revision', 200) ?? await currentRevision(db, itemId)
+    return insertTask(db, accountId, requestKey, {
+      repositoryId: item.repository_id,
+      instruction: `Check: ${criterion.body}`,
+      testCommand: criterion.check_command,
+      baseRef: revision,
+      mode: 'check',
+      workItemId: itemId,
+      criteria: [criterion.id]
+    })
+  })
+}
+
+/** Turn a failed check into a bug that keeps the failure (F63). */
+export async function bugFromEvidence (pool, accountId, evidenceId) {
+  return transaction(pool, async db => {
+    const { rows: [failure] } = await db.query(
+      `SELECT e.*, w.title, w.repository_id, c.body AS criterion, a.task_id FROM evidence e
+       JOIN work_item w ON w.id = e.work_item_id JOIN criterion c ON c.id = e.criterion_id
+       JOIN attempt a ON a.id = e.attempt_id WHERE e.id = $1 AND w.account_id = $2 FOR UPDATE OF e`,
+      [evidenceId, accountId])
+    if (!failure) throw new HttpError(404, 'Unknown evidence')
+    // A check that could not run says nothing about the code.
+    if (failure.outcome !== 'failed') throw new HttpError(409, 'Only a failed check becomes a bug')
+    const { rows: [known] } = await db.query('SELECT id FROM work_item WHERE source_evidence = $1', [evidenceId])
+    if (known) return { id: known.id, existing: true }
+    const id = newId('item')
+    await db.query(
+      `INSERT INTO work_item (id, account_id, repository_id, kind, title, description, source_evidence)
+       VALUES ($1,$2,$3,'bug',$4,$5,$6)`,
+      [id, accountId, failure.repository_id, `Failed check: ${failure.criterion}`.slice(0, 200),
+        `\`${failure.command}\` exited with code ${failure.exit_code} on ${failure.revision} while checking "${failure.title}".`,
+        evidenceId])
+    await addCriterion(db, id, { body: failure.criterion, checkCommand: failure.command })
+    return { id, existing: false }
+  })
+}
+
+export async function addNote (pool, accountId, itemId, input) {
+  const kind = ['decision', 'question', 'note'].includes(input?.kind) ? input.kind : 'note'
+  const body = text(input?.body, 'Text', 10000)
+  return transaction(pool, async db => {
+    await owned(db, accountId, itemId)
+    const id = newId('note')
+    await db.query('INSERT INTO work_note (id, work_item_id, kind, body) VALUES ($1,$2,$3,$4)', [id, itemId, kind, body])
+    return { id }
+  })
+}
+
+/**
+ * Accept a decision, or answer a question. An accepted decision is queued for publication to Git;
+ * it is saved online at once and counts as published only when a computer reports the commit (F37).
+ */
+export async function acceptNote (pool, accountId, noteId, input) {
+  const answer = optional(input?.answer, 'Answer', 10000)
+  return transaction(pool, async db => {
+    const { rows: [note] } = await db.query(
+      `SELECT n.*, w.repository_id, w.number AS item_number, w.title FROM work_note n
+       JOIN work_item w ON w.id = n.work_item_id WHERE n.id = $1 AND w.account_id = $2 FOR UPDATE OF n`,
+      [noteId, accountId])
+    if (!note) throw new HttpError(404, 'Unknown note')
+    if (note.kind === 'question' && !answer && note.status === 'open') throw new HttpError(400, 'Answer is required')
+    let decidedAt = note.decided_at
+    if (note.status === 'open') {
+      const { rows } = await db.query(
+        `UPDATE work_note SET status = 'accepted', answer = $2, decided_at = now() WHERE id = $1 RETURNING decided_at`,
+        [noteId, answer])
+      decidedAt = rows[0].decided_at
+    } else if (answer && answer !== note.answer) {
+      throw new HttpError(409, 'This was already decided')
+    }
+    if (note.kind !== 'decision') return { syncTaskId: null }
+    // Only the decision itself is published. Discussion and other notes stay online.
+    const content = `# ${note.body}\n\n${note.answer ?? answer ?? ''}\n\n` +
+      `Accepted on ${decidedAt.toISOString()} for NightShift item ${note.item_number}, "${note.title}".\n`
+    const published = await insertTask(db, accountId, `decision-${noteId}`, {
+      repositoryId: note.repository_id,
+      instruction: `Publish the decision: ${note.body}`.slice(0, 20000),
+      mode: 'decision',
+      data: { path: `docs/decisions/nightshift-${note.item_number}-${noteId.slice(-8).replace(/[^A-Za-z0-9]/g, '-')}.md`, content },
+      workItemId: note.work_item_id
+    })
+    await db.query('UPDATE work_note SET sync_task_id = $2 WHERE id = $1', [noteId, published.id])
+    return { syncTaskId: published.id }
+  })
+}
+
+export async function listItems (pool, accountId) {
+  const { rows } = await pool.query(
+    `SELECT w.id, w.number, w.kind, w.title, w.state, w.repository_id, r.name AS repository
+     FROM work_item w JOIN repository r ON r.id = w.repository_id
+     WHERE w.account_id = $1 ORDER BY w.number DESC LIMIT 200`, [accountId])
+  return { items: rows }
+}
+
+const STATES = ['draft', 'ready', 'implementing', 'checking', 'review', 'done', 'dropped']
+
+export async function itemDetail (pool, accountId, itemId) {
+  const item = await owned(pool, accountId, itemId)
+  const proof = await criteriaWithProof(pool, itemId)
+  const [tasks, notes, events] = await Promise.all([
+    pool.query(`SELECT id, number, mode, status, instruction, integrated_commit, created_at FROM task
+                WHERE work_item_id = $1 AND mode <> 'decision' ORDER BY number`, [itemId]),
+    pool.query(`SELECT n.id, n.kind, n.body, n.answer, n.status, n.created_at, n.decided_at, t.status AS sync_status,
+                  t.status_reason AS sync_reason,
+                  (SELECT a.result->>'integratedCommit' FROM attempt a WHERE a.task_id = t.id
+                   ORDER BY a.generation DESC LIMIT 1) AS commit
+                FROM work_note n LEFT JOIN task t ON t.id = n.sync_task_id
+                WHERE n.work_item_id = $1 ORDER BY n.created_at`, [itemId]),
+    pool.query('SELECT from_state, to_state, created_at FROM work_event WHERE work_item_id = $1 ORDER BY id', [itemId])
+  ])
+  // What each possible next step still needs, so the owner sees it before trying.
+  const next = {}
+  for (const state of STATES) {
+    const missing = state === item.state ? null : await gates(pool, item, state)
+    if (missing && !missing[0]?.startsWith('An item in')) next[state] = missing
+  }
+  return { ...item, ...proof, tasks: tasks.rows, notes: notes.rows, events: events.rows, next }
+}

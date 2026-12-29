@@ -2,7 +2,7 @@
 type: feature
 id: f37-decision-synchronization-to-git
 title: P1.11 · F37 Decision synchronization to Git
-status: backlog
+status: in-progress
 owner: Boris Tsekinovsky
 created: 2026-12-29
 provenance: Created by an AI agent through MarkView from NS-08D · V27 · docs/architecture/storage.md

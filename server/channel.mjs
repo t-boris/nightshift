@@ -24,15 +24,16 @@ export async function dispatch (pool, deviceId, leaseSeconds) {
     if (!task) return false
     const attemptId = newId('att')
     const generation = task.generation + 1
-    await db.query(`INSERT INTO attempt (id, task_id, device_id, generation, lease_expires_at, agent)
-      VALUES ($1,$2,$3,$4, now() + make_interval(secs => $5), $6)`,
-    [attemptId, task.id, deviceId, generation, leaseSeconds, task.agent])
+    const next = await continuation(db, task)
+    await db.query(`INSERT INTO attempt (id, task_id, device_id, generation, lease_expires_at, agent, mode)
+      VALUES ($1,$2,$3,$4, now() + make_interval(secs => $5), $6, $7)`,
+    [attemptId, task.id, deviceId, generation, leaseSeconds, task.agent, next.mode])
     await db.query(`UPDATE task SET status = 'assigned', status_reason = NULL, generation = $2, updated_at = now()
       WHERE id = $1`, [task.id, generation])
     await appendCommand(db, deviceId, attemptId, {
       op: 'start', attempt: attemptId, generation, task: task.id, number: Number(task.number),
       repository: task.repository_id, testCommand: task.test_command, baseRef: task.base_ref, agent: task.agent,
-      ...await continuation(db, task)
+      ...next
     })
     return true
   })
@@ -49,7 +50,13 @@ async function nextEligible (db, deviceId) {
      WHERE t.status = 'waiting' AND r.device_id = $1 AND r.removed_at IS NULL
      ORDER BY t.number LIMIT 50 FOR UPDATE OF t SKIP LOCKED`, [deviceId])
   for (const task of rows) {
-    const reason = blockReason(task.agents, task.agent, task.destinations, task.device_name)
+    // Only work done by an agent needs one. A check, a merge or a publication does not.
+    const { rows: [queued] } = await db.query(
+      'SELECT mode FROM task_message WHERE task_id = $1 ORDER BY created_at DESC, id DESC LIMIT 1', [task.id])
+    const mode = queued?.mode ?? task.mode
+    const reason = mode === 'change' || mode === 'investigate'
+      ? blockReason(task.agents, task.agent, task.destinations, task.device_name)
+      : null
     if (!reason) return task
     if (task.status_reason !== reason) {
       await db.query('UPDATE task SET status_reason = $2, updated_at = now() WHERE id = $1', [task.id, reason])
@@ -61,32 +68,41 @@ async function nextEligible (db, deviceId) {
 const CHECK_TAIL = 4000
 
 /**
- * What a follow-up adds to the start command: the new instruction, the previous failed check and
- * the branch and agent session to continue.
+ * What the newest queued instruction adds to the start command: its mode and data and, for a follow-up,
+ * the previous failed check and the branch and agent session to continue.
  */
 async function continuation (db, task) {
   const { rows: messages } = await db.query(
-    'SELECT body FROM task_message WHERE task_id = $1 ORDER BY created_at, id', [task.id])
-  if (!messages.length) return { instruction: task.instruction }
-  const { rows: [previous] } = await db.query(
-    `SELECT id, agent, branch, base_commit, thread_id, result FROM attempt WHERE task_id = $1 AND branch IS NOT NULL
-     ORDER BY generation DESC LIMIT 1`, [task.id])
+    'SELECT body, mode, data FROM task_message WHERE task_id = $1 ORDER BY created_at, id', [task.id])
+  const latest = messages.at(-1)
+  if (!latest) return { mode: task.mode, instruction: task.instruction, ...task.data }
+  const { rows: attempts } = await db.query(
+    `SELECT id, agent, branch, base_commit, thread_id, result FROM attempt
+     WHERE task_id = $1 AND branch IS NOT NULL AND mode IN ('change','investigate','refresh')
+     ORDER BY generation DESC`, [task.id])
+  const previous = attempts[0]
+  const session = attempts.find(a => a.thread_id)
   const test = previous?.result?.test
-  const instruction = [
-    messages.at(-1).body,
-    `This continues an earlier task: ${task.instruction}`,
-    ...messages.slice(0, -1).map(m => `Earlier follow-up: ${m.body}`),
-    ...(test && test.exitCode !== 0
-      ? [`The last run of the check exited with code ${test.exitCode}:\n${String(test.output).slice(-CHECK_TAIL)}`]
-      : [])
-  ].join('\n\n')
+  const instructions = messages.filter(m => m.mode === 'change' || m.mode === 'investigate').map(m => m.body)
+  const instruction = latest.mode !== 'change' && latest.mode !== 'investigate'
+    ? latest.body
+    : [
+        latest.body,
+        `This continues an earlier task: ${task.instruction}`,
+        ...instructions.slice(0, -1).map(body => `Earlier follow-up: ${body}`),
+        ...(test && test.exitCode !== 0
+          ? [`The last run of the check exited with code ${test.exitCode}:\n${String(test.output).slice(-CHECK_TAIL)}`]
+          : [])
+      ].join('\n\n')
   return {
+    mode: latest.mode,
     instruction,
+    ...latest.data,
     ...(previous
       ? {
           continueFrom: {
-            attempt: previous.id, agent: previous.agent, branch: previous.branch,
-            baseCommit: previous.base_commit, session: previous.thread_id
+            attempt: previous.id, agent: session?.agent, branch: previous.branch,
+            baseCommit: previous.base_commit, session: session?.thread_id
           }
         }
       : {})
@@ -201,7 +217,8 @@ async function tolerateBadData (db, work) {
 /** Project one event onto the task. Only the open attempt of the current generation may advance it. */
 async function applyEvent (db, deviceId, event) {
   const { rows: [attempt] } = await db.query(
-    `SELECT a.id, a.task_id, a.state, a.generation, t.status, t.generation AS current
+    `SELECT a.id, a.task_id, a.state, a.generation, a.mode, t.status, t.generation AS current, t.test_command,
+       t.work_item_id, t.criteria
      FROM attempt a JOIN task t ON t.id = a.task_id
      WHERE a.id = $1 AND a.device_id = $2 FOR UPDATE OF a, t`, [event.attempt, deviceId])
   if (!attempt || attempt.generation !== event.generation) return false
@@ -246,12 +263,32 @@ async function applyEvent (db, deviceId, event) {
       await db.query(`UPDATE attempt SET state = 'finished', result = $2, finished_at = now() WHERE id = $1`,
         [attempt.id, data])
       await db.query(`UPDATE approval SET status = 'expired' WHERE attempt_id = $1 AND status = 'pending'`, [attempt.id])
+      await recordOutcome(db, attempt, status, data)
       // A requested stop that lost the race with completion is reported truthfully.
       await setTask(db, attempt.task_id, status, data.reason ?? null)
       return true
     }
     default:
       return true
+  }
+}
+
+/** What a finished attempt proves for the criteria of its task, and what it integrated. */
+async function recordOutcome (db, attempt, status, data) {
+  if (attempt.mode === 'merge' && status === 'succeeded' && typeof data.integratedCommit === 'string') {
+    await db.query('UPDATE task SET integrated_commit = $2, integrated_at = now() WHERE id = $1',
+      [attempt.task_id, data.integratedCommit])
+  }
+  const exitCode = data.test?.exitCode
+  if (!attempt.work_item_id || !attempt.criteria.length || !Number.isInteger(exitCode) || status === 'cancelled') return
+  // A command that could not start, or did not end in time, says nothing about the code.
+  const outcome = exitCode === 0 ? 'passed' : [126, 127, 137].includes(exitCode) ? 'unavailable' : 'failed'
+  for (const criterion of attempt.criteria) {
+    await db.query(
+      `INSERT INTO evidence (id, work_item_id, criterion_id, attempt_id, revision, command, exit_code, outcome)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (criterion_id, attempt_id) DO NOTHING`,
+      [newId('evd'), attempt.work_item_id, criterion, attempt.id, data.headCommit ?? null,
+        String(data.test.command ?? attempt.test_command), exitCode, outcome])
   }
 }
 

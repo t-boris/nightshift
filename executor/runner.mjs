@@ -2,7 +2,10 @@
 import { join } from 'node:path'
 import { AGENTS } from './agents/index.mjs'
 import { runCheck } from './check.mjs'
-import { checkpoint, continueWorktree, createWorktree } from './git.mjs'
+import {
+  checkpoint, continueWorktree, createDetached, createWorktree, integrate, mergeBase, publishFile, push, removeWorktree,
+  snapshot
+} from './git.mjs'
 
 const STOP_STATUS = { cancel: 'cancelled' }
 const STOP_REASON = {
@@ -78,21 +81,82 @@ export class Runner {
   async run () {
     let failure = null
     let test = null
+    let done = {}
     try {
       // Record the launch before anything starts, so a restart never launches it a second time.
       this.#update({ state: 'launched' })
-      await this.#prepare()
-      this.#assertContinuing()
-      this.#outcome = await this.#edit()
-      if (this.#outcome.status !== 'completed') failure = this.#outcome
-      this.#assertContinuing()
-      if (!failure) test = await this.#test()
+      if (this.#mode === 'merge' || this.#mode === 'decision') {
+        done = await this.#publish()
+      } else {
+        await this.#prepare()
+        this.#assertContinuing()
+        if (this.#mode === 'change' || this.#mode === 'investigate') {
+          this.#outcome = await this.#edit()
+          if (this.#outcome.status !== 'completed') failure = this.#outcome
+          this.#assertContinuing()
+          // A stage ended: keep what the agent produced before the check can disturb anything.
+          if (!failure) await this.#checkpoint()
+        }
+        if (!failure && this.invocation.command.testCommand) test = await this.#test()
+      }
     } catch (error) {
       if (!this.#stopReason) failure = { status: this.#session ? 'interrupted' : 'failed', reason: error.message }
     }
     clearTimeout(this.#killTimer)
     await this.#session?.close()
-    await this.#finish(failure, test)
+    await this.#finish(failure, test, done)
+  }
+
+  get #mode () { return this.invocation.command.mode ?? 'change' }
+
+  /** Merge a reviewed revision or write an accepted decision, after a last look at this computer's authority. */
+  async #publish () {
+    const { command } = this.invocation
+    const into = this.repository.branch
+    this.#emit('started', { invocation: this.invocation.invocation, agent: null })
+    this.#assertContinuing()
+    const commit = this.#mode === 'merge'
+      ? await integrate(this.repository.path, { into, ...command })
+      : await publishFile(this.repository.path,
+        { into, path: command.path, content: command.content, message: `Record a decision\n\n${command.instruction}\n` })
+    const pushed = await this.#push(commit, `refs/heads/${into}`)
+    return { integratedCommit: commit, ...(pushed ? { pushed } : {}) }
+  }
+
+  /** Send a commit to the destination the owner authorized. Lost authority prevents the write. */
+  async #push (commit, ref) {
+    if (!this.repository.push || ['revoked', 'lease'].includes(this.#stopReason)) return null
+    return push(this.repository.path, this.repository.push, commit, ref)
+  }
+
+  /** Commit the current state on the task branch and send it where allowed. */
+  async #checkpoint () {
+    const changes = await checkpoint(this.#worktree, `NightShift task ${this.invocation.command.number}: checkpoint`)
+    const pushed = await this.#push(changes.headCommit, `refs/heads/${this.#worktree.branch}`)
+    this.#emit('checkpoint', { commit: changes.headCommit, ...(pushed ? { pushed } : {}) })
+  }
+
+  /** During a long edit, save the files at an interval without touching the branch the agent works on. */
+  #startCheckpoints () {
+    const every = Number(process.env.NIGHTSHIFT_CHECKPOINT_SECONDS || 300) * 1000
+    const ref = `refs/nightshift/checkpoints/${this.attempt}`
+    let previous = null
+    let saving = null
+    const timer = setInterval(() => {
+      if (saving || this.#stopReason) return
+      saving = (async () => {
+        const commit = await snapshot(this.#worktree, ref, previous)
+        if (!commit) return
+        previous = commit
+        const pushed = await this.#push(commit, ref)
+        this.#emit('checkpoint', { commit, ref, ...(pushed ? { pushed } : {}) })
+      })().catch(error => this.#emit('progress', { type: 'blocked', text: `Checkpoint failed: ${error.message}` }))
+        .finally(() => { saving = null })
+    }, every)
+    return async () => {
+      clearInterval(timer)
+      await saving
+    }
   }
 
   #assertContinuing () {
@@ -107,7 +171,9 @@ export class Runner {
     const suffix = this.attempt.slice(-6).toLowerCase().replace(/[^a-z0-9]/g, 'x')
     const directory = join(this.home, 'worktrees', this.attempt)
     const earlier = command.continueFrom
-    this.#worktree = earlier
+    this.#worktree = this.#mode === 'check'
+      ? await createDetached({ repository: this.repository.path, directory, revision: command.baseRef })
+      : earlier
       ? await continueWorktree({
         repository: this.repository.path,
         directory,
@@ -121,10 +187,14 @@ export class Runner {
         branch: `nightshift/task-${command.number}-${suffix}`,
         baseRef: command.baseRef
       })
+    if (this.#mode === 'refresh') {
+      // The change is now measured against the new base.
+      this.#worktree = { ...this.#worktree, baseCommit: await mergeBase(this.#worktree, this.repository.branch) }
+    }
     this.#update({ worktree: this.#worktree })
     this.#emit('started', {
       invocation: this.invocation.invocation,
-      agent: this.#agent,
+      agent: this.#mode === 'change' || this.#mode === 'investigate' ? this.#agent : null,
       branch: this.#worktree.branch,
       baseCommit: this.#worktree.baseCommit,
       worktree: this.#worktree.directory
@@ -146,9 +216,15 @@ export class Runner {
         approve: (kind, detail) => this.#approve(kind, detail)
       }
     })
-    const prompt = `${command.instruction}\n\nThe repository is your current directory. ` +
-      `After you finish, NightShift will run this check: ${command.testCommand}\nDo not commit.`
-    return this.#session.run(prompt)
+    const prompt = `${command.instruction}\n\nThe repository is your current directory. ` + (command.testCommand
+      ? `After you finish, NightShift will run this check: ${command.testCommand}\nDo not commit.`
+      : 'This is an investigation: answer the question and do not change files unless asked.\nDo not commit.')
+    const stopCheckpoints = this.#startCheckpoints()
+    try {
+      return await this.#session.run(prompt)
+    } finally {
+      await stopCheckpoints()
+    }
   }
 
   /** Forward a filtered view of progress. Raw tool output stays on this computer. */
@@ -189,7 +265,7 @@ export class Runner {
     }
   }
 
-  async #finish (failure, test) {
+  async #finish (failure, test, done) {
     let status, reason
     if (this.#stopReason) {
       status = STOP_STATUS[this.#stopReason] ?? 'interrupted'
@@ -197,7 +273,7 @@ export class Runner {
     } else if (failure) {
       status = failure.status
       reason = failure.reason ?? `${AGENTS[this.#agent].name} did not complete the turn`
-    } else if (test.exitCode === 0) {
+    } else if (!test || test.exitCode === 0) {
       status = 'succeeded'
       reason = null
     } else {
@@ -206,9 +282,15 @@ export class Runner {
     }
 
     let changes = {}
-    if (this.#worktree) {
+    if (this.#worktree && this.#mode === 'check') {
+      // A check proves something about the revision it ran on, and leaves nothing behind.
+      changes = { headCommit: this.#worktree.baseCommit }
+      await removeWorktree(this.#worktree).catch(() => {})
+    } else if (this.#worktree) {
       try {
         changes = await checkpoint(this.#worktree, `NightShift task ${this.invocation.command.number}: ${status}`)
+        const pushed = await this.#push(changes.headCommit, `refs/heads/${this.#worktree.branch}`)
+        if (pushed) changes.pushed = pushed
       } catch (error) {
         reason = [reason, `Could not checkpoint the worktree: ${error.message}`].filter(Boolean).join('. ')
         if (status === 'succeeded') status = 'failed'
@@ -225,7 +307,8 @@ export class Runner {
       summary: clip(this.#outcome?.summary ?? ''),
       test,
       usage: this.#outcome?.usage ?? null,
-      ...changes
+      ...changes,
+      ...done
     })
     this.#update({ state: 'finished' })
   }

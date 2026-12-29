@@ -1,6 +1,7 @@
 // Task worktrees (F58). The owner's checkout, branch and uncommitted files are never modified.
 import { execFile } from 'node:child_process'
-import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 
@@ -110,6 +111,12 @@ export async function removeWorktree (worktree) {
   const { directory, branch } = worktree
   if (!existsSync(directory)) return
   assertIntact(worktree)
+  if (!branch) {
+    // A detached worktree was made to run a check. It holds nothing that is kept.
+    const main = await git(directory, ['rev-parse', '--path-format=absolute', '--git-common-dir'])
+    await git(main, ['worktree', 'remove', '--force', directory])
+    return
+  }
   if (await git(directory, ['status', '--porcelain', '--ignore-submodules=all'])) {
     throw new Error('It holds changes that are not on the task branch. Inspect it by hand')
   }
@@ -122,5 +129,161 @@ export async function removeWorktree (worktree) {
   const listed = await git(common, ['worktree', 'list', '--porcelain'])
   if (existsSync(directory) || listed.split('\n').includes(`worktree ${directory}`)) {
     throw new Error('Git did not remove it')
+  }
+}
+
+const IDENTITY = ['-c', 'user.name=NightShift', '-c', 'user.email=nightshift@localhost']
+const BRANCH = /^[A-Za-z0-9][A-Za-z0-9._/-]*$/
+const COMMIT = /^[0-9a-f]{40,64}$/
+
+/** The commit a local branch points at. */
+export async function branchHead (repository, branch) {
+  if (!BRANCH.test(branch ?? '')) throw new Error(`Not a branch name: ${branch}`)
+  return git(repository, ['rev-parse', '--verify', '--end-of-options', `refs/heads/${branch}^{commit}`])
+}
+
+/** A worktree on an exact revision with no branch, for running a check. */
+export async function createDetached ({ repository, directory, revision }) {
+  const commit = await git(repository, ['rev-parse', '--verify', '--end-of-options', `${revision || 'HEAD'}^{commit}`])
+  await git(repository, ['worktree', 'add', '--detach', directory, commit])
+  return { directory: realpathSync(directory), branch: null, baseCommit: commit, link: readLink(directory) }
+}
+
+/**
+ * Save the current files as a commit under a private ref, without touching the branch or the index
+ * the agent is using. Returns null when nothing changed since `previous`.
+ */
+export async function snapshot (worktree, ref, previous) {
+  assertIntact(worktree)
+  const directory = mkdtempSync(join(tmpdir(), 'ns-index-'))
+  const env = { ...process.env, GIT_INDEX_FILE: join(directory, 'index') }
+  const indexed = async args =>
+    (await run('git', [...SAFE, ...IDENTITY, '-C', worktree.directory, ...args], { env })).stdout.trim()
+  try {
+    await indexed(['read-tree', 'HEAD'])
+    await indexed(['add', '-A'])
+    const tree = await indexed(['write-tree'])
+    const head = await indexed(['rev-parse', 'HEAD'])
+    if (tree === await indexed(['rev-parse', `${previous ?? head}^{tree}`])) return null
+    const commit = await indexed(['commit-tree', tree, '-p', head, '-m', 'NightShift checkpoint'])
+    await indexed(['update-ref', ref, commit])
+    return commit
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+}
+
+/**
+ * Push to the one destination the owner authorized, and confirm it by reading the remote.
+ * A remote whose address changed since it was authorized is not written to.
+ */
+export async function push (repository, { remote, url }, commit, ref) {
+  try {
+    const current = await git(repository, ['remote', 'get-url', '--push', remote])
+    if (current !== url) throw new Error(`Remote "${remote}" now points elsewhere. Authorize it again`)
+    let failure = null
+    await git(repository, ['push', '--no-verify', remote, `${commit}:${ref}`]).catch(error => { failure = error })
+    // An acknowledgment may be lost. What the remote holds is the answer.
+    const listed = await git(repository, ['ls-remote', remote, ref])
+    if (listed.split('\t')[0] !== commit) throw failure ?? new Error('The remote does not hold the commit')
+    return { remote, commit, ok: true }
+  } catch (error) {
+    return { remote, commit, ok: false, error: String(error.stderr || error.message).trim().slice(0, 300) }
+  }
+}
+
+/** Where a branch is checked out, if anywhere. */
+async function checkoutOf (repository, branch) {
+  const listed = await git(repository, ['worktree', 'list', '--porcelain'])
+  for (const block of listed.split('\n\n')) {
+    const lines = block.split('\n')
+    if (lines.includes(`branch refs/heads/${branch}`)) return lines[0].slice('worktree '.length)
+  }
+  return null
+}
+
+/**
+ * Move a branch forward from `from` to `to`. In a checkout this is a fast-forward merge, which Git
+ * refuses rather than overwrite the owner's uncommitted files.
+ */
+async function advance (repository, branch, from, to) {
+  const checkout = await checkoutOf(repository, branch)
+  if (!checkout) {
+    await git(repository, ['update-ref', `refs/heads/${branch}`, to, from])
+  } else {
+    if (await git(checkout, ['rev-parse', 'HEAD']) !== from) throw new Error(`${branch} moved while being updated`)
+    try {
+      await git(checkout, ['merge', '--ff-only', '--quiet', to])
+    } catch (error) {
+      throw new Error(`Your checkout of ${branch} has changes this would overwrite. Commit or move them first. ` +
+        String(error.stderr || '').trim().slice(0, 300))
+    }
+  }
+}
+
+async function commitTree (repository, tree, parent, message) {
+  const configured = await git(repository, ['config', 'user.email']).catch(() => '')
+  return git(repository, [...(configured ? [] : IDENTITY), 'commit-tree', tree, '-p', parent, '-m', message])
+}
+
+/**
+ * Squash a reviewed revision onto the reviewed base. Refuses when the task branch or the base branch
+ * is not where the review saw it. A merge that already happened is reported, not repeated.
+ */
+export async function integrate (repository, { into, branch, head, base, message }) {
+  if (!COMMIT.test(head ?? '') || !COMMIT.test(base ?? '')) throw new Error('The reviewed revisions are not named')
+  const current = await branchHead(repository, into)
+  const trailer = `reviewed at ${head}`
+  const found = await git(repository, ['log', '--format=%H', '--fixed-strings', `--grep=${trailer}`, `${base}..${current}`])
+  if (found) return found.split('\n').at(-1)
+  if (await branchHead(repository, branch) !== head) throw new Error('The task branch changed after the review')
+  if (current !== base) throw new Error(`${into} moved after the review. Refresh the task and review it again`)
+  // The head descends from the base, so its tree is exactly what was reviewed and tested.
+  await git(repository, ['merge-base', '--is-ancestor', base, head])
+  const commit = await commitTree(repository, `${head}^{tree}`, base, message)
+  await advance(repository, into, base, commit)
+  return commit
+}
+
+/** Bring the current base into a task branch. A conflict leaves the branch as it was. */
+export async function mergeBase (worktree, into) {
+  assertIntact(worktree)
+  const base = await branchHead(worktree.directory, into)
+  try {
+    await git(worktree.directory, [...IDENTITY, 'merge', '--no-edit', '--no-verify', base])
+  } catch (error) {
+    const files = await git(worktree.directory, ['diff', '--name-only', '--diff-filter=U']).catch(() => '')
+    await git(worktree.directory, ['merge', '--abort']).catch(() => {})
+    throw new Error(files
+      ? `${into} conflicts with this change in: ${files.split('\n').join(', ')}`
+      : `Could not merge ${into}: ${String(error.stderr || error.message).trim()}`)
+  }
+  return base
+}
+
+/**
+ * Commit one documentation file onto a branch. The same content already there counts as published.
+ * Different content at that path is a conflict and nothing is written.
+ */
+export async function publishFile (repository, { into, path, content, message }) {
+  if (!/^docs\/decisions\/[A-Za-z0-9._-]+\.md$/.test(path ?? '')) throw new Error('Decisions are written under docs/decisions')
+  const head = await branchHead(repository, into)
+  const directory = mkdtempSync(join(tmpdir(), 'ns-index-'))
+  const env = { ...process.env, GIT_INDEX_FILE: join(directory, 'index') }
+  const indexed = async args => (await run('git', [...SAFE, '-C', repository, ...args], { env })).stdout.trim()
+  try {
+    const file = join(directory, 'content')
+    writeFileSync(file, content)
+    const blob = await indexed(['hash-object', '-w', '--no-filters', file])
+    const existing = await git(repository, ['rev-parse', '--verify', '--quiet', `${head}:${path}`]).catch(() => '')
+    if (existing === blob) return git(repository, ['log', '-1', '--format=%H', head, '--', path])
+    if (existing) throw new Error(`${path} already has different content. Nothing was overwritten`)
+    await indexed(['read-tree', head])
+    await indexed(['update-index', '--add', '--cacheinfo', `100644,${blob},${path}`])
+    const commit = await commitTree(repository, await indexed(['write-tree']), head, message)
+    await advance(repository, into, head, commit)
+    return commit
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
   }
 }

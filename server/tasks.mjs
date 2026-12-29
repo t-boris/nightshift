@@ -2,6 +2,7 @@
 import { canonical, newId, sha256 } from '../shared/protocol.mjs'
 import { transaction } from './db.mjs'
 import { HttpError } from './errors.mjs'
+import { assessRisk } from './risk.mjs'
 
 const text = (value, name, max) => {
   if (typeof value !== 'string' || !value.trim()) throw new HttpError(400, `${name} is required`)
@@ -25,21 +26,28 @@ export async function appendCommand (db, deviceId, attemptId, body) {
     [deviceId, rows[0].seq, id, attemptId, body])
 }
 
+const MODES = ['change', 'investigate', 'check', 'decision']
+
 /**
- * Persist a task before acknowledging it. The same request key and payload returns the original task.
- * The same key with a different payload is refused.
+ * Persist a task inside the caller's transaction. The same request key and payload returns the original
+ * task; the same key with a different payload is refused.
  */
-export async function submitTask (pool, accountId, requestKey, input) {
+export async function insertTask (db, accountId, requestKey, input) {
   if (typeof requestKey !== 'string' || !/^[A-Za-z0-9_-]{8,100}$/.test(requestKey)) {
     throw new HttpError(400, 'An Idempotency-Key header of 8 to 100 characters is required')
   }
+  const mode = MODES.includes(input?.mode) ? input.mode : 'change'
   const payload = {
     repositoryId: text(input?.repositoryId, 'Repository', 100),
     instruction: text(input?.instruction, 'Task', 20000),
-    testCommand: text(input?.testCommand, 'Test command', 2000),
+    // An investigation and a publication have no check to run.
+    testCommand: mode === 'investigate' || mode === 'decision' ? null : text(input?.testCommand, 'Test command', 2000),
     baseRef: input?.baseRef ? text(input.baseRef, 'Base ref', 200) : null,
-    // Left out of the hash when not chosen, so that requests made before agents existed still match.
-    agent: agentId(input?.agent) ?? undefined
+    // Left out of the hash when not chosen, so that requests made before these existed still match.
+    agent: agentId(input?.agent) ?? undefined,
+    mode: mode === 'change' ? undefined : mode,
+    workItemId: input?.workItemId ?? undefined,
+    data: input?.data
   }
   if (payload.baseRef && !/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(payload.baseRef)) {
     throw new HttpError(400, 'Base ref may contain letters, digits and ._/-')
@@ -47,7 +55,7 @@ export async function submitTask (pool, accountId, requestKey, input) {
   const hash = sha256(canonical(payload))
 
   // Look first so that a repeated request does not consume a task number. The insert still settles a race.
-  const original = async db => {
+  const original = async () => {
     const { rows } = await db.query('SELECT id, request_hash FROM task WHERE account_id = $1 AND request_key = $2',
       [accountId, requestKey])
     if (!rows.length) return null
@@ -55,24 +63,40 @@ export async function submitTask (pool, accountId, requestKey, input) {
     return { id: rows[0].id, existing: true }
   }
 
-  return transaction(pool, async db => {
-    const known = await original(db)
-    if (known) return known
-    const inserted = await db.query(
-      `INSERT INTO task (id, account_id, request_key, request_hash, repository_id, instruction, test_command, base_ref, agent)
-       SELECT $1,$8,$2,$3,r.id,$5,$6,$7,$9 FROM repository r JOIN device d ON d.id = r.device_id
-       WHERE r.id = $4 AND r.removed_at IS NULL AND d.revoked_at IS NULL AND d.account_id = $8
-       ON CONFLICT (account_id, request_key) DO NOTHING RETURNING id`,
-      [newId('task'), requestKey, hash, payload.repositoryId, payload.instruction, payload.testCommand, payload.baseRef,
-        accountId, payload.agent ?? 'codex'])
-    if (inserted.rowCount) return { id: inserted.rows[0].id, existing: false }
-    const raced = await original(db)
-    if (raced) return raced
-    throw new HttpError(400, 'The repository is not permitted')
-  })
+  const known = await original()
+  if (known) return known
+  const inserted = await db.query(
+    `INSERT INTO task (id, account_id, request_key, request_hash, repository_id, instruction, test_command, base_ref,
+       agent, mode, data, work_item_id, criteria)
+     SELECT $1,$8,$2,$3,r.id,$5,$6,$7,$9,$10,$11,$12,$13 FROM repository r JOIN device d ON d.id = r.device_id
+     WHERE r.id = $4 AND r.removed_at IS NULL AND d.revoked_at IS NULL AND d.account_id = $8
+     ON CONFLICT (account_id, request_key) DO NOTHING RETURNING id`,
+    [newId('task'), requestKey, hash, payload.repositoryId, payload.instruction, payload.testCommand, payload.baseRef,
+      accountId, payload.agent ?? 'codex', mode, input?.data ?? {}, payload.workItemId ?? null, input?.criteria ?? []])
+  if (inserted.rowCount) return { id: inserted.rows[0].id, existing: false }
+  const raced = await original()
+  if (raced) return raced
+  throw new HttpError(400, 'The repository is not permitted')
 }
 
-const FINISHED = ['succeeded', 'failed', 'cancelled', 'interrupted']
+/** A task submitted by the owner: a change or an investigation. Other modes have their own operations. */
+export async function submitTask (pool, accountId, requestKey, input) {
+  const { repositoryId, instruction, testCommand, baseRef, agent, mode } = input ?? {}
+  return transaction(pool, db => insertTask(db, accountId, requestKey,
+    { repositoryId, instruction, testCommand, baseRef, agent, mode: mode === 'investigate' ? mode : 'change' }))
+}
+
+export const FINISHED = ['succeeded', 'failed', 'cancelled', 'interrupted']
+
+/** Queue one more attempt of an ended task, inside the caller's transaction. */
+export async function queueAttempt (db, task, { requestKey, hash = sha256(requestKey), body, mode, data, agent = null }) {
+  await db.query(
+    `INSERT INTO task_message (id, task_id, account_id, request_key, request_hash, body, after_generation, mode, data)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (task_id, request_key) DO NOTHING`,
+    [newId('msg'), task.id, task.account_id, requestKey, hash, body, task.generation, mode, data])
+  await db.query(`UPDATE task SET status = 'waiting', status_reason = NULL, cancel_requested_at = NULL,
+    agent = coalesce($2, agent), updated_at = now() WHERE id = $1`, [task.id, agent])
+}
 
 /**
  * Add an instruction to a task that has ended. It runs as a new attempt on the same branch,
@@ -87,7 +111,7 @@ export async function followUp (pool, accountId, taskId, requestKey, input) {
   const hash = sha256(agent ? canonical({ body, agent }) : body)
   return transaction(pool, async db => {
     const { rows: [task] } = await db.query(
-      `SELECT t.status, t.generation, r.removed_at, d.revoked_at FROM task t
+      `SELECT t.*, r.removed_at, d.revoked_at FROM task t
        JOIN repository r ON r.id = t.repository_id JOIN device d ON d.id = r.device_id
        WHERE t.id = $1 AND t.account_id = $2 FOR UPDATE OF t`, [taskId, accountId])
     if (!task) throw new HttpError(404, 'Unknown task')
@@ -98,15 +122,12 @@ export async function followUp (pool, accountId, taskId, requestKey, input) {
       return { existing: true }
     }
     if (!FINISHED.includes(task.status)) throw new HttpError(409, 'The task has not ended yet')
+    if (task.mode !== 'change' && task.mode !== 'investigate') throw new HttpError(409, 'This task takes no follow-ups')
+    if (task.integrated_commit) throw new HttpError(409, 'This change is already integrated. Start a new task')
     if (task.revoked_at || task.removed_at) {
       throw new HttpError(409, 'The computer or folder of this task is no longer permitted')
     }
-    await db.query(
-      `INSERT INTO task_message (id, task_id, account_id, request_key, request_hash, body, after_generation)
-       VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-      [newId('msg'), taskId, accountId, requestKey, hash, body, task.generation])
-    await db.query(`UPDATE task SET status = 'waiting', status_reason = NULL, cancel_requested_at = NULL,
-      agent = coalesce($2, agent), updated_at = now() WHERE id = $1`, [taskId, agent])
+    await queueAttempt(db, task, { requestKey, hash, body, mode: task.mode, data: {}, agent })
     return { existing: false }
   })
 }
@@ -199,17 +220,19 @@ export async function addRepository (pool, deviceId, input) {
   const name = text(input?.name, 'Name', 100)
   const path = text(input?.path, 'Path', 1000)
   const branch = text(input?.defaultBranch, 'Branch', 200)
+  const head = /^[0-9a-f]{40,64}$/.test(input?.headCommit ?? '') ? input.headCommit : null
   const destinations = input?.destinations ?? ['openai']
   if (!Array.isArray(destinations) || destinations.length > 20 ||
       !destinations.every(d => typeof d === 'string' && /^[a-z][a-z0-9-]{0,39}$/.test(d) && d !== 'unknown')) {
     throw new HttpError(400, 'Destinations must be a list of names')
   }
   const result = await pool.query(
-    `INSERT INTO repository (id, device_id, name, path, default_branch, destinations) VALUES ($1,$2,$3,$4,$5,$6)
+    `INSERT INTO repository (id, device_id, name, path, default_branch, destinations, head_commit)
+     VALUES ($1,$2,$3,$4,$5,$6,$7)
      ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, default_branch = EXCLUDED.default_branch,
-       destinations = EXCLUDED.destinations, removed_at = NULL
+       destinations = EXCLUDED.destinations, head_commit = EXCLUDED.head_commit, removed_at = NULL
      WHERE repository.device_id = EXCLUDED.device_id AND repository.path = EXCLUDED.path`,
-    [id, deviceId, name, path, branch, destinations])
+    [id, deviceId, name, path, branch, destinations, head])
   if (!result.rowCount) throw new HttpError(409, 'Repository id is already in use')
 }
 
@@ -228,7 +251,7 @@ export async function overview (pool, accountId) {
     pool.query(`SELECT id, name, platform, created_at, revoked_at, last_seen_at, transport, agents,
                   accepting_work AS accepting, (revoked_at IS NULL AND coalesce(connected_until > now(), false)) AS online
                 FROM device WHERE account_id = $1 ORDER BY created_at DESC`, [accountId]),
-    pool.query(`SELECT r.id, r.name, r.path, r.default_branch, r.destinations, r.device_id, d.name AS device
+    pool.query(`SELECT r.id, r.name, r.path, r.default_branch, r.destinations, r.head_commit, r.device_id, d.name AS device
                 FROM repository r JOIN device d ON d.id = r.device_id
                 WHERE d.account_id = $1 AND r.removed_at IS NULL AND d.revoked_at IS NULL
                 ORDER BY r.name, d.name`, [accountId]),
@@ -236,7 +259,7 @@ export async function overview (pool, accountId) {
                   (SELECT count(*)::int FROM approval a JOIN attempt p ON p.id = a.attempt_id
                    WHERE p.task_id = t.id AND a.status = 'pending') AS pending_approvals
                 FROM task t JOIN repository r ON r.id = t.repository_id
-                WHERE t.account_id = $1 ORDER BY t.number DESC LIMIT 100`, [accountId]),
+                WHERE t.account_id = $1 AND t.mode <> 'decision' ORDER BY t.number DESC LIMIT 100`, [accountId]),
     // What each agent is doing now: its latest confirmed step, last output and open questions.
     pool.query(`SELECT t.id, t.number, t.instruction, t.status, a.agent, r.name AS repository, d.name AS device,
                   a.created_at AS started_at, a.branch,
@@ -259,12 +282,14 @@ export async function overview (pool, accountId) {
 export async function taskDetail (pool, accountId, taskId) {
   const { rows: [task] } = await pool.query(
     `SELECT t.id, t.number, t.request_key, t.instruction, t.test_command, t.base_ref, t.status, t.status_reason,
-            t.created_at, t.updated_at, t.cancel_requested_at, t.repository_id, t.agent, r.name AS repository, r.path
+            t.created_at, t.updated_at, t.cancel_requested_at, t.repository_id, t.agent, t.mode, t.work_item_id,
+            t.criteria, t.integrated_commit, t.integrated_at, r.name AS repository, r.path, r.default_branch,
+            r.head_commit
      FROM task t JOIN repository r ON r.id = t.repository_id WHERE t.id = $1 AND t.account_id = $2`,
     [taskId, accountId])
   if (!task) throw new HttpError(404, 'Unknown task')
-  const [attempts, approvals, events, messages] = await Promise.all([
-    pool.query(`SELECT id, generation, state, agent, invocation_id, thread_id, turn_id, branch, base_commit, worktree,
+  const [attempts, approvals, events, messages, reviews] = await Promise.all([
+    pool.query(`SELECT id, generation, state, mode, agent, invocation_id, thread_id, turn_id, branch, base_commit, worktree,
                   result, created_at, finished_at FROM attempt WHERE task_id = $1 ORDER BY generation`, [taskId]),
     pool.query(`SELECT a.id, a.question, a.revision, a.kind, a.detail, a.status, a.decision, a.applied, a.created_at
                 FROM approval a JOIN attempt p ON p.id = a.attempt_id WHERE p.task_id = $1 ORDER BY a.created_at`, [taskId]),
@@ -272,15 +297,34 @@ export async function taskDetail (pool, accountId, taskId) {
                 JOIN attempt p ON p.id = e.attempt_id AND p.device_id = e.device_id
                 JOIN device d ON d.id = e.device_id
                 WHERE p.task_id = $1 AND e.seq <= d.events_through AND e.kind <> 'finished' ORDER BY e.seq`, [taskId]),
-    pool.query('SELECT id, body, after_generation, created_at FROM task_message WHERE task_id = $1 ORDER BY created_at, id',
-      [taskId])
+    pool.query(`SELECT id, body, mode, after_generation, created_at FROM task_message
+                WHERE task_id = $1 ORDER BY created_at, id`, [taskId]),
+    pool.query(`SELECT id, attempt_id, head_commit, base_commit, verdict, note, risk, created_at FROM review
+                WHERE task_id = $1 ORDER BY created_at`, [taskId])
   ])
   // Whether the computer that holds the task can be heard now. Without it, a status is only the last one confirmed.
   const { rows: [computer] } = await pool.query(
     `SELECT d.name, coalesce(d.connected_until > now(), false) AND d.revoked_at IS NULL AS online, d.last_seen_at
      FROM repository r JOIN device d ON d.id = r.device_id WHERE r.id = $1`, [task.repository_id])
+  const change = attempts.rows.findLast(a => (a.mode === 'change' || a.mode === 'refresh') && a.result?.headCommit)
   return {
-    ...task, computer, attempts: attempts.rows, approvals: approvals.rows, events: events.rows, messages: messages.rows
+    ...task,
+    computer,
+    attempts: attempts.rows,
+    approvals: approvals.rows,
+    events: events.rows,
+    messages: messages.rows,
+    reviews: reviews.rows,
+    // The revision a review or merge would be about, and whether its base has moved on.
+    change: change && task.mode === 'change'
+      ? {
+          attemptId: change.id,
+          head: change.result.headCommit,
+          base: change.base_commit,
+          baseMoved: !task.integrated_commit && task.head_commit !== null && task.head_commit !== change.base_commit,
+          risk: assessRisk(change.result)
+        }
+      : null
   }
 }
 

@@ -2,7 +2,7 @@
 type: feature
 id: f26-additional-agent-integrations-and-compatibility-matrix
 title: P1.05 · F26 Additional agent integrations and compatibility matrix
-status: in-progress
+status: done
 owner: Boris Tsekinovsky
 created: 2026-12-29
 provenance: Created by an AI agent through MarkView from V35 · docs/architecture/agent-adapters.md

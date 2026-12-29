@@ -10,7 +10,7 @@ import { AGENTS } from './agents/index.mjs'
 import { capabilities, probe } from './capabilities.mjs'
 import { callService, ExecutorClient, pauseFile, repositoryId } from './client.mjs'
 import { serveMcp } from './mcp.mjs'
-import { inspectRepository, removeWorktree } from './git.mjs'
+import { git, inspectRepository, removeWorktree } from './git.mjs'
 import { acquireLock, ensureHome, readJson, runningPid, writeJson } from './state.mjs'
 
 const USAGE = `Usage: npm run executor -- <command>
@@ -20,6 +20,7 @@ const USAGE = `Usage: npm run executor -- <command>
   repo add <path> [--name <label>]            Permit a local Git repository
            [--allow <destination,...>]        Where its material may be sent (default: openai)
   repo allow <path> <destination,...>         Change that: openai, anthropic, github, google, local
+  repo push <path> <remote> | off             Push task checkpoints and merges to this remote
   repo list                                   Show permitted repositories
   repo remove <path>                          Withdraw permission
   start                                       Run the executor in this terminal
@@ -31,6 +32,7 @@ const USAGE = `Usage: npm run executor -- <command>
   stop                                        Stop the running executor
   worktree list                               Show task worktrees kept on this computer
   worktree remove <attempt> | --finished      Remove finished worktrees. Task branches stay
+  worktree discard <attempt> --yes            Remove a finished worktree and delete its task branch
   unpair                                      Forget the pairing on this computer`
 
 const home = ensureHome()
@@ -60,6 +62,7 @@ function worktrees () {
     directory: i.worktree.directory,
     state: i.state,
     exists: existsSync(i.worktree.directory),
+    repository: i.command.repository,
     worktree: i.worktree
   }))
 }
@@ -172,6 +175,18 @@ const commands = {
       for (const r of repositories) console.log(`${r.name}\t${r.path}\tmay send to: ${(r.destinations ?? DEFAULT_DESTINATIONS).join(', ') || 'nowhere'}`)
       return
     }
+    if (action === 'push') {
+      const [path, remote] = args
+      if (!path || !remote) throw new Error(USAGE)
+      const found = await inspectRepository(path)
+      const known = repositories.find(r => r.path === found.path)
+      if (!known) throw new Error('This folder is not permitted. Add it first')
+      if (remote === 'off') delete known.push
+      // The address is recorded, so that a remote of the same name pointing elsewhere is never written to.
+      else known.push = { remote, url: await git(found.path, ['remote', 'get-url', '--push', remote]) }
+      writeJson(files.repositories, repositories)
+      return console.log(known.push ? `Pushes to ${remote} (${known.push.url})` : 'Nothing is pushed')
+    }
     const name = option(args, '--name')
     const allow = option(args, '--allow') ?? (action === 'allow' ? args.splice(1, 1)[0] : undefined)
     if (!args[0] || !['add', 'remove', 'allow'].includes(action) || (action === 'allow' && allow === undefined)) {
@@ -192,14 +207,16 @@ const commands = {
         name: name ?? known?.name ?? basename(found.path),
         path: found.path,
         branch: found.branch,
-        destinations: destinations ?? known?.destinations ?? DEFAULT_DESTINATIONS
+        destinations: destinations ?? known?.destinations ?? DEFAULT_DESTINATIONS,
+        ...(known?.push ? { push: known.push } : {})
       }
       // Permit locally only what the service accepted.
       await callService(pairing.site, '/api/executor/repositories', {
         credential: pairing.credential,
         body: {
           id, name: repository.name, path: repository.path, defaultBranch: repository.branch,
-          destinations: repository.destinations
+          destinations: repository.destinations,
+          headCommit: await git(found.path, ['rev-parse', `refs/heads/${repository.branch}`]).catch(() => null)
         }
       })
       writeJson(files.repositories, [...others, repository])
@@ -277,7 +294,11 @@ const commands = {
       for (const w of known.filter(w => w.exists)) console.log(`${w.attempt}\ttask ${w.task}\t${w.state}\t${w.branch}\t${w.directory}`)
       return
     }
-    if (action !== 'remove' || !target) throw new Error(USAGE)
+    const discard = action === 'discard'
+    if ((action !== 'remove' && !discard) || !target) throw new Error(USAGE)
+    if (discard && (target === '--finished' || !process.argv.includes('--yes'))) {
+      throw new Error('Discarding deletes the branch and its commits. Name one attempt and add --yes')
+    }
     const chosen = target === '--finished'
       ? known.filter(w => w.exists && w.state === 'finished')
       : known.filter(w => w.attempt === target)
@@ -288,7 +309,14 @@ const commands = {
         // A run that has not reported its end may still be writing there.
         if (w.state !== 'finished') throw new Error('The task has not finished')
         await removeWorktree(w.worktree)
-        console.log(`Removed the worktree of task ${w.task}. Branch ${w.branch} is kept`)
+        if (discard && w.branch) {
+          // Only this task's own branch. Usage and history stay on the site.
+          const permitted = readJson(files.repositories, [])
+            .find(r => repositoryId(requirePairing().deviceId, r.path) === w.repository)
+          if (!permitted) throw new Error('Its folder is no longer permitted. The branch is kept')
+          await git(permitted.path, ['branch', '-D', w.branch])
+          console.log(`Discarded task ${w.task}: worktree and branch ${w.branch} removed`)
+        } else console.log(`Removed the worktree of task ${w.task}. Branch ${w.branch} is kept`)
       } catch (error) {
         failed++
         console.error(`Kept the worktree of task ${w.task} (${w.directory}): ${error.message}`)

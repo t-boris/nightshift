@@ -6,6 +6,7 @@ import health from '../api/health.js'
 import { isLoopbackHost, CHANNEL_PATH } from '../shared/protocol.mjs'
 import { rejectUpgrade } from '../shared/websocket.mjs'
 import * as accounts from './accounts.mjs'
+import * as delivery from './delivery.mjs'
 import { reportAgents } from './agents.mjs'
 import * as auth from './auth.mjs'
 import { createChannel } from './channel.mjs'
@@ -13,6 +14,8 @@ import { createPool, loadMigrations, migrate, schemaIsCurrent } from './db.mjs'
 import { HttpError } from './errors.mjs'
 import * as oauth from './oauth.mjs'
 import * as tasks from './tasks.mjs'
+import { usage } from './usage.mjs'
+import * as work from './work.mjs'
 
 const ROOT = new URL('../', import.meta.url)
 const BODY_LIMIT = 64 * 1024
@@ -21,6 +24,7 @@ const EXCHANGE_BODY_LIMIT = 2 * 1024 * 1024
 const COCKPIT = {
   '/': ['web/index.html', 'text/html; charset=utf-8'],
   '/app.js': ['web/app.js', 'text/javascript; charset=utf-8'],
+  '/work.js': ['web/work.js', 'text/javascript; charset=utf-8'],
   '/style.css': ['web/style.css', 'text/css; charset=utf-8']
 }
 
@@ -318,6 +322,44 @@ export async function createApp ({
       const search = new URL(request.url, 'http://localhost').searchParams
       return json(response, 200, await tasks.searchTasks(pool, account,
         { before: search.get('before'), query: search.get('q') }))
+    }
+    // Work items, their evidence and the steps from a reviewed change to the base branch.
+    if (path === '/api/items' && method === 'GET') return json(response, 200, await work.listItems(pool, account))
+    if (path === '/api/items' && method === 'POST') {
+      return json(response, 201, await work.createItem(pool, account, await readBody(request)))
+    }
+    if ((match = path.match(/^\/api\/items\/([\w-]+)$/))) {
+      if (method === 'GET') return json(response, 200, await work.itemDetail(pool, account, match[1]))
+      if (method === 'PATCH') return json(response, 200, await work.editItem(pool, account, match[1], await readBody(request)))
+    }
+    if ((match = path.match(/^\/api\/items\/([\w-]+)\/(state|implement|checks|notes|tasks)$/)) && method === 'POST') {
+      const [, itemId, action] = match
+      const body = await readBody(request)
+      const key = request.headers['idempotency-key']
+      const result = action === 'state' ? await work.transition(pool, account, itemId, body.state)
+        : action === 'implement' ? await work.implement(pool, account, itemId, key, body)
+          : action === 'checks' ? await work.runCheck(pool, account, itemId, key, body)
+            : action === 'notes' ? await work.addNote(pool, account, itemId, body)
+              : await work.linkTask(pool, account, itemId, body.taskId)
+      channel.tick()
+      return json(response, 200, result)
+    }
+    if ((match = path.match(/^\/api\/notes\/([\w-]+)\/accept$/)) && method === 'POST') {
+      const result = await work.acceptNote(pool, account, match[1], await readBody(request))
+      channel.tick()
+      return json(response, 200, result)
+    }
+    if ((match = path.match(/^\/api\/evidence\/([\w-]+)\/bug$/)) && method === 'POST') {
+      return json(response, 200, await work.bugFromEvidence(pool, account, match[1]))
+    }
+    if ((match = path.match(/^\/api\/tasks\/([\w-]+)\/(review|refresh|merge)$/)) && method === 'POST') {
+      const result = await delivery[match[2]](pool, account, match[1], await readBody(request))
+      channel.tick()
+      return json(response, 200, result)
+    }
+    if (path === '/api/usage' && method === 'GET') {
+      const search = new URL(request.url, 'http://localhost').searchParams
+      return json(response, 200, await usage(pool, account, { group: search.get('group'), key: search.get('key') }))
     }
     if (path === '/api/export' && method === 'GET') {
       response.setHeader('Content-Disposition', 'attachment; filename="nightshift-history.json"')

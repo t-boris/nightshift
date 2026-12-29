@@ -2,7 +2,7 @@
 type: feature
 id: f52-lifecycle-rules-and-execution-triggers
 title: P1.09 · F52 Lifecycle rules and execution triggers
-status: backlog
+status: in-progress
 owner: Boris Tsekinovsky
 created: 2026-12-29
 provenance: Created by an AI agent through MarkView from NS-14A · V07 · docs/architecture/workflows.md

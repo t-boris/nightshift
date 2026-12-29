@@ -103,3 +103,24 @@ Needs the owner (work goes on around it):
 - [x] Profile, session list and revoke, unlink (never the last method)
 - [x] Account isolation on every owner endpoint, with tests
 - [x] Cockpit screens and browser-approved pairing
+
+## P1.06-P1.16 development cycle
+
+Design: every operation a computer performs is an attempt with a `mode`, so checks, base refresh, merge and
+decision publication reuse leases, the journal, recovery and idempotency. No new protocol and no new dependency.
+
+| Mode | What the computer does |
+|---|---|
+| `change` | agent edits a worktree, then the test command runs |
+| `investigate` | agent answers, no test command |
+| `check` | the command runs on an exact revision, no agent |
+| `refresh` | the current base is merged into the task branch, then the test runs |
+| `merge` | squash of the reviewed head onto the reviewed base, refused if either moved |
+| `decision` | an accepted decision is committed under `docs/decisions/` |
+
+- [x] A: F18 investigation, F36 revisions, F35 work items and evidence, F52 gated lifecycle
+- [x] B: F59 checkpoints and push, F37 decisions, F62 checks, F63 bugs, F60 review, F61 merge, F27 usage
+
+Review (development cycle): `npm test` 56/56. Walked through in a browser with a stand-in Codex: work item,
+failing test, repair, review, squash merge, done, decision in Git, usage. Real Codex and Claude Code ran a
+change and a resumed follow-up earlier the same day. Not yet verified: the flow with a real agent on production.

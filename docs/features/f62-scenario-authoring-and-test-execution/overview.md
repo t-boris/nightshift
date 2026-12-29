@@ -2,7 +2,7 @@
 type: feature
 id: f62-scenario-authoring-and-test-execution
 title: P1.12 · F62 Scenario authoring and test execution
-status: backlog
+status: in-progress
 owner: Boris Tsekinovsky
 created: 2026-12-29
 provenance: Created by an AI agent through MarkView from NS-20A · V10 · docs/architecture/quality.md

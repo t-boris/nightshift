@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { EXCHANGE_FRAMES_MAX, CHANNEL_PATH, CLOSE_REVOKED, PROTOCOL_VERSION, assertSafeSite, sha256 } from '../shared/protocol.mjs'
 import { blockReason, DEFAULT_DESTINATIONS } from '../shared/agents.mjs'
 import { capabilities } from './capabilities.mjs'
+import { branchHead } from './git.mjs'
 import { recoverInvocation, Runner } from './runner.mjs'
 import { Journal, readJson, writeJson } from './state.mjs'
 
@@ -17,6 +18,7 @@ const FALLBACK_MS = 5 * 60 * 1000
 const HOUSEKEEPING_MS = 5000
 // Installed tools change under a running executor, so what it offers is looked at again.
 const CAPABILITY_MS = 60000
+const BRANCH_MS = Number(process.env.NIGHTSHIFT_BRANCH_MS) || 15000
 
 /** The owner's pause switch: a file, so the menu app and the command line share it with a running executor. */
 export const pauseFile = home => join(home, 'paused')
@@ -117,6 +119,8 @@ export class ExecutorClient {
     this.#timers.push(setInterval(() => this.#watch(), 250))
     this.#timers.push(setInterval(() => this.#housekeeping(), HOUSEKEEPING_MS))
     this.#timers.push(setInterval(() => this.#reportAgents().catch(() => {}), CAPABILITY_MS))
+    // Branches move under the executor's feet; the site decides about stale work from what is reported here.
+    this.#timers.push(setInterval(() => { if (this.#welcomed) this.#syncRepositories().catch(() => {}) }, BRANCH_MS))
     while (!this.#stopped) {
       try {
         await this.#session()
@@ -327,7 +331,8 @@ export class ExecutorClient {
             name: repository.name,
             path: repository.path,
             defaultBranch: repository.branch,
-            destinations: repository.destinations ?? DEFAULT_DESTINATIONS
+            destinations: repository.destinations ?? DEFAULT_DESTINATIONS,
+            headCommit: await branchHead(repository.path, repository.branch).catch(() => null)
           }
         })
       } catch (error) {
@@ -511,9 +516,11 @@ export class ExecutorClient {
     // Checked here as well: the program may have changed since the service was told about it.
     const agentId = invocation.command.agent ?? 'codex'
     await this.#reportAgents().catch(() => {})
-    const agent = this.#agents.find(a => a.id === agentId)
-    const blocked = blockReason(this.#agents, agentId, repository.destinations ?? DEFAULT_DESTINATIONS, this.pairing.name)
-    if (!agent || blocked) return this.#decline(invocation, 'failed', blocked ?? 'Unsupported agent')
+    // Only work done by an agent needs one.
+    if (['change', 'investigate'].includes(invocation.command.mode ?? 'change')) {
+      const blocked = blockReason(this.#agents, agentId, repository.destinations ?? DEFAULT_DESTINATIONS, this.pairing.name)
+      if (blocked) return this.#decline(invocation, 'failed', blocked)
+    }
     // A cancellation may have arrived while the agent was looked at.
     if (this.journal.invocation(invocation.attempt).state !== 'accepted') return
 
@@ -530,6 +537,8 @@ export class ExecutorClient {
     this.#status()
     this.log(`Starting task ${invocation.command.number} in ${repository.path}`)
     await this.#runner.run()
+    // A merge or a publication moved a branch.
+    await this.#syncRepositories().catch(() => {})
     this.log(`Task ${invocation.command.number} ended`)
   }
 }
