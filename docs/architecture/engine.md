@@ -1,81 +1,100 @@
-# NightShift Engine and durable state
+# The online service and execution authority
 
-[Architecture](../design.md) · [Workers](workers.md) · [Workflow](workflows.md) · [Ledger](pricing.md)
+[Architecture](../design.md) · [State and recovery](storage.md) · [Computers](workers.md) · [Workflows](workflows.md) · [Budget](pricing.md)
 
-The central Engine is the authority for orders, permissions, budgets, accepted results and releases. Its ordinary scheduling and accounting logic runs without a model. An existing agent can take the role of planner, reviewer or analyst by receiving a bounded task. Its output is a proposal until validated by the Engine.
+The service runs business logic. It verifies rights, evaluates transitions, fills prompt templates with permitted values, schedules work, records decisions and calculates statistics. A step that needs judgment becomes a request to a local agent. A step that needs a repository, AI provider, Jira, CI control or deployment uses a connected computer's adapter. The browser issues authorized commands and displays the resulting state.
 
-## Proposed first deployment
+## Two free ways to use NightShift
 
-Use one modular server with an API, a scheduler and background reconcilers. A transactional database such as PostgreSQL can hold state, the ready queue, reservations and a durable event outbox. Store large immutable artifacts in separate durable storage indexed by digest. A Git revision identifies source, while the release manifest identifies the exact build and configuration. Keep secret material in a separate credential store.
+The [first release](../first-release.md#choose-a-free-service) targets both options. Neither requires payment to NightShift. A paid offering is outside the current plan.
 
-| Module | Owns | Other modules ask it to |
+| Choice | How to join | Who runs the website, coordination service and backups |
 | --- | --- | --- |
-| Projects and orders | Membership, scope, participation, budgets authorized by the customer | Resolve the applicable agreement and baseline |
-| Workflow | Templates, plan revisions, step dependencies, policy evaluations | Validate proposals and expose runnable steps |
-| Dispatch | Worker inventory, capacity, leases, attempts and route decisions | Claim work, renew authority, record a result |
-| Accounting | Rate snapshots, holds, measured usage, postings and corrections | Reserve, settle, reconcile and export |
-| Evidence and releases | Candidate manifests, checks, approval records and active release history | Decide release eligibility and verify handoff |
-| Hosting | Target bindings, external operations and recovery procedures | Reconcile and change a target |
-| Learning and reuse | Qualified components, usage graph, evaluations and proposals | Search, compare and submit scoped changes |
+| Shared NightShift website | Anyone can register and create a project from a browser. Joining a team follows its [admission rule](orders.md#admitting-a-team-member). | NightShift operates the shared service. Participants need no server of their own. |
+| [Self-hosting](#self-hosting-nightshift) | Open the independent installation at the operator's address and sign in there. | A developer or team operates the open-source distribution on infrastructure they control. |
 
-A module changes its own records through validated commands. A background event can request work but carries no implicit right to spend, deploy or share another project's code. The Engine can grow into separate services later if queue delay, failure isolation or load measurements justify that complexity.
+Each service can coordinate many computers. [Each computer pairs with one NightShift server](workers.md#one-nightshift-server-per-computer) across both app modes. Registration alone grants no access to another person's projects or computers. A participant can direct work from a phone using a teammate's eligible offer. The service supplies no AI capacity. The same project permissions, queue rules, owner limits and [usage accounting](economics.md) apply on both sites.
 
-## Records and invariants
+[Project migration between the shared website and a self-hosted installation](../first-release.md#project-migration) is outside the first release.
 
-| Relationship | Invariant to enforce |
+**Proposed isolation between installations.** Keep accounts, grants, workflow history and queues scoped to the selected installation. An identical email or Git repository on another site gives no automatic access.
+
+### Availability on either site
+
+- **Service reachable, all executors off.** The browser shows saved history. The service accepts decisions, starts scheduled or manual workflows and runs available business rules. It queues each step requiring AI or a local tool. When an eligible computer connects, the service rechecks access, budget and queue order and dispatches automatically.
+- **Service unreachable.** The browser cannot confirm a new command or display fresh service data. Mark unconfirmed commands and [reconcile them on recovery](storage.md#failure-and-recovery-examples) before retrying. An executor must respect the limits of its existing authority and remain paired to its server. An outage cannot redirect work or capacity to a different installation.
+
+## Self-hosting NightShift
+
+The operator provides a reachable address, persistent storage for [workflow history and statistics](storage.md#different-kinds-of-state), and a way to back up and restore the installation. Setup and operation require no account on the shared website or connection to its service. The operator chooses how participants reach the site from their browsers and can track [operating expenses](economics.md#the-cost-of-running-nightshift).
+
+For example, a team can keep the service on a small server and run agents on workstations. If a solo developer runs both roles on one computer, shutting it down also takes the website offline. Hosting the team's [delivered application](hosting.md) is a separate project decision.
+
+## Proposed implementation boundary
+
+The service must preserve the [complete workflow history](storage.md#online-workflow-history) and pending actions across restarts. How to store these records, deliver commands and back up each data class remains an [engineering decision](../decisions.md#engineering-decisions).
+
+| Responsibility | Decisions and records |
 | --- | --- |
-| Project → orders → scope revisions | One authorized scope revision per dispatched plan. Preserve earlier agreements. |
-| Template version → plan revision → tasks | One pinned graph per revision. A repair can supersede tasks without erasing their lineage. |
-| Task → attempts → calls | A new execution gets a new attempt ID. Each provider call has one billable identity. |
-| Attempt → lease and holds | Only the current lease generation can submit an accepted result. Expiry leaves unresolved charges intact. |
-| Candidate → checks → release decision | Evidence references the exact inputs. Authority cannot transfer to another artifact, target or configuration. |
-| Release → deployment operations → live observations | Record requested and observed state separately. Only one promotion can mutate a project target at a time. |
-| Release → component versions | Preserve source-copy ancestry, package pins and service/API versions for reverse lookup. |
+| Access | People, teams, invitations, admission rules and votes, active memberships, [delegation rules for each project, workflow and action](workers.md#delegation-by-project-workflow-and-action), grants, revocations and audience checks |
+| Workflow | All runs, rule versions, plan revisions, step and attempt history, questions, answers, decisions, conflicts and Git synchronization status |
+| Dispatch | Available machines, owner offers, queue, attempt authority, resource reservations and replacement policy |
+| Accounting | Usage observations, cost snapshots, holds, adjustments and allocation history |
+| Coordination | [Conversation history](storage.md#conversation-history), threads, audience checks, session references, per-assistant analysis progress, event subscriptions, authorized material versions and notification delivery |
+| Evidence | References to checkpoints, observed checks, releases and proposed sharing or improvement decisions |
 
-Store project scope on each customer-facing record and artifact access grant. Internal jobs carry an explicit factory payer and only the eligible inputs. An event envelope contains an event ID, aggregate ID and revision, actor, timestamp, scope, correlation ID, cause and reference to its payload. Consumers deduplicate by event ID and reject stale writes by revision.
+A modular service with a transactional store, durable outbound message log and background reconciliation is one candidate. Keep large published materials in authorized storage. The service may evaluate a narrow versioned representation of a Git workflow supplied by a trusted local adapter. Updating that source file remains a local operation.
 
-## A dispatch transaction
+## One command from a phone
 
 ```mermaid
 sequenceDiagram
-    participant E as Engine
-    participant D as State database
-    participant W as Worker
-    participant A as Agent adapter
-    E->>D: Lock ready step, budget and capacity
-    E->>D: Commit attempt, holds, lease and outbox
-    W->>E: Request authorized work
-    E-->>W: Attempt ID, generation, references and limits
-    W->>A: Run in isolated workspace
-    A-->>W: Outputs and usage checkpoints
-    W->>E: Report evidence and usage IDs
-    E->>D: Deduplicate usage and verify lease
-    E->>D: Settle known spend and accept eligible output
-    E->>D: Queue newly eligible work
+    participant B as Browser
+    participant S as Service
+    participant L as Local app
+    participant A as Agent or tool
+    B->>S: Run feature F17
+    S->>S: Check and reserve
+    S-->>L: Assign attempt
+    L->>L: Recheck locally
+    L->>A: Start by ID
+    A-->>L: Ask and report
+    L-->>S: Send events
+    S-->>B: Show decision
+    B->>S: Send answer
+    S-->>L: Resume if allowed
+    L-->>S: Return evidence and usage
+    S->>S: Reconcile and advance
 ```
 
-Recheck dependency state, role separation, effective policy, resource capacity and spend before committing the claim. If any check fails, commit none of the reservations. Persist a stable dispatch command ID. A worker receiving a repeated command returns the original execution handle or requests reconciliation.
+The diagram shows a computer available at dispatch. A live document read uses a local app without starting a model. Asking an agent to find contradictions requires a measured AI step.
 
-A worker uploads artifacts to an attempt-scoped staging area. The Engine checks their digests and records accepted references transactionally. A crash before acceptance may leave unlinked blobs. Retain them until the investigation window closes. A late worker can still supply valid usage evidence after losing authority to advance a plan.
+## Starting a run without a computer
 
-## State transitions
+1. Accept an authorized launch from the browser or a schedule and return a run ID. Evaluate rules, prepare available inputs and perform calculations using online data. A workflow made entirely of service steps can finish here.
+2. When a ready step needs an agent or local tool and no eligible computer is available, persist the step in the queue. Show the reason and time waiting. If planning itself requires AI, the planning step waits. Dependent steps remain pending while independent branches continue.
+3. Closing the browser leaves the run in place. Record queue time separately. Waiting for a machine creates no local attempt, model request, token usage or occupied machine slot.
+4. When capacity becomes available, apply the [queue policy](routing.md). Recheck the current revision, authorization, owner offer, machine and model constraints, quota and budget. Dispatch automatically under the original launch authority if still valid. An expired grant, cancellation or required approval prevents dispatch. Keep completed work and resume from the waiting step.
 
-| Entity | Normal path | Exceptions |
+## Proposed record and dispatch protocol
+
+Give each command a unique ID, actor, scope, expected revision, action, reason, correlation ID and references to permitted inputs. Associate events with an event ID, entity, sequence, cause, time and revision. Check current access on delivery and replay. Carry secrets through the authorized local credential mechanism, never as event content.
+
+1. Compare the expected feature, plan and step revisions. Resolve the responsible principal, data policy, current scope, offer, eligible route, checks and funding. A dependency becoming ready carries no additional authority.
+2. In one transaction claim a ready step, create an attempt, assign a time-limited lease with an increasing generation, reserve machine, quota and monetary bounds and append an outbound command. If a constraint fails, leave no partial reservation.
+3. The local app validates the lease, device restrictions, grants and inputs. Persist the invocation ID before starting work. For a repeated command, return the existing handle or reconcile the unknown state. If the local check declines, record the reason and release unused capacity.
+4. During execution, renew authority, send ordered measurements and report checkpoints. An operator instruction must identify the current question or graph revision. [Save the answer online](storage.md#from-a-phone-answer-to-git) even if the executor has disconnected. Duplicate answers have one effect. Conflicting instructions block the affected branch for resolution.
+5. At completion, validate output identity, required checks and authority. Accept only the current generation's eligible result. Independently ingest valid late receipts. Reconcile unused holds and schedule newly eligible work. The service may retain an evidence reference without retaining the underlying file.
+
+## State changes stay separate
+
+| Object | Ordinary path | Exception requiring attention |
 | --- | --- | --- |
-| Order | Discovery → agreed → running → verifying → delivered → closed | Awaiting decision, budget pause, recovery, cancellation or reconciliation |
-| Task | Pending → ready → leased → running → accepted | Blocked, failed, superseded or cancelled |
-| Attempt | Reserved → dispatched → reporting → terminal | Lost worker, cancelled execution or outcome unknown |
-| Money | Held → partially or fully posted → remainder released | Unresolved hold, dispute or linked correction |
-| Target operation | Prepared → requested → observed → verified | Unknown, failed or compensated by a new operation |
+| Service step | Pending → ready → running → accepted | Missing input, policy block, failed or cancelled |
+| Local step | Pending → ready → queued → assigned → running → accepted | Policy block, failed, superseded or cancelled |
+| Attempt | Reserved → started → reporting → finished | Unacknowledged start, lost authority or unknown outcome |
+| Expense | Reserved → partly posted → reconciled | Missing counters, conflicting receipt or correction |
+| External operation | Prepared → requested → observed → verified | Result unknown, conflicting target or recovery required |
+| Work item | As defined by its lifecycle | Missing approval, stale evidence or denied transition |
 
-An order can be technically delivered while its final usage is under reconciliation. Close it only after live and export evidence, customer-facing handoff and settlement or documented dispute disposition. Store execution, financial and service recovery status independently.
-
-## Failure and restart
-
-- **Server crash.** Resume from durable records, replay unsent outbox events and reconcile active leases, session usage and external operations before new dispatch. Stop accepting new work if authority cannot be established.
-- **Lease expires.** Fence off the old generation. Find out whether a model session or deployment is still running. Reissue only safe work with a new attempt, and account separately for any real late calls.
-- **Two merges race.** Compare the expected project baseline before accepting a merged candidate. Rebase and retest against the newer baseline if necessary.
-- **Release result lost.** Query the provider using the saved request and operation IDs and inspect the destination. Avoid a duplicate deployment. Escalate to an operator if the outcome cannot be established.
-- **Operator intervention.** Record identity, cause, action, affected scope and evidence. Require an explicit new authorization for changes to spend or release authority.
-
-Back up state, source, artifact manifests, component registry and recovery configuration together. Restore into an isolated installation with external mutations disabled. Reconcile against observed targets before re-enabling dispatch. Test for missing artifacts, stale leases, duplicate charges and unfinished releases. Recovery time and acceptable data loss are operating targets to set before customer production.
+Completing an attempt alone does not authorize a feature transition. A feature may pass QA while some usage remains unresolved. Report both states. On service restart restore the queue, check leases and replay unsent events. Reconcile external effects before repeating an operation. A lease check protects the service's acceptance of a result. A separate target-side check or reconciliation is needed to prevent competing writes outside the service.

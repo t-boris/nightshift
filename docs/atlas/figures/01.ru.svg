@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 370" width="1000" height="370" role="img">
+<title>Границы системы</title>
+<rect x="0" y="0" width="1000" height="370" rx="18" fill="#F1F4FC" stroke="none" stroke-width="1"/>
+<text x="44" y="48.12" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="700" fill="#5444B6">УПРАВЛЕНИЕ</text>
+<text x="652" y="48.12" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="700" fill="#046D62">ИСПОЛНЕНИЕ</text>
+<polyline points="594.00,22.00 594.00,348.00" fill="none" stroke="#CFD7EA" stroke-width="2"/>
+<rect x="36" y="94" width="188" height="92" rx="12" fill="#FFFFFF" stroke="#CFD7EA" stroke-width="2"/>
+<text x="130.0" y="134.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">Браузер</text>
+<text x="130.0" y="161.12" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="400" fill="#465672">Телефон / ПК</text>
+<rect x="296" y="94" width="232" height="92" rx="12" fill="#262E58" stroke="none" stroke-width="2"/>
+<text x="412.0" y="134.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#FFFFFF">Сервис</text>
+<text x="412.0" y="161.12" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="400" fill="#FFFFFF">Правила и очередь</text>
+<rect x="300" y="248" width="224" height="78" rx="12" fill="#BCB9FF" stroke="none" stroke-width="2"/>
+<text x="412.0" y="281.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">История</text>
+<text x="412.0" y="308.12" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="400" fill="#465672">Решения · расход</text>
+<rect x="658" y="89" width="286" height="98" rx="12" fill="#046D62" stroke="none" stroke-width="2"/>
+<text x="801.0" y="132.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#FFFFFF">Локальное приложение</text>
+<text x="801.0" y="159.12" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="400" fill="#FFFFFF">Агенты и адаптеры</text>
+<rect x="626" y="251" width="149" height="76" rx="12" fill="#74F2CF" stroke="none" stroke-width="2"/>
+<text x="700.5" y="283.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">AI</text>
+<text x="700.5" y="310.12" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="400" fill="#465672">На ПК / API</text>
+<rect x="807" y="251" width="159" height="76" rx="12" fill="#FFFFFF" stroke="#CFD7EA" stroke-width="2"/>
+<text x="886.5" y="282.87" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="20.21" font-weight="700" fill="#141C39">Инструменты</text>
+<text x="886.5" y="310.12" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="400" fill="#465672">Git · Jira · CI</text>
+<polyline points="230.00,140.00 289.00,140.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="289.00,140.00 277.47,134.00 277.47,146.00" fill="#5444B6" stroke="none" stroke-width="2"/>
+<polygon points="230.00,140.00 241.53,146.00 241.53,134.00" fill="#5444B6" stroke="none" stroke-width="2"/>
+<polyline points="533.00,140.00 651.00,140.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="651.00,140.00 639.47,134.00 639.47,146.00" fill="#5444B6" stroke="none" stroke-width="2"/>
+<polygon points="533.00,140.00 544.53,146.00 544.53,134.00" fill="#5444B6" stroke="none" stroke-width="2"/>
+<polyline points="412.00,191.00 412.00,243.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="412.00,243.00 418.00,231.47 406.00,231.47" fill="#5444B6" stroke="none" stroke-width="2"/>
+<polygon points="412.00,191.00 406.00,202.53 418.00,202.53" fill="#5444B6" stroke="none" stroke-width="2"/>
+<polyline points="700.00,191.00 700.00,245.00" fill="none" stroke="#046D62" stroke-width="3"/>
+<polygon points="700.00,245.00 706.00,233.47 694.00,233.47" fill="#046D62" stroke="none" stroke-width="2"/>
+<polyline points="887.00,191.00 887.00,245.00" fill="none" stroke="#046D62" stroke-width="3"/>
+<polygon points="887.00,245.00 893.00,233.47 881.00,233.47" fill="#046D62" stroke="none" stroke-width="2"/>
+</svg>

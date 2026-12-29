@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 370" width="1000" height="370" role="img">
+<title>Как меняется план</title>
+<rect x="0" y="0" width="1000" height="370" rx="18" fill="#F1F4FC" stroke="none" stroke-width="1"/>
+<text x="38" y="44.12" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="700" fill="#5444B6">P2    /    R9    /    F17</text>
+<polyline points="175.00,186.00 232.00,95.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="232.00,95.00 220.79,101.59 230.97,107.96" fill="#5444B6" stroke="none" stroke-width="2"/>
+<polyline points="175.00,186.00 232.00,186.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="232.00,186.00 220.47,180.00 220.47,192.00" fill="#5444B6" stroke="none" stroke-width="2"/>
+<polyline points="175.00,186.00 232.00,280.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="232.00,280.00 231.15,267.03 220.89,273.25" fill="#5444B6" stroke="none" stroke-width="2"/>
+<polyline points="370.00,95.00 436.00,136.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="436.00,136.00 429.37,124.82 423.04,135.01" fill="#5444B6" stroke="none" stroke-width="2"/>
+<polyline points="370.00,186.00 436.00,136.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="436.00,136.00 423.18,138.18 430.43,147.75" fill="#5444B6" stroke="none" stroke-width="2"/>
+<polyline points="370.00,280.00 645.00,249.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="645.00,249.00 632.87,244.33 634.21,256.26" fill="#5444B6" stroke="none" stroke-width="2"/>
+<polyline points="573.00,136.00 645.00,96.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="645.00,96.00 632.00,96.35 637.84,106.85" fill="#5444B6" stroke="none" stroke-width="2"/>
+<polyline points="573.00,136.00 645.00,249.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="645.00,249.00 643.87,236.05 633.74,242.50" fill="#5444B6" stroke="none" stroke-width="2"/>
+<polyline points="783.00,96.00 842.00,186.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="842.00,186.00 840.70,173.07 830.66,179.65" fill="#5444B6" stroke="none" stroke-width="2"/>
+<polyline points="783.00,249.00 842.00,186.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="842.00,186.00 829.74,190.31 838.50,198.52" fill="#5444B6" stroke="none" stroke-width="2"/>
+<rect x="37" y="156" width="138" height="60" rx="12" fill="#262E58" stroke="none" stroke-width="2"/>
+<text x="106.0" y="193.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#FFFFFF">Контракт</text>
+<rect x="232" y="65" width="138" height="60" rx="12" fill="#FFFFFF" stroke="#CFD7EA" stroke-width="2"/>
+<text x="301.0" y="102.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">API</text>
+<rect x="232" y="156" width="138" height="60" rx="12" fill="#FFFFFF" stroke="#CFD7EA" stroke-width="2"/>
+<text x="301.0" y="193.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">Web</text>
+<rect x="232" y="250" width="138" height="60" rx="12" fill="#FFFFFF" stroke="#CFD7EA" stroke-width="2"/>
+<text x="301.0" y="287.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">Данные</text>
+<rect x="436" y="106" width="138" height="60" rx="12" fill="#5444B6" stroke="none" stroke-width="2"/>
+<text x="505.0" y="143.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#FFFFFF">Сборка</text>
+<rect x="645" y="66" width="138" height="60" rx="12" fill="#FFFFFF" stroke="#CFD7EA" stroke-width="2"/>
+<text x="714.0" y="103.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">Ревью</text>
+<rect x="645" y="219" width="138" height="60" rx="12" fill="#FFFFFF" stroke="#CFD7EA" stroke-width="2"/>
+<text x="714.0" y="256.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">QA</text>
+<rect x="842" y="156" width="138" height="60" rx="12" fill="#74F2CF" stroke="none" stroke-width="2"/>
+<text x="911.0" y="193.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">Приёмка</text>
+<text x="500" y="348.80" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="20.00" font-weight="700" fill="#465672">До приёмки должны завершиться обе обязательные проверки</text>
+</svg>

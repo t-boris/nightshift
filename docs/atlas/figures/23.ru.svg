@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 370" width="1000" height="370" role="img">
+<title>Выводы проверки и риски</title>
+<rect x="0" y="0" width="1000" height="370" rx="18" fill="#F1F4FC" stroke="none" stroke-width="1"/>
+<rect x="36" y="30" width="445" height="310" rx="15" fill="#FFFFFF" stroke="#CFD7EA" stroke-width="2"/>
+<rect x="53" y="47" width="411" height="66" rx="10" fill="#046D62" stroke="none" stroke-width="1"/>
+<text x="258" y="87.82" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="23.00" font-weight="700" fill="#FFFFFF">Принятые решения</text>
+<text x="258" y="153.46" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="19.00" font-weight="400" fill="#465672">Требования продукта</text>
+<circle cx="74" cy="196" r="6" fill="#5444B6" stroke="none" stroke-width="1"/>
+<text x="94" y="202.80" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="20.00" font-weight="700" fill="#141C39">Одна машина — один сервер</text>
+<circle cx="74" cy="246" r="6" fill="#5444B6" stroke="none" stroke-width="1"/>
+<text x="94" y="252.80" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="20.00" font-weight="700" fill="#141C39">Локальный запуск AI</text>
+<circle cx="74" cy="296" r="6" fill="#5444B6" stroke="none" stroke-width="1"/>
+<text x="94" y="302.80" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="20.00" font-weight="700" fill="#141C39">Общий сайт и свой сервер</text>
+<rect x="519" y="30" width="445" height="310" rx="15" fill="#FFFFFF" stroke="#CFD7EA" stroke-width="2"/>
+<rect x="536" y="47" width="411" height="66" rx="10" fill="#5444B6" stroke="none" stroke-width="1"/>
+<text x="741" y="87.82" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="23.00" font-weight="700" fill="#FFFFFF">Предстоит проверить</text>
+<text x="741" y="153.46" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="19.00" font-weight="400" fill="#465672">Интеграции и эксплуатация</text>
+<circle cx="557" cy="196" r="6" fill="#046D62" stroke="none" stroke-width="1"/>
+<text x="577" y="202.80" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="20.00" font-weight="700" fill="#141C39">D03 / D04   Делегирование</text>
+<circle cx="557" cy="246" r="6" fill="#046D62" stroke="none" stroke-width="1"/>
+<text x="577" y="252.80" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="20.00" font-weight="700" fill="#141C39">D09   Изоляция</text>
+<circle cx="557" cy="296" r="6" fill="#046D62" stroke="none" stroke-width="1"/>
+<text x="577" y="302.80" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="20.00" font-weight="700" fill="#141C39">D11   Восстановление</text>
+</svg>

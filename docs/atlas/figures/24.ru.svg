@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 370" width="1000" height="370" role="img">
+<title>Первый сквозной выпуск</title>
+<rect x="0" y="0" width="1000" height="370" rx="18" fill="#F1F4FC" stroke="none" stroke-width="1"/>
+<text x="39" y="49.12" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="700" fill="#5444B6">F17    /    ЦЕПОЧКА ДОКАЗАТЕЛЬСТВ</text>
+<rect x="40.0" y="100" width="150.4" height="92" rx="12" fill="#262E58" stroke="none" stroke-width="2"/>
+<text x="115.2" y="140.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#FFFFFF">D8</text>
+<text x="115.2" y="167.12" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="400" fill="#FFFFFF">Решение</text>
+<rect x="232.4" y="100" width="150.4" height="92" rx="12" fill="#FFFFFF" stroke="#CFD7EA" stroke-width="2"/>
+<text x="307.6" y="140.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">M42</text>
+<text x="307.6" y="167.12" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="400" fill="#465672">Вопрос</text>
+<polyline points="195.40,146.00 227.40,146.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="227.40,146.00 215.87,140.00 215.87,152.00" fill="#5444B6" stroke="none" stroke-width="2"/>
+<rect x="424.8" y="100" width="150.4" height="92" rx="12" fill="#BCB9FF" stroke="none" stroke-width="2"/>
+<text x="500.0" y="140.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">AC3</text>
+<text x="500.0" y="167.12" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="400" fill="#465672">Тест</text>
+<polyline points="387.80,146.00 419.80,146.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="419.80,146.00 408.27,140.00 408.27,152.00" fill="#5444B6" stroke="none" stroke-width="2"/>
+<rect x="617.2" y="100" width="150.4" height="92" rx="12" fill="#5444B6" stroke="none" stroke-width="2"/>
+<text x="692.4000000000001" y="140.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#FFFFFF">P2</text>
+<text x="692.4000000000001" y="167.12" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="400" fill="#FFFFFF">План</text>
+<polyline points="580.20,146.00 612.20,146.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="612.20,146.00 600.67,140.00 600.67,152.00" fill="#5444B6" stroke="none" stroke-width="2"/>
+<rect x="809.6" y="100" width="150.4" height="92" rx="12" fill="#74F2CF" stroke="none" stroke-width="2"/>
+<text x="884.8000000000001" y="140.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">F17</text>
+<text x="884.8000000000001" y="167.12" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="400" fill="#465672">Релиз</text>
+<polyline points="772.60,146.00 804.60,146.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="804.60,146.00 793.07,140.00 793.07,152.00" fill="#5444B6" stroke="none" stroke-width="2"/>
+<polyline points="888.00,205.00 888.00,251.00 111.00,251.00 111.00,205.00" fill="none" stroke="#046D62" stroke-width="3"/>
+<polygon points="111.00,205.00 105.00,216.53 117.00,216.53" fill="#046D62" stroke="none" stroke-width="2"/>
+<text x="500" y="317.80" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="20.00" font-weight="700" fill="#465672">Проверить релиз и проследить результат до исходного решения.</text>
+</svg>

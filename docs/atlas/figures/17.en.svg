@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 370" width="1000" height="370" role="img">
+<title>What one result costs</title>
+<rect x="0" y="0" width="1000" height="370" rx="18" fill="#F1F4FC" stroke="none" stroke-width="1"/>
+<text x="44" y="47.12" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="700" fill="#5444B6">R9    /    4 REQUESTS    /    USD</text>
+<text x="42" y="104.80" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="20.00" font-weight="700" fill="#465672">API equivalent</text>
+<rect x="265" y="74" width="562" height="48" rx="7" fill="#E3E8F7" stroke="none" stroke-width="1"/>
+<rect x="265" y="74" width="562" height="48" rx="7" fill="#5444B6" stroke="none" stroke-width="1"/>
+<text x="950" y="106.84" text-anchor="end" font-family="Arial,Liberation Sans,sans-serif" font-size="26.00" font-weight="700" fill="#5444B6">0.150</text>
+<text x="42" y="186.80" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="20.00" font-weight="700" fill="#465672">Allocated cost</text>
+<rect x="265" y="156" width="562" height="48" rx="7" fill="#E3E8F7" stroke="none" stroke-width="1"/>
+<rect x="265" y="156" width="236.04" height="48" rx="7" fill="#046D62" stroke="none" stroke-width="1"/>
+<text x="950" y="188.84" text-anchor="end" font-family="Arial,Liberation Sans,sans-serif" font-size="26.00" font-weight="700" fill="#046D62">0.063</text>
+<polyline points="40.00,236.00 960.00,236.00" fill="none" stroke="#CFD7EA" stroke-width="2"/>
+<text x="45" y="287.16" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="24.00" font-weight="700" fill="#141C39">T1 + R9    /    107 750</text>
+<text x="951" y="286.16" text-anchor="end" font-family="Arial,Liberation Sans,sans-serif" font-size="24.00" font-weight="700" fill="#046D62">0.156  API     /     0.066  USD</text>
+<text x="500" y="334.80" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="20.00" font-weight="700" fill="#465672">Two views of the same work. Keep the totals separate.</text>
+</svg>

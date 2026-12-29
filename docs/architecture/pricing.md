@@ -1,76 +1,90 @@
-# Usage ledger and model pricing registry
+# Requests, tokens and the two AI cost measures
 
-[Architecture](../design.md) · [Economics](economics.md) · [Agent evidence](agent-adapters.md) · [Engine](engine.md)
+[Architecture](../design.md) · [Full cost](economics.md) · [Capacity](routing.md) · [Worked feature](../example.md)
 
-Every billable model call needs three independently inspectable facts. Which model actually ran? How much did it consume? Which official tariff from its author applied at the time? These facts apply equally to local, API and subscription execution.
+Every project header shows **tokens, model requests, API Equivalent Cost and Estimated Actual Cost** over the selected period. Include coverage and freshness. A click opens the activities, features, roles, models and individual attempts behind the total. Even a cancelled step can consume resources.
 
-## Register a tariff before offering a route
+## What one number means
 
-Proposed records for the pricing registry follow.
+| Measure | Calculation | Interpretation |
+| --- | --- | --- |
+| API Equivalent Cost | Sum normalized usage categories at the model author's applicable official API rates | Comparable value for API, subscription and local inference when a valid rate exists |
+| Estimated Actual Cost | Direct metered AI expenses plus the share of paid subscriptions attributable to the work | Split each subscription's attributable expense by [API equivalent](economics.md#project-shares-by-api-equivalent). Display settled and provisional components separately. |
+| Full development cost | Estimated actual AI expense plus allocated human work, infrastructure and selected additional costs | [Project economics](economics.md) over a stated scope and period |
 
-| Record | Fields |
+The first two are parallel views of the same work. Never add them. Hardware and energy for local inference belong in the infrastructure breakdown unless already included in a metered fee. A missing API comparison does not erase known expenses. No measure automatically determines a customer price or a debt to another developer.
+
+## What the developer sees when data is incomplete
+
+| Evidence available for a run | API equivalent | Estimated actual AI expense |
+| --- | --- | --- |
+| Metered API with measured calls and a discounted provider receipt | Official author rates for the calls | Attributable provider charge after the documented discount |
+| Two computers using one subscription | Sum of measured calls across both | One allocation from the shared account for the period |
+| Subscription also used outside NightShift | Price each observed project call where possible | [Reconcile provider data and owner corrections](economics.md#allocate-a-shared-expense-once). Show the unknown balance separately. |
+| Local inference with a matching published model and no metered fee | Official rate for the identified model | Zero direct model fee if confirmed. Show machine costs separately. |
+| Local variant with no valid price mapping | Unpriced, with known request and token counts retained | Report known expenses independently |
+| External edit with no agent telemetry | Unknown | Unknown unless separately documented |
+
+Keep the coverage of requests, tokens and each valuation independent. A developer might know the period invoice while lacking enough information to allocate it to a feature. A report should identify the missing evidence, allow inspection of the available receipts and show when a later correction changes a subtotal. Do not expose another person's private invoices or session contents through the drill-down.
+
+## The smallest reliable record
+
+A **model request** is one invocation of a model. A user's prompt can trigger multiple requests, tool executions, summaries and retries. Record these categories separately. An attempt is one effort to complete a step. A session can span several steps. A call made by a Supervisor belongs to its own activity and the same beneficiary as the supervised work unless explicitly funded separately.
+
+| Record group | Fields to retain when observable |
 | --- | --- |
-| Model identity | Author, exact model ID, revision, variant, local artifact identity where applicable, evidence of mapping to the billed model |
-| Price source | Official author URL, captured source reference and digest, fetched time, effective interval, approval status |
-| Tariff version | Currency, unit size, exclusive categories, context tiers, cache rules, applicable service class, calculation rule version |
-| Runtime mapping | Adapter build, reported ID, alias resolution history, supported categories and bounds, qualification evidence |
+| Scope | Personal, team, Discovery or project beneficiary, activity, conversation and source range, work item, requirement, run, plan version, step, attempt and role |
+| People and equipment | Initiator, resource owner, operator interventions, machine, runtime build, route and account reference |
+| Identity | Session, invocation, provider request ID or stable sequence, event ID, actual model, variant, timestamps and outcome |
+| Usage | Native counters, exclusive normalized categories, cached reads and writes, reasoning inclusion, tool calls and relevant context tier |
+| Provenance | Source reference, precision, counter scope, normalization version, diagnostic gap, coverage interval and correction lineage |
+| Money | Rate snapshot, currency, units, expense reference, allocation method, budget measure, reservations, postings and corrections |
 
-Collect and compare changes to the author's published API tariff. Review ambiguous changes. Preserve the original source and close the prior effective interval instead of overwriting it. Select the exact tariff effective at each call's start, in UTC. A later retry may use a different tariff. A quote stores its forecast rates separately.
+Preserve the finest verified granularity. A summary for an entire session cannot prove a price per request. Mark unknown counts, estimates, unpriced usage and pending reconciliation distinctly. A known zero requires evidence. Show a partial total such as “17 observed requests, 2 sessions missing counts” and identify the missing intervals.
 
-An aggregator's offer, the cost of electricity and the price of a similar model cannot fill a missing author price. A local variant or quantization needs a documented, accepted mapping. Pricing a model without an official rate is an open business decision. Keep unmatched routes out of customer billing and allow separately funded qualification.
+Aggregate an event once by its stable identity. A second delivery changes nothing. A real retry has a different request ID and counts. For cumulative data track the accepted watermark per invocation, model and counter type. Reports of 100, 160 and 160 units add 100, 60 and 0. A counter reset or contradictory final total requires reconciliation. Never combine a session summary with its already counted details. Keep raw evidence separate from derived values so corrections can reference the originals.
 
-## Capture actual usage
+For [team communication](collaboration.md#from-a-message-to-a-decision), distinguish sending a message, analyzing a group of messages and linking the result to a feature. Only the analysis makes model requests. Count their usage once across the conversation and work item. A financial report can show the authorized expense without exposing private message text, participants or restricted thread titles.
 
-The raw source may be one event per model call, cumulative session reports or a final summary. Each adapter must declare what it can prove. Preserve the source reference and normalization version. Do not retain customer prompts merely to calculate a bill.
+## Official rate snapshots
 
-| Field group | Minimum evidence |
-| --- | --- |
-| Attribution | Tenant, project, order or internal job, agreement, payer, plan revision, task, attempt, worker, role, runtime and version |
-| Identity | Provider account reference, session, invocation, call ID or durable sequence, actual model revision, start and end times |
-| Units | Native counters, mutually exclusive normalized units, cache reads and writes, reasoning inclusion rule, applicable tier and context size |
-| Reliability | Source ID, evidence reference, observed or unresolved status, adapter version, duplicate key |
-| Valuation | Tariff ID, rule version, currency, amount at full precision, reservation, posting or correction ID |
+Store model author, exact identity, variant mapping, service class, official source URL, captured evidence, effective interval, currency, unit size, tiers and calculation rule. A proposed convention selects the tariff at request start in UTC. A retry can cross a price change. Preserve both snapshots as well as the earlier forecast. Evaluate context tiers on the applicable request size before multiplying disjoint categories.
 
-For cumulative reports, retain the last accepted checkpoint per invocation and model. Convert monotonic increments only once. A reset or conflicting report requires reconciliation. Never sum both a final session total and its constituent events. A replayed event has no financial effect. A genuine second model call on a failed task has a new identity and counts.
+If reported input includes cache reads, remove that subset before charging ordinary input. Do the same for any included cache writes. If reasoning tokens are part of output, count them once. Preserve vendor-specific units where normalization has no reliable equivalent. For local variants, require a defensible mapping to a published rate. With no match, show unpriced usage and measured quantities. Do not substitute a similar model. A hard API-equivalent ceiling requires a bounded, priceable route.
 
-If input includes cached input, subtract cache reads before pricing ordinary input. If reasoning is included in output, avoid billing those units twice. Where a provider applies a tier to the entire request, evaluate the tier before pricing categories. Preserve the original unit definition for each tariff.
+## Reproducible feature ledger
 
-## Budget protocol
+All values below are invented. Each row represents one actual model request. Input excludes cache reads. Output includes reasoning. There are no cache writes in this example.
 
-1. Estimate each candidate's plausible cost for planning. For dispatch require an enforceable **upper bound** on the authorized call or batch. Reserve that amount in the same transaction as the attempt. A forecast alone cannot enforce a hard cap.
-2. Check available funds as authorized limit less settled charges and all active or unresolved holds. Concurrent workers contend on the same budget. Account quotas and local capacity require separate reservations.
-3. Constrain agent calls, retries, model substitutions and context to the authorized envelope. Before a new call or tariff change, recheck coverage. If a runtime cannot enforce the bound, use a bounded mode or exclude it from capped orders.
-4. On verified usage, move the corresponding amount from hold to posted charges and release any unused amount once the attempt is reconciled. Failures, cancellations and timeouts do not erase calls already made.
-5. If final usage is missing, preserve the unresolved hold and pause dependent spend as necessary. Recover the provider/session record. Keep estimates and disputed charges out of finalized invoices. An operator can record a documented factory write-off for unrecoverable evidence.
-6. A limit increase requires a new authorization record. A budget stop cannot prevent essential recovery of an already active production incident. Use a separate prearranged operations allowance or factory emergency budget.
-
-Maintain append-only entries for holds, releases, debits, reversals and credits. Corrections reference their originals. Store decimal amounts and integer counters. Aggregate in the agreement currency before rounding once for presentation. If conversion is necessary, persist the agreed source, time and rate. Do not silently mix currencies.
-
-## Worked statement
-
-The following **fictional** author rates are in USD per million tokens. All input columns below exclude cache reads. No markup or allowance is assumed.
-
-| Tariff | Input | Cache read | Output |
+| Tariff | Ordinary input USD per million | Cache read | Output |
 | --- | ---: | ---: | ---: |
 | A-7 | 2.00 | 0.50 | 8.00 |
 | B-3 | 1.00 | 0.25 | 4.00 |
 
-| Task and attempt | Model tariff | Route | Input | Cache read | Output | USD |
-| --- | --- | --- | ---: | ---: | ---: | ---: |
-| Plan 1 | A-7 | Subscription | 20,000 | 4,000 | 1,000 | 0.050 |
-| Implement 1, failed | B-3 | Local | 32,000 | 8,000 | 4,000 | 0.050 |
-| Implement 2 | B-3 | Local | 12,000 | 8,000 | 1,500 | 0.020 |
-| Review 1 | A-7 | API | 10,000 | 4,000 | 1,000 | 0.030 |
+| Request | Work | Supplier | Access | Tariff | Input | Cache read | Output | API USD | Actual AI USD |
+| --- | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| C1 | Plan | Lee | Subscription L | A-7 | 20000 | 4000 | 1000 | 0.050 | 0.020 |
+| C2 | Implement, failed | Lee | Subscription L | B-3 | 32000 | 8000 | 4000 | 0.050 | 0.020 |
+| C3 | Repair | Lee | Subscription L | B-3 | 12000 | 8000 | 1500 | 0.020 | 0.008 |
+| C4 | Supervisor | Jo | Subscription J | A-7 | 10000 | 4000 | 1000 | 0.030 | 0.015 |
+| Total | Four requests | | | | 74000 | 24000 | 7500 | 0.150 | 0.063 |
 
-For the failed attempt, the customer can reproduce `(32,000 × 1 + 8,000 × 0.25 + 4,000 × 4) / 1,000,000 = $0.050`. Model A totals $0.080 and model B totals $0.070. The order totals **$0.15**, including the failed attempt. A $0.20 limit leaves $0.05. A proposed next attempt with a $0.06 bound must wait.
+The failed request contributes `(32000 × 1 + 8000 × 0.25 + 4000 × 4) / 1000000 = 0.050`. A-7 accounts for USD 0.080 and B-3 for USD 0.070. The four requests total **105,500 tokens**, USD **0.150** equivalent and USD **0.063** allocated AI expense.
 
-The customer can expand any row to see the task, reason for retry, timestamps, actual model, rate source, units, arithmetic, result and remaining budget. Provide machine-readable usage and tariff exports with stable IDs. Internal subscription allocations and credentials stay outside this export.
+For this closed-period example, L cost USD 100 across USD 250 of measured equivalent work and J cost USD 60 across USD 120. Complete coverage and proportional allocation give factors 0.4 and 0.5 respectively. Thus L contributes `0.120 × 0.4 = 0.048` and J contributes `0.030 × 0.5 = 0.015` in estimated actual AI expense. The invoices are included only through allocation. Their totals must never be charged again to this feature.
 
-## Reconciliation tests
+With [partial coverage](economics.md#one-subscription-as-evidence-arrives), divide the attributable expense by the corresponding API-equivalent total for that account and period when the split is supported. [Exact provider data automatically replaces the owner's estimate](economics.md#when-provider-data-replaces-an-estimate) of outside use. Recalculate the attributable expense and keep the same project weights when the underlying calls are unchanged.
 
-- Deliver the same usage event twice, then a final cumulative summary. Expect one charge.
-- Crash after a call, before receipt. Recover the original record while the hold is live.
-- Change the tariff between attempts. Reproduce both charges from their own snapshots.
-- Run an internal evaluation on identical input. Its customer amount is zero.
-- Submit two $0.04 reservations against the final $0.05 concurrently. At most one succeeds.
-- Ask a runtime to switch to an unpriced model. Reject the switch or isolate the result for reconciliation before any charge.
+## Budget during execution
+
+1. Before launch, estimate requests, input and output, time, likely retries, attention, uncertainty and both costs. Let a user select the measure, currency, warning behavior and whether a limit is hard. Token, request, duration and iteration limits can coexist.
+2. For each hard limit, compute available authority as limit less known consumption and remaining active or unresolved reservations. Reserve enforceable upper bounds alongside capacity before dispatch. An estimate that may change at month end cannot enforce a hard cap. Use a provable conservative bound or offer a separately authorized advisory budget.
+3. Meter while running. Convert the consumed part of a hold to actual usage once. Do not subtract the same amount twice. Recheck rates, model substitutions, account permissions and remaining limits before further calls. Recalculate forecasts when the plan changes.
+4. Release the unused balance only after reconciliation. Keep unresolved holds for missing receipts. Cancelled and failed attempts retain their real consumption. Record adjustments as linked entries. An increase in authorized spend needs a separate decision.
+5. Show the reason for a stop, remaining budget, eligible smaller plan, permitted alternative or request to raise the limit. Replanning cannot erase earlier expenses or mandatory quality checks.
+
+With a USD 0.200 **API-equivalent** limit, the fixture has USD 0.050 remaining. A new step bounded at USD 0.060 must wait. If two machines each ask for USD 0.040 concurrently, at most one gets a reservation. An actual-expense budget would have different inputs.
+
+For [workflow experiments](improvement.md#budget-for-workflow-improvements), check the project's monthly allowance, its development spending limit and the experiment's savings limit wherever enabled. A single reservation can reduce the available amount under several limits. Settling it creates one expense. Report the limiting condition and the shortfall before starting a stage.
+
+Keep integer counts and decimal money. Sum before display rounding. Retain original currency and dated conversion evidence if a report converts it. Export permitted usage, rates, calculations, corrections and coverage with stable IDs, excluding secrets and unnecessary prompt text.

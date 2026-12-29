@@ -1,0 +1,57 @@
+#!/usr/bin/env node
+// Stand-in for `codex app-server`. Behaviour is selected by a word in the task instruction.
+import { appendFileSync, writeFileSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { createInterface } from 'node:readline'
+import { join } from 'node:path'
+
+const send = message => process.stdout.write(JSON.stringify(message) + '\n')
+const notify = (method, params) => send({ method, params })
+let cwd = process.cwd()
+let turnCount = 0
+let approvalHandler = null
+const threadId = 'thread-fake'
+
+const complete = (turnId, status) => notify('turn/completed', { threadId, turn: { id: turnId, status, error: null } })
+const fix = () => writeFileSync(join(cwd, 'sum.mjs'), 'export const sum = (a, b) => a + b\n')
+
+function turn (turnId, text) {
+  if (process.env.NIGHTSHIFT_FAKE_LOG) appendFileSync(process.env.NIGHTSHIFT_FAKE_LOG, `${turnId}\n`)
+  if (text.startsWith('slow')) {
+    writeFileSync(join(cwd, 'partial.txt'), 'work in progress\n')
+    return
+  }
+  if (text.startsWith('crash')) return process.exit(7)
+  approvalHandler = decision => {
+    if (decision === 'accept') fix()
+    notify('item/completed', { threadId, item: { id: 'i2', type: 'agentMessage', text: `Decision was ${decision}` } })
+    complete(turnId, 'completed')
+  }
+  send({ id: 900 + turnCount, method: 'item/commandExecution/requestApproval',
+    params: { threadId, turnId, itemId: 'i1', command: 'node --test', cwd, reason: 'Run the tests' } })
+}
+
+createInterface({ input: process.stdin }).on('line', line => {
+  const { id, method, params, result } = JSON.parse(line)
+  if (!method) {
+    if (result?.decision) approvalHandler?.(result.decision)
+    approvalHandler = null
+    return
+  }
+  if (method === 'initialize') send({ id, result: {} })
+  else if (method === 'thread/start') { cwd = params.cwd; send({ id, result: { thread: { id: threadId } } }) }
+  else if (method === 'turn/start') {
+    const turnId = `turn-${++turnCount}`
+    send({ id, result: { turn: { id: turnId } } })
+    setTimeout(() => turn(turnId, params.input[0].text), 20)
+  } else if (method === 'turn/interrupt') { send({ id, result: {} }); complete(params.turnId, 'interrupted') }
+  else if (method === 'command/exec') {
+    const child = spawn(params.command[0], params.command.slice(1), { cwd: params.cwd })
+    let stdout = ''
+    let stderr = ''
+    child.stdout.on('data', d => { stdout += d })
+    child.stderr.on('data', d => { stderr += d })
+    child.on('close', code => send({ id, result: { exitCode: code ?? 1, stdout, stderr } }))
+  } else if (id !== undefined) send({ id, result: {} })
+})
+process.stdin.on('end', () => process.exit(0))

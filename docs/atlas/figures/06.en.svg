@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 370" width="1000" height="370" role="img">
+<title>A command from a phone</title>
+<rect x="0" y="0" width="1000" height="370" rx="18" fill="#F1F4FC" stroke="none" stroke-width="1"/>
+<rect x="23" y="18" width="204" height="47" rx="12" fill="#262E58" stroke="none" stroke-width="2"/>
+<text x="125.0" y="48.98" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#FFFFFF">Phone</text>
+<polyline points="125.00,65.00 125.00,346.00" fill="none" stroke="#CFD7EA" stroke-width="3"/>
+<rect x="393" y="18" width="204" height="47" rx="12" fill="#262E58" stroke="none" stroke-width="2"/>
+<text x="495.0" y="48.98" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#FFFFFF">Service</text>
+<polyline points="495.00,65.00 495.00,346.00" fill="none" stroke="#CFD7EA" stroke-width="3"/>
+<rect x="770" y="18" width="204" height="47" rx="12" fill="#262E58" stroke="none" stroke-width="2"/>
+<text x="872.0" y="48.98" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#FFFFFF">Local app</text>
+<polyline points="872.00,65.00 872.00,346.00" fill="none" stroke="#CFD7EA" stroke-width="3"/>
+<polyline points="125.00,105.00 495.00,105.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="495.00,105.00 483.47,99.00 483.47,111.00" fill="#5444B6" stroke="none" stroke-width="2"/>
+<text x="310.0" y="95.12" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="700" fill="#141C39">POST /projects/{id}/runs</text>
+<polyline points="495.00,151.00 125.00,151.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="125.00,151.00 136.53,157.00 136.53,145.00" fill="#5444B6" stroke="none" stroke-width="2"/>
+<text x="310.0" y="141.12" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="700" fill="#141C39">202 · runId</text>
+<polyline points="495.00,197.00 872.00,197.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="872.00,197.00 860.47,191.00 860.47,203.00" fill="#5444B6" stroke="none" stroke-width="2"/>
+<text x="683.5" y="187.12" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="700" fill="#141C39">lease + invocationId</text>
+<polyline points="872.00,243.00 495.00,243.00" fill="none" stroke="#046D62" stroke-width="3"/>
+<polygon points="495.00,243.00 506.53,249.00 506.53,237.00" fill="#046D62" stroke="none" stroke-width="2"/>
+<text x="683.5" y="233.12" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="700" fill="#141C39">event · seq 1</text>
+<polyline points="872.00,289.00 495.00,289.00" fill="none" stroke="#046D62" stroke-width="3"/>
+<polygon points="495.00,289.00 506.53,295.00 506.53,283.00" fill="#046D62" stroke="none" stroke-width="2"/>
+<text x="683.5" y="279.12" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="700" fill="#141C39">receipt · seq 2</text>
+<polyline points="495.00,335.00 125.00,335.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="125.00,335.00 136.53,341.00 136.53,329.00" fill="#5444B6" stroke="none" stroke-width="2"/>
+<text x="310.0" y="325.12" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="700" fill="#141C39">decision required</text>
+</svg>

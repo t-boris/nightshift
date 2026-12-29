@@ -1,80 +1,39 @@
-# Hosting adapters and production operations
+# Delivery, hosting and recovery by project
 
-[Architecture](../design.md) · [Release policy](quality.md) · [Engine](engine.md) · [Worker topology](workers.md)
+[Architecture](../design.md) · [Acceptance](quality.md) · [Workflow](workflows.md) · [Economics](economics.md)
 
-Every order has a delivery target. A target describes who controls the account, who pays, where customer data may live, what needs to run and how to prove delivery. A customer can use our development service and still own the production account.
+This chapter covers the software a project delivers. For the NightShift website and coordination service, see [Shared website and self-hosting](engine.md#two-free-ways-to-use-nightshift).
 
-## Choose ownership and services independently
+Define what completion means for each work item. Research may end with a decision. Development may end with an accepted change, a pull request, a signed build or a verified release. Hosting, customer billing, support and independent handoff are project choices. A software factory operating as a team may offer them under its own agreements.
 
-| Hosting arrangement | Control and cost | Exit plan |
-| --- | --- | --- |
-| Customer cloud account | Delegated, scoped access. Customer receives provider charges directly. | Hand back administration, rotate credentials and revoke our delegation. |
-| Factory cloud account | We operate segregated resources and itemize the agreed hosting service. | Recreate or transfer resources under customer control, migrate data and verify cutover. |
-| Factory physical servers | We allocate isolated production capacity and operate storage, networking, monitoring, backups and recovery. | Deploy on replacement infrastructure and verify restored state before retiring our instance. |
+## Choose the target separately from the build machine
 
-Choose technical adapters separately from ownership. A static site may need a hosting adapter, DNS and certificates. A web application may also require a database, identity configuration, background tasks and object storage. Model these bindings as a dependency graph with one owner, billing source, data location and recovery plan per resource.
+The project identifies the account owner, operator, payer, data boundaries, environment, allowed actions, expected baseline, evidence and recovery obligations for each target. A customer cloud account may grant limited deployment rights. A team can also operate cloud or physical infrastructure. For each external service record dependencies, costs, backup and migration arrangements. Usage limits on AI cannot cap a hosting invoice.
 
-Candidate families include static hosting such as Cloudflare Pages, frontend platforms such as Vercel, container services such as Google Cloud Run, managed databases such as Supabase, cloud infrastructure such as AWS, virtual servers, Docker hosts and Kubernetes. These are possible integration targets. The actual capability matrix must come from qualification of each adapter.
+A connected computer can run a qualified local deployment adapter under a dedicated grant. An external CI system may perform an authorized deployment in its own environment. The online NightShift service records decisions and coordinates these operations. It does not log into the project's provider. Keep the running product independent of a developer's laptop and the availability of the coordination service.
 
-Before agreement compare initial setup, expected recurring cost, traffic and storage assumptions, data movement, monitoring, backup retention, availability requirements, transfer constraints and operating effort. Expose price uncertainty and spending alerts. A token budget cannot cap a cloud provider's invoice.
+## Bind approval to the actual candidate
 
-## Adapter interface
+1. Compare the intended change with the observed target, current data version, configuration, dependency locks and base revisions. Resolve drift before writing.
+2. Prepare a manifest of source revisions, immutable build identity, component versions, configuration and secret references, target, required checks, migration, rollback constraints and evidence. Use the same verified build throughout promotion.
+3. Evaluate project policy for this change, risk and environment. Some changes can use an approved automation rule. Others need a named operator, a client decision or both. Store the exact decision, manifest, actor or rule, evidence snapshot and validity period.
+4. Recheck authority, baseline, target and evidence immediately before activation. Serialize competing operations per target. Changing the artifact, effective configuration, scope or environment requires reevaluation.
+5. Verify identity and required behavior through the intended user path. HTTP success with an old page still fails. Check health and relevant user journeys within the specified observation window. Record what was observed independently from what was requested.
 
-The Engine talks to capability-specific operations. An adapter declares which it implements, how to inspect results and what compensation is available. A missing feature may be supplied by another qualified adapter or an explicitly planned operator step. Block a target if a required capability has no viable implementation.
+## A provider accepted the change but its reply was lost
 
-| Operation | Inputs and durable result |
-| --- | --- |
-| `describe / inspect` | Adapter build, ownership scope, supported resources, observed state, drift and limitations |
-| `plan / estimate` | Desired state and observed baseline → proposed changes, cost assumptions, destructive effects, permissions and rollback limits |
-| `provision / configure` | Approved resource changes → provider resource IDs, versioned configuration and secret references |
-| `stage / verify` | Immutable artifact and test configuration → isolated address, observed digest, checks and evidence |
-| `snapshot / restore` | State scope and consistency point → verified backup, restore location and recovery evidence |
-| `activate / status` | Authorized manifest, expected previous state, target and operation key → provider handle, observed state and timestamps |
-| `observe / recover` | Live probes and declared recovery plan → health observations, rollback or forward repair and verification |
-| `export / migrate` | Portable manifest, data scope and target → transfer package, comparison evidence and traffic change |
-| `retire` | Explicit authorization and retention confirmation → resource deletion receipts and final billing inventory |
+The service records an operation key and expected state. The local adapter requests activation of release R2. The connection drops. A replacement may inspect the original request and destination through an eligible adapter. If R2 is active, verify it and record the original operation once. If R1 is still visible but activation could finish later, freeze conflicting changes and escalate. A new lease cannot establish the provider's state.
 
-### A deployment with an unknown outcome
+An adapter should declare which functions it can demonstrate, such as inspect, estimate, configure, stage, snapshot, restore, activate, observe, export and retire. Qualify each version on disposable infrastructure, including retries, stale authority, partial activation, recovery and residual charges. A missing capability needs an authorized alternative or a clear blocker.
 
-```mermaid
-sequenceDiagram
-    participant E as Engine
-    participant A as Hosting adapter
-    participant H as Hosting provider
-    participant V as External verifier
-    E->>E: Persist authorized operation and expected baseline
-    E->>A: Activate release r2 with stable key
-    A->>H: Submit provider request
-    H--xA: Response lost
-    E->>A: Reconcile original operation
-    A->>H: Inspect operation and active revision
-    H-->>A: Observed release r2
-    A-->>E: Operation reconciled
-    E->>V: Check real destination and agreed behavior
-    V-->>E: Evidence or recovery trigger
-```
+## Recover without losing later work
 
-Store an operation ID, target, desired and prior manifest digests, policy decision, idempotency key, provider references and last observation before relying on a result. Serialize mutations per target. If the provider cannot correlate a request or show definitive state, stop automatic retries and open an operator case. Do not activate another version while an earlier change may still complete.
+For data changes, document the consistency point, schema compatibility, verification of backups, latest safe rollback and treatment of later writes. Stop expansion on failure. Use a compatible known version when safe, withdraw a failed first release, or follow a rehearsed forward repair or reconciled restore. Avoid overwriting newer records with an old snapshot. Recheck the restored service and affected data. Successful recovery leaves the failed change open.
 
-## Plan for data before deployment
+Record incidents with release identity, impact, timeline, observations, authority used, mitigation, follow-up checks and further work. Include an out-of-band procedure for a coordination outage. Import its record when the platform returns. Feed confirmed regressions back to the related feature, workflow and library version under their respective access rules.
 
-1. Inspect the actual target, domain, certificate, network access and current data version. Compare with the expected release. Resolve drift before writing.
-2. Stage the same artifact intended for production. Validate configuration and account ownership. Keep credentials scoped to the environment. Test external integrations with safe identities and isolated fixtures.
-3. For stateful changes, choose a compatible schema transition, define a consistency point and verify a restore rehearsal. Record the latest safe reversal point and what happens to writes accepted after it.
-4. Apply the [release policy](quality.md). Activate only the approved change set. Verify release identity, behavior and health from the intended user path. Allow for a bounded propagation window and record intermediate observations.
-5. If live verification fails, halt expansion and assess actual state. Roll back to a compatible prior version when safe. For a first release, withdraw the failed target or restore the agreed placeholder. If data changed incompatibly, isolate writes and use the rehearsed forward repair or reconciled restore procedure. Never blindly restore a stale database over later customer activity.
-6. Recheck the recovered service. Preserve evidence and keep the failed order open. A corrected candidate requires fresh authorization under the applicable policy.
+## Support, export and transfer
 
-## Day-to-day service
+Where contracted, monitor availability, errors, response times, certificates, capacity, backups and provider expense. Set response expectations and notification policy per project. For physical hosting, evaluate separate production capacity, network and power failure and restoration on other hardware before promising a service level.
 
-Keep a production inventory linked to each verified release. Monitor availability, relevant user journeys, latency, errors, resource capacity, certificate expiry, backup freshness and provider spend. Define thresholds, notification destinations, escalation authority, service windows and response expectations per agreement.
-
-An incident contains detection time, affected release and user impact, observations, mitigation, authority used, data reconciliation, verification and follow-up work. Recovery must remain possible when the development cluster is offline. Test the out-of-band procedure and import its intervention record when the Engine returns. Feed confirmed regressions into model, component and workflow evaluations.
-
-For our physical hosting, reserve capacity apart from build jobs, separate tenant networks and credentials, test external connectivity and power loss, keep independent backups and rehearse restoration to another host. Offer only service levels supported by the measured recovery results.
-
-## Add or replace an adapter
-
-The factory can treat a new adapter as its own development order. Define the capability contract and fixtures first. Use a disposable target to test provision, re-entry after timeout, failure before and after activation, drift, stale credentials, rollback, backup restoration, export and teardown. Verify that cancellation does not leave unexplained resources or continuing charges. Record the exact tested adapter version.
-
-For a migration, generate a portable export with source, pinned dependencies, build and runtime instructions, configuration schema, data export, resource descriptions, external service dependencies and operational procedures. Issue fresh credentials at the destination. Verify on a clean host with the factory disconnected. Compare relevant records and user journeys, reconcile final writes, switch traffic, observe and preserve a reversal window. Retire old resources only under separate authority after acceptance and retention checks.
+For handoff include source, locked dependencies, configuration schema, build and runtime instructions, permitted data export, component terms, external dependencies and recovery guide. Provision fresh access at the destination. Verify a clean build, relevant data and user journeys without NightShift. Reconcile final writes, switch traffic and retain a reversal window. Retire old resources only with distinct authorization. When independent handoff is required, a failed export keeps the engagement incomplete even if the live service is healthy.

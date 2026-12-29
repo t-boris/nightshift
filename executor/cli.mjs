@@ -1,0 +1,232 @@
+#!/usr/bin/env node
+// Native headless executor (F11). Runs on the owner's computer with the owner's installed tools.
+import { hostname } from 'node:os'
+import { basename, join } from 'node:path'
+import { execFile } from 'node:child_process'
+import { existsSync, rmSync, writeFileSync } from 'node:fs'
+import { assertSafeSite } from '../shared/protocol.mjs'
+import { callService, ExecutorClient, pauseFile, repositoryId } from './client.mjs'
+import { inspectRepository, removeWorktree } from './git.mjs'
+import { acquireLock, ensureHome, readJson, runningPid, writeJson } from './state.mjs'
+
+const USAGE = `Usage: npm run executor -- <command>
+
+  pair <site> <code> [--name <device name>]   Pair this computer with one NightShift service
+  repo add <path> [--name <label>]            Permit a local Git repository
+  repo list                                   Show permitted repositories
+  repo remove <path>                          Withdraw permission
+  start                                       Run the executor in this terminal
+  status [--json] [--tools]                   Show whether it is running and connected
+  pause | resume                              Stop or allow new work. Running work continues
+  stop                                        Stop the running executor
+  worktree list                               Show task worktrees kept on this computer
+  worktree remove <attempt> | --finished      Remove finished worktrees. Task branches stay
+  unpair                                      Forget the pairing on this computer`
+
+const home = ensureHome()
+const files = {
+  pairing: join(home, 'pairing.json'),
+  repositories: join(home, 'repositories.json'),
+  status: join(home, 'status.json')
+}
+
+function option (args, name) {
+  const at = args.indexOf(name)
+  if (at < 0) return undefined
+  const [, value] = args.splice(at, 2)
+  return value
+}
+
+/** Task worktrees known to the journal. Only a finished one that still exists can be removed. */
+function worktrees () {
+  const journal = readJson(join(home, 'journal.json'), null)
+  return Object.values(journal?.invocations ?? {}).filter(i => i.worktree).map(i => ({
+    attempt: i.attempt,
+    task: i.command.number,
+    branch: i.worktree.branch,
+    directory: i.worktree.directory,
+    state: i.state,
+    exists: existsSync(i.worktree.directory),
+    worktree: i.worktree
+  }))
+}
+
+/** Which local agent tools answer a version probe. */
+function probeTools () {
+  const binary = process.env.NIGHTSHIFT_CODEX_BIN || 'codex'
+  return new Promise(resolve => {
+    execFile(binary, ['--version'], { timeout: 5000 }, (error, stdout) => resolve([{
+      name: 'Codex', command: binary, found: !error, version: error ? null : stdout.trim().split('\n')[0]
+    }]))
+  })
+}
+
+async function readStatus (withTools) {
+  const pairing = readJson(files.pairing, null)
+  const pid = runningPid(home)
+  const status = readJson(files.status, {})
+  return {
+    home,
+    running: pid,
+    paired: pairing && { site: pairing.site, name: pairing.name, revoked: pairing.revoked === true },
+    connected: Boolean(pid && status.connected),
+    transport: pid ? status.transport ?? null : null,
+    paused: existsSync(pauseFile(home)),
+    active: pid ? status.active ?? null : null,
+    repositories: readJson(files.repositories, []),
+    worktrees: worktrees().map(({ worktree, ...rest }) => rest),
+    ...(withTools ? { tools: await probeTools() } : {})
+  }
+}
+
+function requirePairing () {
+  const pairing = readJson(files.pairing, null)
+  if (!pairing) throw new Error('Not paired. Run: npm run executor -- pair <site> <code>')
+  if (pairing.revoked) throw new Error(`This device was revoked by ${pairing.site}. Pair again with a new code`)
+  return pairing
+}
+
+const commands = {
+  async pair (args) {
+    const name = option(args, '--name') ?? hostname()
+    const [site, code] = args
+    if (!site || !code) throw new Error(USAGE)
+    const origin = assertSafeSite(site)
+    const existing = readJson(files.pairing, null)
+    if (existing && existing.site !== origin) {
+      throw new Error(`This computer is paired with ${existing.site}. Run unpair before pairing with another site`)
+    }
+    if (existing && !existing.revoked) throw new Error(`Already paired with ${existing.site}`)
+    const result = await callService(origin, '/api/executor/pair', {
+      body: { code, name, platform: `${process.platform} ${process.arch}, Node ${process.versions.node}` }
+    })
+    writeJson(files.pairing, { site: origin, deviceId: result.deviceId, credential: result.credential, name })
+    console.log(`Paired "${name}" with ${origin}`)
+  },
+
+  async repo ([action, ...args]) {
+    const repositories = readJson(files.repositories, [])
+    if (action === 'list') {
+      if (!repositories.length) return console.log('No permitted repositories')
+      for (const r of repositories) console.log(`${r.name}\t${r.path}`)
+      return
+    }
+    const name = option(args, '--name')
+    if (!args[0] || !['add', 'remove'].includes(action)) throw new Error(USAGE)
+    const pairing = requirePairing()
+    const found = await inspectRepository(args[0])
+    const id = repositoryId(pairing.deviceId, found.path)
+    const others = repositories.filter(r => r.path !== found.path)
+    if (action === 'add') {
+      const repository = { name: name ?? basename(found.path), path: found.path, branch: found.branch }
+      // Permit locally only what the service accepted.
+      await callService(pairing.site, '/api/executor/repositories', {
+        credential: pairing.credential,
+        body: { id, name: repository.name, path: repository.path, defaultBranch: repository.branch }
+      })
+      writeJson(files.repositories, [...others, repository])
+      console.log(`Permitted ${found.path}`)
+    } else {
+      writeJson(files.repositories, others)
+      await callService(pairing.site, `/api/executor/repositories/${id}`, { method: 'DELETE', credential: pairing.credential })
+      console.log(`Withdrew ${found.path}`)
+    }
+  },
+
+  async start () {
+    const pairing = requirePairing()
+    const release = acquireLock(home)
+    const client = new ExecutorClient({
+      home, pairing, log: message => console.log(`${new Date().toLocaleTimeString()}  ${message}`)
+    })
+    for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => client.stop())
+    console.log(`Executor running (process ${process.pid}), one slot. Press Ctrl+C to stop`)
+    try {
+      await client.run()
+    } finally {
+      release()
+      console.log('Executor stopped')
+    }
+  },
+
+  async status (args) {
+    const status = await readStatus(args.includes('--tools'))
+    if (args.includes('--json')) return console.log(JSON.stringify(status))
+    const { paired } = status
+    console.log(`Executor:   ${status.running ? `running (process ${status.running})` : 'stopped'}`)
+    console.log(`Paired:     ${paired ? `${paired.site}${paired.revoked ? ' (revoked)' : ''}` : 'no'}`)
+    console.log(`Connected:  ${status.connected ? `yes (${status.transport === 'https' ? 'HTTPS requests' : 'WebSocket'})` : 'no'}`)
+    console.log(`New work:   ${status.paused ? 'paused' : 'accepted'}`)
+    console.log(`Active:     ${status.active ? `task ${status.active.task}` : 'none'}`)
+    console.log(`Permitted:  ${status.repositories.map(r => r.path).join(', ') || 'nothing'}`)
+    console.log(`Worktrees:  ${status.worktrees.filter(w => w.exists).length} kept`)
+    for (const tool of status.tools ?? []) console.log(`${tool.name}:      ${tool.found ? tool.version : 'not found'}`)
+    console.log(`State:      ${home}`)
+  },
+
+  async pause () {
+    writeFileSync(pauseFile(home), '', { mode: 0o600 })
+    console.log('Paused. Running work continues and nothing new starts')
+  },
+
+  async resume () {
+    rmSync(pauseFile(home), { force: true })
+    console.log('New work is accepted again')
+  },
+
+  async worktree ([action, target]) {
+    const known = worktrees()
+    if (action === 'list') {
+      if (!known.some(w => w.exists)) return console.log('No task worktrees are kept')
+      for (const w of known.filter(w => w.exists)) console.log(`${w.attempt}\ttask ${w.task}\t${w.state}\t${w.branch}\t${w.directory}`)
+      return
+    }
+    if (action !== 'remove' || !target) throw new Error(USAGE)
+    const chosen = target === '--finished'
+      ? known.filter(w => w.exists && w.state === 'finished')
+      : known.filter(w => w.attempt === target)
+    if (target !== '--finished' && !chosen.length) throw new Error(`Unknown worktree: ${target}`)
+    let failed = 0
+    for (const w of chosen) {
+      try {
+        // A run that has not reported its end may still be writing there.
+        if (w.state !== 'finished') throw new Error('The task has not finished')
+        await removeWorktree(w.worktree)
+        console.log(`Removed the worktree of task ${w.task}. Branch ${w.branch} is kept`)
+      } catch (error) {
+        failed++
+        console.error(`Kept the worktree of task ${w.task} (${w.directory}): ${error.message}`)
+      }
+    }
+    if (!chosen.length) console.log('No finished worktrees to remove')
+    if (failed) process.exitCode = 1
+  },
+
+  async stop () {
+    const pid = runningPid(home)
+    if (!pid) return console.log('The executor is not running')
+    process.kill(pid, 'SIGTERM')
+    console.log('Stop requested')
+  },
+
+  async unpair () {
+    if (runningPid(home)) throw new Error('Stop the executor first')
+    for (const path of [files.pairing, files.status, files.repositories, join(home, 'journal.json'), pauseFile(home)]) {
+      rmSync(path, { force: true })
+    }
+    console.log('Pairing removed from this computer. Task worktrees are kept')
+  }
+}
+
+const [command, ...args] = process.argv.slice(2)
+try {
+  if (!commands[command]) {
+    console.log(USAGE)
+    process.exitCode = command ? 1 : 0
+  } else {
+    await commands[command](args)
+  }
+} catch (error) {
+  console.error(error.cause?.code === 'ECONNREFUSED' ? 'The service is unreachable' : error.message)
+  process.exitCode = 1
+}

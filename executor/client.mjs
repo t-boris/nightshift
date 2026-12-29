@@ -1,0 +1,505 @@
+// The outbound connection to the paired service: cursors, lease renewal and the one local slot.
+// It runs over a WebSocket, or over authenticated HTTPS requests with the same frames when the upgrade is blocked.
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
+import { EXCHANGE_FRAMES_MAX, CHANNEL_PATH, CLOSE_REVOKED, PROTOCOL_VERSION, assertSafeSite, sha256 } from '../shared/protocol.mjs'
+import { recoverInvocation, Runner } from './runner.mjs'
+import { Journal, readJson, writeJson } from './state.mjs'
+
+const BATCH_EVENTS = 20
+const BATCH_BYTES = 1024 * 1024
+const POLL_WAIT_SECONDS = 20
+// After this many refused upgrades in a row the executor polls, and tries the socket again later.
+const UPGRADE_ATTEMPTS = 2
+const FALLBACK_MS = 5 * 60 * 1000
+const HOUSEKEEPING_MS = 5000
+
+/** The owner's pause switch: a file, so the menu app and the command line share it with a running executor. */
+export const pauseFile = home => join(home, 'paused')
+
+export const repositoryId = (deviceId, path) => `repo_${sha256(`${deviceId}\n${path}`).slice(0, 16)}`
+
+export class ServiceError extends Error {
+  constructor (status, message) {
+    super(message)
+    this.status = status
+  }
+}
+
+export async function callService (site, path, { method = 'POST', credential, body, timeoutMs = 10000, signal } = {}) {
+  const timeout = AbortSignal.timeout(timeoutMs)
+  const response = await fetch(assertSafeSite(site) + path, {
+    method,
+    redirect: 'error',
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    headers: {
+      ...(body ? { 'content-type': 'application/json' } : {}),
+      ...(credential ? { authorization: `Bearer ${credential}` } : {})
+    },
+    body: body ? JSON.stringify(body) : undefined
+  })
+  const result = await response.json().catch(() => ({}))
+  if (!response.ok) throw new ServiceError(response.status, result.error || `The service answered ${response.status}`)
+  return result
+}
+
+export class ExecutorClient {
+  #socket = null
+  #welcomed = false
+  #sentThrough = 0
+  #stopped = false
+  #runner = null
+  #working = null
+  #deadline = 0
+  #leaseSeconds = 60
+  #leaseRequests = new Map()
+  #leaseRequestId = 0
+  #timers = []
+  #failures = 0
+  #wakeReconnect = null
+  // HTTPS fallback state
+  #polling = false
+  #outgoing = []
+  #pumping = false
+  #pollAbort = null
+  #refusedUpgrades = 0
+  #fallbackUntil = 0
+  #transport = null
+  #accepting = null
+
+  constructor ({ home, pairing, log = console.log }) {
+    this.home = home
+    this.pairing = pairing
+    this.log = log
+    this.journal = new Journal(home, pairing.deviceId)
+    this.journal.onAppend(() => this.#flush())
+  }
+
+  #repositories () { return readJson(join(this.home, 'repositories.json'), []) }
+
+  #status (changes = {}) {
+    writeJson(join(this.home, 'status.json'), {
+      pid: process.pid,
+      connected: this.#welcomed,
+      transport: this.#welcomed ? this.#transport : null,
+      paused: this.#paused(),
+      active: this.#runner ? { attempt: this.#runner.attempt, task: this.#runner.invocation.command.number } : null,
+      updatedAt: new Date().toISOString(),
+      ...changes
+    })
+  }
+
+  /** Connect and serve until stopped or revoked. */
+  async run () {
+    // Invocations launched by a previous process are reported, never relaunched.
+    for (const invocation of this.journal.invocations()) {
+      if (invocation.state === 'launched') await recoverInvocation(this.journal, invocation)
+    }
+    this.#status()
+    this.#timers.push(setInterval(() => this.#watch(), 250))
+    this.#timers.push(setInterval(() => this.#housekeeping(), HOUSEKEEPING_MS))
+    while (!this.#stopped) {
+      try {
+        await this.#session()
+      } catch (error) {
+        if (error.status === 403) this.#revoked()
+        else if (error.status === 401) {
+          this.log('The service does not know this device. Unpair and pair again')
+          this.stop()
+        } else this.log(`Connection failed: ${error.message}`)
+      }
+      if (this.#stopped) break
+      const delay = Math.min(15000, 500 * 2 ** Math.min(this.#failures++, 5)) * (0.5 + Math.random())
+      await new Promise(resolve => {
+        const timer = setTimeout(resolve, delay)
+        this.#wakeReconnect = () => { clearTimeout(timer); resolve() }
+      })
+    }
+    this.#runner?.stop('shutdown')
+    await this.#working
+    this.#timers.forEach(clearInterval)
+    this.#disconnect()
+    this.#welcomed = false
+    this.#status({ pid: null })
+  }
+
+  stop () {
+    if (this.#stopped) return
+    this.#stopped = true
+    // Withdraw the slot first, so that nothing new is assigned while the last events go out.
+    if (this.#welcomed && this.#accepting) {
+      this.#accepting = false
+      this.#send({ type: 'availability', accepting: false })
+    }
+    this.#runner?.stop('shutdown')
+    // Give the last events a chance to reach the service before closing.
+    const close = () => { this.#disconnect(); this.#wakeReconnect?.() }
+    Promise.resolve(this.#working).then(() => setTimeout(close, 500))
+  }
+
+  #isRevoked = false
+
+  #revoked () {
+    if (this.#isRevoked) return
+    this.#isRevoked = true
+    this.log('This device has been revoked. Stopping')
+    writeJson(join(this.home, 'pairing.json'), { ...this.pairing, revoked: true })
+    this.#runner?.stop('revoked')
+    this.#stopped = true
+    this.#disconnect()
+    this.#wakeReconnect?.()
+  }
+
+  #disconnect () {
+    this.#socket?.close()
+    this.#pollAbort?.abort()
+  }
+
+  #paused () { return existsSync(pauseFile(this.home)) }
+
+  /** `websocket`, `https` or `auto`: try the socket and poll only while it is refused. */
+  #mode () {
+    const forced = process.env.NIGHTSHIFT_TRANSPORT
+    if (forced === 'websocket' || forced === 'https') return forced
+    return performance.now() < this.#fallbackUntil ? 'https' : 'websocket'
+  }
+
+  async #session () {
+    const { site, credential } = this.pairing
+    // The credential is checked first. An authentication failure never leads to another transport.
+    const { token } = await callService(site, '/api/executor/token', { credential })
+    await this.#syncRepositories()
+    if (this.#stopped) return
+    if (this.#mode() === 'https') return this.#pollSession()
+    const welcomed = await this.#socketSession(token)
+    if (welcomed) {
+      this.#refusedUpgrades = 0
+    } else if (!this.#stopped && process.env.NIGHTSHIFT_TRANSPORT !== 'websocket' &&
+        ++this.#refusedUpgrades >= UPGRADE_ATTEMPTS) {
+      this.log('The WebSocket upgrade is blocked. Using HTTPS requests instead')
+      this.#refusedUpgrades = 0
+      this.#fallbackUntil = performance.now() + FALLBACK_MS
+      this.#failures = 0
+    }
+  }
+
+  /** Serve one WebSocket connection until it closes. Resolves to whether the service welcomed it. */
+  #socketSession (token) {
+    const socket = new WebSocket(assertSafeSite(this.pairing.site).replace(/^http/, 'ws') + CHANNEL_PATH,
+      { headers: { authorization: `Bearer ${token}` } })
+    this.#socket = socket
+    this.#transport = 'websocket'
+    let welcomed = false
+    return new Promise(resolve => {
+      socket.addEventListener('open', () => {
+        if (this.#stopped) return socket.close()
+        this.#accepting = !this.#paused()
+        this.#send({
+          type: 'hello', version: PROTOCOL_VERSION, commandsThrough: this.journal.commandsThrough,
+          accepting: this.#accepting
+        })
+      })
+      socket.addEventListener('message', event => {
+        try {
+          this.#receive(JSON.parse(event.data))
+          welcomed ||= this.#welcomed
+        } catch (error) {
+          this.log(`Could not handle a message: ${error.message}`)
+          socket.close()
+        }
+      })
+      let finished = false
+      const finish = code => {
+        if (finished) return
+        finished = true
+        if (this.#socket === socket) this.#socket = null
+        this.#ended()
+        if (code === CLOSE_REVOKED) this.#revoked()
+        resolve(welcomed)
+      }
+      // A refused upgrade is reported as an error only, with no close event.
+      socket.addEventListener('error', () => { if (socket.readyState !== WebSocket.OPEN) finish() })
+      socket.addEventListener('close', event => finish(event.code))
+    })
+  }
+
+  /** The end of a connection of either kind. Unanswered lease requests fail closed. */
+  #ended () {
+    if (this.#welcomed) this.log('Disconnected from the service')
+    this.#welcomed = false
+    this.#leaseRequests.forEach(({ resolve }) => resolve(null))
+    this.#leaseRequests.clear()
+    this.#status()
+  }
+
+  /**
+   * The HTTPS fallback. Reports, acknowledgments and renewals go out as they arise.
+   * A second request waits for commands. Both carry the device credential and the command cursor.
+   */
+  async #pollSession () {
+    const abort = new AbortController()
+    this.#pollAbort = abort
+    this.#polling = true
+    this.#outgoing = []
+    this.#transport = 'https'
+    const forced = process.env.NIGHTSHIFT_TRANSPORT === 'https'
+    try {
+      this.#accepting = !this.#paused()
+      await this.#exchange('/api/executor/events', { hello: true, accepting: this.#accepting }, [], abort.signal)
+      while (!this.#stopped && this.#welcomed && (forced || performance.now() < this.#fallbackUntil)) {
+        await this.#exchange('/api/executor/poll', { wait: POLL_WAIT_SECONDS }, [], abort.signal)
+      }
+    } catch (error) {
+      if (!abort.signal.aborted) throw error
+    } finally {
+      this.#polling = false
+      this.#pollAbort = null
+      abort.abort()
+      // Best effort: without it the service notices the absence when the last poll expires.
+      await this.#exchange('/api/executor/events', {}, [{ type: 'bye' }]).catch(() => {})
+      this.#ended()
+    }
+  }
+
+  async #exchange (path, extra, frames, signal) {
+    const reply = await callService(this.pairing.site, path, {
+      credential: this.pairing.credential,
+      signal,
+      timeoutMs: ((extra.wait ?? 0) + 15) * 1000,
+      body: { version: PROTOCOL_VERSION, commandsThrough: this.journal.commandsThrough, ...extra, frames }
+    })
+    for (const frame of reply.frames ?? []) this.#receive(frame)
+  }
+
+  /** Post queued frames in order, one request at a time. A failure ends the session; the cursors recover the rest. */
+  async #pump () {
+    if (this.#pumping) return
+    this.#pumping = true
+    const abort = this.#pollAbort
+    try {
+      while (this.#polling && this.#outgoing.length && abort === this.#pollAbort) {
+        const frames = []
+        let bytes = 0
+        while (this.#outgoing.length) {
+          const size = Buffer.byteLength(JSON.stringify(this.#outgoing[0]))
+          if (frames.length && (bytes + size > BATCH_BYTES || frames.length >= EXCHANGE_FRAMES_MAX)) break
+          frames.push(this.#outgoing.shift())
+          bytes += size
+        }
+        await this.#exchange('/api/executor/events', {}, frames, abort.signal)
+      }
+    } catch (error) {
+      if (error.status === 403) this.#revoked()
+      else if (!abort?.signal.aborted) this.log(`Connection failed: ${error.message}`)
+      abort?.abort()
+    } finally {
+      this.#pumping = false
+    }
+  }
+
+  async #syncRepositories () {
+    for (const repository of this.#repositories()) {
+      try {
+        await callService(this.pairing.site, '/api/executor/repositories', {
+          credential: this.pairing.credential,
+          body: {
+            id: repositoryId(this.pairing.deviceId, repository.path),
+            name: repository.name,
+            path: repository.path,
+            defaultBranch: repository.branch
+          }
+        })
+      } catch (error) {
+        if (error.status !== 400 && error.status !== 409) throw error
+        this.log(`The service refused repository ${repository.path}: ${error.message}`)
+      }
+    }
+  }
+
+  #send (frame) {
+    if (this.#socket?.readyState === WebSocket.OPEN) this.#socket.send(JSON.stringify(frame))
+    else if (this.#polling) {
+      this.#outgoing.push(frame)
+      this.#pump()
+    }
+  }
+
+  #flush () {
+    if (!this.#welcomed) return
+    const unsent = this.journal.pending.filter(e => e.seq > this.#sentThrough)
+    let events = []
+    let bytes = 0
+    const sendBatch = () => {
+      if (!events.length) return
+      this.#send({ type: 'events', events })
+      this.#sentThrough = events.at(-1).seq
+      events = []
+      bytes = 0
+    }
+    for (const event of unsent) {
+      const size = Buffer.byteLength(JSON.stringify(event))
+      if (events.length >= BATCH_EVENTS || bytes + size > BATCH_BYTES) sendBatch()
+      events.push(event)
+      bytes += size
+    }
+    sendBatch()
+  }
+
+  #receive (frame) {
+    switch (frame.type) {
+      case 'welcome':
+        this.#welcomed = true
+        this.#failures = 0
+        this.#leaseSeconds = frame.leaseSeconds
+        this.#sentThrough = frame.eventsAckedThrough
+        this.journal.acknowledge(frame.eventsAckedThrough)
+        this.log(`Connected to ${this.pairing.site}${this.#transport === 'https' ? ' over HTTPS requests' : ''}`)
+        this.#flush()
+        this.#status()
+        if (this.#runner) this.#renew()
+        this.#next()
+        break
+      case 'command': {
+        const fresh = this.journal.acceptCommand(frame)
+        this.#send({ type: 'ack', stream: 'commands', through: this.journal.commandsThrough })
+        if (fresh) this.#command(frame)
+        break
+      }
+      case 'ack':
+        if (frame.stream === 'events') this.journal.acknowledge(frame.through)
+        break
+      case 'replay':
+        this.#sentThrough = frame.from - 1
+        this.#flush()
+        break
+      case 'lease': {
+        const request = this.#leaseRequests.get(frame.request)
+        this.#leaseRequests.delete(frame.request)
+        request?.resolve(frame)
+        break
+      }
+      case 'conflict':
+        this.log(`The service reported a conflicting event ${frame.id}`)
+        break
+      case 'revoked':
+        this.#revoked()
+        break
+    }
+  }
+
+  #command (command) {
+    const invocation = this.journal.invocation(command.attempt)
+    if (!invocation) return
+    const current = this.#runner?.attempt === command.attempt ? this.#runner : null
+    if (command.op === 'start') {
+      this.#next()
+    } else if (command.generation !== invocation.generation) {
+      return
+    } else if (command.op === 'cancel') {
+      this.journal.update(command.attempt, { cancelRequested: true })
+      if (current) current.stop('cancel')
+      else if (invocation.state === 'accepted') this.#decline(invocation, 'cancelled', 'Cancelled before it started')
+    } else if (command.op === 'answer') {
+      if (current) current.answer(command)
+      else this.journal.append(command.attempt, command.generation, 'approval_resolved', { question: command.question, applied: false })
+    }
+  }
+
+  #decline (invocation, status, reason) {
+    this.journal.append(invocation.attempt, invocation.generation, 'finished',
+      { status, reason, invocation: invocation.invocation })
+    this.journal.update(invocation.attempt, { state: 'finished' })
+  }
+
+  /** Ask the service to extend authority. The deadline is measured from when the request was sent. */
+  async #requestLease (invocation) {
+    const request = ++this.#leaseRequestId
+    const sentAt = performance.now()
+    const reply = await new Promise(resolve => {
+      const timer = setTimeout(() => resolve(null), 10000)
+      this.#leaseRequests.set(request, { resolve: value => { clearTimeout(timer); resolve(value) } })
+      this.#send({ type: 'renew', attempt: invocation.attempt, generation: invocation.generation, request })
+    })
+    return reply && { ok: reply.ok, deadline: sentAt + reply.ttlSeconds * 1000 }
+  }
+
+  async #renew () {
+    const runner = this.#runner
+    if (!runner || !this.#welcomed) return
+    this.#lastRenewal = performance.now()
+    const lease = await this.#requestLease(runner.invocation)
+    if (!lease || this.#runner !== runner) return
+    if (!lease.ok) runner.stop('lease')
+    else this.#deadline = Math.max(this.#deadline, lease.deadline)
+  }
+
+  #lastRenewal = 0
+
+  #authorized = () => performance.now() < this.#deadline - Math.min(2000, this.#leaseSeconds * 100)
+
+  #watch () {
+    const accepting = !this.#paused()
+    if (this.#welcomed && !this.#stopped && accepting !== this.#accepting) {
+      this.#accepting = accepting
+      this.#send({ type: 'availability', accepting })
+      this.log(accepting ? 'Accepting new work again' : 'Paused: running work continues, nothing new starts')
+      this.#status()
+    }
+    if (!this.#runner) return
+    if (!this.#authorized()) this.#runner.stop('lease')
+    else if (performance.now() - this.#lastRenewal >= this.#leaseSeconds * 250) this.#renew()
+  }
+
+  /** Report task worktrees that no longer exist, so the site stops pointing at them. */
+  #housekeeping () {
+    for (const invocation of this.journal.invocations()) {
+      const directory = invocation.worktree?.directory
+      if (invocation.state !== 'finished' || !directory || invocation.worktreeGone || existsSync(directory)) continue
+      this.journal.append(invocation.attempt, invocation.generation, 'worktree_removed', {})
+      this.journal.update(invocation.attempt, { worktreeGone: true })
+    }
+  }
+
+  /** Fill the single slot with the next accepted invocation, after a fresh authority check. */
+  #next () {
+    if (this.#working || this.#stopped || !this.#welcomed) return
+    const invocation = this.journal.invocations().find(i => i.state === 'accepted')
+    if (!invocation) return
+    this.#working = this.#execute(invocation)
+      .catch(error => this.log(`Task failed unexpectedly: ${error.message}`))
+      .finally(() => {
+        this.#working = null
+        this.#runner = null
+        this.#status()
+        this.#next()
+      })
+  }
+
+  async #execute (invocation) {
+    const lease = await this.#requestLease(invocation)
+    if (!lease) return new Promise(resolve => setTimeout(resolve, 1000))
+    // Re-read: a cancellation may have arrived while waiting.
+    if (this.journal.invocation(invocation.attempt).state !== 'accepted') return
+    if (!lease.ok) return this.#decline(invocation, 'interrupted', 'The lease expired before the task could start')
+    if (this.#stopped) return this.#decline(invocation, 'interrupted', 'The executor was stopped before the task started')
+    const repository = this.#repositories()
+      .find(r => repositoryId(this.pairing.deviceId, r.path) === invocation.command.repository)
+    // The local list is the authority on what may be touched. Paths sent by the service are never used.
+    if (!repository) return this.#decline(invocation, 'failed', 'This computer does not permit that repository')
+
+    // The attempt id names a directory, so only the expected form is accepted.
+    if (!/^att_[A-Za-z0-9_-]+$/.test(invocation.attempt)) {
+      return this.#decline(invocation, 'failed', 'Malformed attempt id')
+    }
+
+    this.#deadline = lease.deadline
+    this.#lastRenewal = performance.now()
+    this.#runner = new Runner({
+      journal: this.journal, invocation, repository, home: this.home, authorized: this.#authorized
+    })
+    this.#status()
+    this.log(`Starting task ${invocation.command.number} in ${repository.path}`)
+    await this.#runner.run()
+    this.log(`Task ${invocation.command.number} ended`)
+  }
+}

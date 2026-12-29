@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 370" width="1000" height="370" role="img">
+<title>From chat to acceptance test</title>
+<rect x="0" y="0" width="1000" height="370" rx="18" fill="#F1F4FC" stroke="none" stroke-width="1"/>
+<rect x="35" y="28" width="930" height="68" rx="12" fill="#FFFFFF" stroke="none" stroke-width="1"/>
+<text x="61" y="69.14" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="21.00" font-weight="700" fill="#5444B6">M41   Lee</text>
+<text x="234" y="69.48" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="400" fill="#141C39">Is the selector enough?</text>
+<rect x="35" y="109" width="930" height="68" rx="12" fill="#FFFFFF" stroke="none" stroke-width="1"/>
+<text x="61" y="150.14" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="21.00" font-weight="700" fill="#5444B6">M42   Jo</text>
+<text x="234" y="150.48" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="400" fill="#141C39">What about a direct link?</text>
+<rect x="35" y="190" width="930" height="68" rx="12" fill="#BCB9FF" stroke="none" stroke-width="1"/>
+<text x="61" y="231.14" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="21.00" font-weight="700" fill="#5444B6">T1    AI</text>
+<text x="234" y="231.48" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="400" fill="#141C39">Test store B as manager A.</text>
+<rect x="35" y="271" width="930" height="68" rx="12" fill="#74F2CF" stroke="none" stroke-width="1"/>
+<text x="61" y="312.14" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="21.00" font-weight="700" fill="#5444B6">AC3   Maya</text>
+<text x="234" y="312.48" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="400" fill="#141C39">Approved. Add the denial test.</text>
+</svg>

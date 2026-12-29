@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>F05 · Projects, invitations and overlapping teams</title><style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6fa;color:#14233f;font:15px/1.5 system-ui,sans-serif}button,input{font:inherit}button{cursor:pointer;border:0;border-radius:9px;padding:10px 15px;font-weight:600;background:#e8eef7;color:inherit}button:hover{filter:brightness(.96)}header{background:#121e38;color:white}header div,main{width:min(1080px,92%);margin:auto}header div{display:flex;align-items:center;gap:14px;padding:15px 0}header strong{font-size:19px;letter-spacing:-.5px}header span{color:#9caecc}header small{margin-left:auto;color:#80ebcf;letter-spacing:.09em;font-weight:700}main{padding:30px 0 50px}nav,footer,.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}nav{margin-bottom:12px}nav button{font-size:13px;padding:7px 13px}nav .selected{background:#23375e;color:white}h1{font-size:clamp(26px,3.3vw,39px);line-height:1.16;letter-spacing:-.04em;margin:12px 0 24px}h2{font-size:19px;margin:0 0 12px;letter-spacing:-.02em}small,.label{font-size:12px;letter-spacing:.075em;font-weight:700;text-transform:uppercase;color:#516582}
+.grid{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:18px;align-items:start}
+section,aside,details{border:1px solid #dce4ef;border-radius:18px;background:white;padding:24px;min-width:0;box-shadow:0 7px 15px #21385704;overflow-wrap:anywhere}
+aside{background:#152643;color:#eff5ff}aside .label{color:#88eacf}aside h2{font-size:23px;line-height:1.26;margin-top:12px}aside p{color:#bfd0ed}aside.warn{background:#482e26}aside.warn .label{color:#ffcf91}
+.item{display:grid;grid-template-columns:2fr 3fr;align-items:center;gap:16px;padding:15px 0;border-top:1px solid #e6edf5}.item span{color:#526987;font-size:14px}.item b{font-weight:600}.chat .item{display:block;margin:10px 0;background:#edf2fd;padding:14px 16px;border-radius:4px 16px 16px 16px;border:0;max-width:92%}.chat .item:nth-child(2){margin-left:auto;background:#def9ef}.chat span{display:block;font-size:12px;margin-bottom:4px}.money .item b{font-variant-numeric:tabular-nums;text-align:right;font-size:20px}.path{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:16px 0;gap:5px}.path button{background:#f0f3fa;font-size:13px;font-weight:500;text-align:left;padding:12px;overflow-wrap:anywhere}.path button.active{background:#cef5e9;color:#06554d}.path svg{display:block;width:100%;height:22px;margin-bottom:7px}
+footer{margin-top:20px}.primary{color:white;background:#3054ca}input{border-radius:8px;border:1px solid #b9c8df;padding:10px;color:inherit;min-width:0;width:100%;background:white}details{margin-top:18px;font-size:14px}summary{cursor:pointer;font-weight:650}aside button{background:#ffffff20;color:white;font-size:13px}.extra{display:none}#note{font-size:14px;margin:12px 0;color:#355672;overflow-wrap:anywhere}
+@media(max-width:720px){main{padding:18px 0}.grid{grid-template-columns:minmax(0,1fr)}section,aside,details{padding:17px}header span{display:none}.path button{padding:8px;font-size:12px}.item{grid-template-columns:minmax(0,1fr);gap:4px}.money .item b{text-align:left}button{max-width:100%}}
+</style>
+<header><div><svg width="30" height="30" viewBox="0 0 32 32"><rect width="32" height="32" rx="10" fill="#75ecd4"/><path d="M8 23V9l16 14V9" stroke="#142542" stroke-width="4" fill="none" stroke-linejoin="round"/></svg><strong>NightShift</strong><span>/ &nbsp; Workspace</span><small>F05 &nbsp;·&nbsp; UI preview</small></div></header>
+<main><nav aria-label="Simulated states"><button data-i="0">Check scope</button><button data-i="1">Ready</button><button data-i="2">Needs attention</button><button data-i="3">Result</button></nav>
+<h1>Projects, invitations and overlapping teams</h1>
+<div class="grid"><section><div class="bar"><div class="label">Workspace &nbsp; / &nbsp; Example workspace</div></div>
+<div class="path"><button data-stage="0"><svg viewBox="0 0 100 22" aria-hidden="true"><path d="M14 11 H98" stroke="#aebfdb" stroke-width="2"/><circle cx="11" cy="11" r="10" fill="#243f6d"/><text x="11" y="15" text-anchor="middle" font-size="12" fill="white">1</text></svg>Create Retail</button><button data-stage="1"><svg viewBox="0 0 100 22" aria-hidden="true"><path d="M14 11 H98" stroke="#aebfdb" stroke-width="2"/><circle cx="11" cy="11" r="10" fill="#243f6d"/><text x="11" y="15" text-anchor="middle" font-size="12" fill="white">2</text></svg>Invite Atlas team</button><button data-stage="3"><svg viewBox="0 0 100 22" aria-hidden="true"><path d="M14 11 H98" stroke="#aebfdb" stroke-width="2"/><circle cx="11" cy="11" r="10" fill="#243f6d"/><text x="11" y="15" text-anchor="middle" font-size="12" fill="white">3</text></svg>Review effective members</button></div>
+<div class="table"><div class="item"><span>Project visibility</span><b id="r0">Private</b></div><div class="item"><span>Direct invite</span><b id="r1">Jo · developer</b></div><div class="item"><span>Team invitation</span><b id="r2">Atlas · 4 members</b></div></div>
+
+<div id="note" role="status"></div><footer><button class="primary" id="action"></button><button id="block">Simulate issue</button><button id="reset">Reset</button></footer></section>
+<aside aria-live="polite"><div class="label" id="marker"></div><h2 id="headline"></h2><p id="message"></p><button id="inspect">Inspect scenario ↓</button></aside></div>
+<details><summary>Review scenario and boundary conditions</summary><p>Give Jo direct and team access, remove one path and then the other. Verify both search and direct project URLs after each change.</p><p>When one grant is withdrawn, recompute remaining access through all other teams and direct invitations. Disclose the surviving path only to authorized viewers.</p><small>Illustration only · No external actions or saved changes</small></details>
+</main><script>
+const steps=["Create Retail","Invite Atlas team","Review effective members"], labels=["Check scope","Ready","Needs attention","Result"], goal="A project owner needs to invite an individual or several teams while keeping unrelated personal work private.", guard="When one grant is withdrawn, recompute remaining access through all other teams and direct invitations. Disclose the surviving path only to authorized viewers.", example="Give Jo direct and team access, remove one path and then the other. Verify both search and direct project URLs after each change.", items=["Project visibility=Private","Direct invite=Jo · developer","Team invitation=Atlas · 4 members","Invite expired","Access paths updated"], get=id=>document.getElementById(id)
+let state=1
+function render(i){
+state=i
+document.querySelectorAll('[data-i]').forEach(b=>{b.classList.toggle('selected',+b.dataset.i===i);b.setAttribute('aria-pressed',+b.dataset.i===i)})
+document.querySelectorAll('[data-stage]').forEach(b=>b.classList.toggle('active',+b.dataset.stage===(i===2?1:i)))
+get('marker').textContent='0'+(i+1)+' / '+labels[i]
+get('headline').textContent=[steps[0],steps[1],items[3],items[4]][i]
+get('message').textContent=[goal,goal,guard,example][i]
+get('note').textContent=i===2?items[3]:i===3?items[4]:''
+if(i===3&&get('reply')?.value)get('note').textContent+=' · '+get('reply').value
+document.querySelector('aside').classList.toggle('warn',i===2)
+get('action').textContent=[steps[1],"Review effective members",'Review again','Restart example'][i]
+get('r2').previousElementSibling.textContent=i===3?'Outcome':items[2].split('=')[0]
+get('r2').textContent=i===3?items[4]:items[2].split('=')[1]
+}
+document.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>render(+b.dataset.i))
+document.querySelectorAll('[data-stage]').forEach(b=>b.onclick=()=>render(+b.dataset.stage))
+get('action').onclick=()=>render([1,3,1,0][state])
+get('reset').onclick=()=>location.reload()
+get('block').onclick=()=>render(2)
+get('inspect').onclick=()=>{const d=document.querySelector('details');d.open=true;d.scrollIntoView({behavior:'smooth'})}
+if(get('share'))get('share').oninput=e=>{const n=e.target.value;steps[1]='Offer '+n+'% to Retail';items[4]=n/10+' slots available';document.querySelector('[data-stage="1"]').lastChild.nodeValue=steps[1];get('r1').textContent=n+'% · '+n/10+' of 10 slots';render(1)}
+if(get('email'))get('email').oninput=e=>get('r0').textContent=e.target.value
+if(get('decline'))get('decline').onclick=()=>{render(2);get('headline').textContent='Command declined';get('message').textContent='Request 19 closed. No role tests were started.';get('note').textContent='Denied by operator'}
+render(1)
+</script></html>

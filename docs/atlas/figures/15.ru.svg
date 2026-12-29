@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 370" width="1000" height="370" role="img">
+<title>Рабочее место оператора</title>
+<rect x="0" y="0" width="1000" height="370" rx="18" fill="#F1F4FC" stroke="none" stroke-width="1"/>
+<rect x="28" y="18" width="944" height="334" rx="16" fill="#10162F" stroke="none" stroke-width="1"/>
+<circle cx="57" cy="47" r="6" fill="#FFBF83" stroke="none" stroke-width="1"/>
+<circle cx="80" cy="47" r="6" fill="#BCB9FF" stroke="none" stroke-width="1"/>
+<circle cx="103" cy="47" r="6" fill="#74F2CF" stroke="none" stroke-width="1"/>
+<text x="146" y="53.46" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="19.00" font-weight="700" fill="#FFFFFF">NightShift    /    Retail    /    F17    /    R9</text>
+<text x="943" y="52.44" text-anchor="end" font-family="Arial,Liberation Sans,sans-serif" font-size="16.00" font-weight="700" fill="#74F2CF">МАКЕТ</text>
+<rect x="51" y="83" width="224" height="242" rx="9" fill="#262E58" stroke="none" stroke-width="1"/>
+<text x="77" y="117.46" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="19.00" font-weight="700" fill="#FFFFFF">План   P1</text>
+<text x="77" y="160.46" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="19.00" font-weight="700" fill="#FFFFFF">Экран    OK</text>
+<rect x="62" y="179" width="201" height="35" rx="5" fill="#5444B6" stroke="none" stroke-width="1"/>
+<text x="77" y="203.46" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="19.00" font-weight="700" fill="#FFFFFF">API    /    AC3</text>
+<text x="77" y="246.46" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="19.00" font-weight="700" fill="#BCB9FF">Проверка</text>
+<text x="77" y="289.46" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="19.00" font-weight="700" fill="#BCB9FF">Выпуск</text>
+<text x="308" y="119.14" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="21.00" font-weight="700" fill="#FFBF83">Нужно решение    /    Майя</text>
+<text x="308" y="169.50" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="25.00" font-weight="700" fill="#FFFFFF">API вернул данные магазина B.</text>
+<text x="308" y="211.14" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="21.00" font-weight="400" fill="#FFFFFF">Применить проверку роли и повторить AC3?</text>
+<text x="308" y="252.12" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="700" fill="#BCB9FF">API    /    USD 0.130   →   0.170     ·     max 0.200</text>
+<rect x="306" y="272" width="250" height="50" rx="12" fill="#FFFFFF" stroke="#CFD7EA" stroke-width="2"/>
+<text x="431.0" y="304.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">Доказательства</text>
+<rect x="576" y="272" width="265" height="50" rx="12" fill="#74F2CF" stroke="none" stroke-width="2"/>
+<text x="708.5" y="304.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">Утвердить P2</text>
+</svg>

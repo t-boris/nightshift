@@ -1,0 +1,147 @@
+// Settings window of the menu bar app. It only calls the executor program and shows what it answers.
+const { invoke } = window.__TAURI__.core
+const $ = id => document.getElementById(id)
+const REFRESH_MS = 2000
+
+let status = null
+let tools = null
+let busy = false
+
+function el (tag, attributes = {}, ...children) {
+  const node = document.createElement(tag)
+  for (const [name, value] of Object.entries(attributes)) {
+    if (name === 'onclick') node.addEventListener('click', value)
+    else if (value !== false && value != null) node.setAttribute(name, value === true ? '' : value)
+  }
+  node.append(...children.flat().filter(c => c !== null && c !== undefined && c !== false))
+  return node
+}
+
+const cli = (...args) => invoke('cli', { args })
+
+function say (text, bad = true) {
+  $('message').hidden = !text
+  $('message').textContent = text
+  $('message').className = bad ? 'error' : 'note'
+}
+
+/** Run one executor command, show what it said and refresh. */
+async function run (args, { quiet = false } = {}) {
+  if (busy) return false
+  busy = true
+  document.body.classList.add('busy')
+  try {
+    const result = await cli(...args)
+    const text = (result.code ? result.stderr || result.stdout : result.stdout).trim()
+    if (result.code || !quiet) say(text, result.code !== 0)
+    return result.code === 0
+  } catch (error) {
+    say(String(error))
+    return false
+  } finally {
+    busy = false
+    document.body.classList.remove('busy')
+    await refresh()
+  }
+}
+
+function stateLine (s) {
+  if (!s.paired) return ['Not paired', 'waiting']
+  if (s.paired.revoked) return ['Revoked by the site', 'bad']
+  if (!s.running) return ['Stopped', 'muted']
+  if (!s.connected) return ['Site unreachable', 'waiting']
+  if (s.active) return [`Working on task ${s.active.task}`, 'accent']
+  if (s.paused) return ['Paused', 'waiting']
+  return ['Ready', 'good']
+}
+
+function render () {
+  const s = status
+  const [label, tone] = stateLine(s)
+  $('state').textContent = label
+  $('state').className = `badge ${tone}`
+  const usable = s.paired && !s.paired.revoked
+  $('summary').textContent = !s.paired
+    ? 'Pair this computer with your NightShift site to begin.'
+    : s.running
+      ? `The executor is running${s.connected ? ` and connected${s.transport === 'https' ? ' over HTTPS requests' : ''}` : ', waiting for the site'}. One task at a time.`
+      : 'The executor is stopped. The site cannot give this computer any work.'
+  $('toggle').textContent = s.running ? 'Stop executor' : 'Start executor'
+  $('toggle').disabled = !usable && !s.running
+  $('pause').textContent = s.paused ? 'Resume new work' : 'Pause new work'
+  $('cockpit').disabled = !s.paired
+
+  $('paired').hidden = !s.paired
+  $('pair-form').hidden = Boolean(usable)
+  if (s.paired) {
+    $('site').textContent = s.paired.revoked ? `${s.paired.site} (revoked: pair again with a new code)` : s.paired.site
+    $('device').textContent = s.paired.name
+    if (s.paired.revoked) $('pair-site').value = s.paired.site
+  }
+  $('unpair').disabled = Boolean(s.running)
+
+  $('folders').replaceChildren(...(s.repositories.length
+    ? s.repositories.map(r => el('li', {},
+        el('div', {}, el('strong', {}, r.name), el('small', {}, r.path)),
+        el('button', { class: 'plain danger', onclick: () => run(['repo', 'remove', r.path]) }, 'Remove')))
+    : [el('li', { class: 'hint' }, 'No folder is permitted yet.')]))
+  $('add-folder').disabled = !usable
+
+  const kept = s.worktrees.filter(w => w.exists)
+  $('worktrees').replaceChildren(...(kept.length
+    ? kept.map(w => el('li', {},
+        el('div', {}, el('strong', {}, `Task ${w.task}`), ` ${w.state === 'finished' ? 'finished' : 'in progress'}`,
+          el('small', {}, `${w.branch} · ${w.directory}`)),
+        w.state === 'finished' &&
+          el('button', { class: 'plain', onclick: () => run(['worktree', 'remove', w.attempt]) }, 'Remove')))
+    : [el('li', { class: 'hint' }, 'Nothing is kept.')]))
+  $('clean').disabled = !kept.some(w => w.state === 'finished')
+  $('home').textContent = `State: ${s.home}`
+}
+
+function renderTools () {
+  $('tools').replaceChildren(...(tools ?? []).map(t => el('li', {},
+    el('div', {}, el('strong', {}, t.name),
+      el('small', {}, t.found ? t.version : `Not found. Install it and sign in, then check again (${t.command})`)),
+    el('span', { class: `badge ${t.found ? 'good' : 'bad'}` }, t.found ? 'available' : 'missing'))))
+}
+
+async function refresh (withTools = false) {
+  try {
+    const result = await cli('status', '--json', ...(withTools ? ['--tools'] : []))
+    if (result.code) return say(result.stderr.trim() || 'The executor program did not answer')
+    status = JSON.parse(result.stdout)
+    if (status.tools) { tools = status.tools; renderTools() }
+    render()
+  } catch (error) {
+    say(String(error))
+  }
+}
+
+$('toggle').addEventListener('click', async () => {
+  if (status?.running) return run(['stop'], { quiet: true })
+  say('')
+  try {
+    await invoke('start_executor')
+  } catch (error) {
+    say(String(error))
+  }
+  refresh()
+})
+$('pause').addEventListener('click', () => run([status?.paused ? 'resume' : 'pause'], { quiet: true }))
+$('cockpit').addEventListener('click', () => invoke('open_site', { url: status.paired.site }).catch(e => say(String(e))))
+$('unpair').addEventListener('click', () => run(['unpair']))
+$('pair-form').addEventListener('submit', async event => {
+  event.preventDefault()
+  // A revoked pairing is replaced by the new one for the same site.
+  if (await run(['pair', $('pair-site').value.trim(), $('pair-code').value.trim()])) $('pair-code').value = ''
+})
+$('add-folder').addEventListener('click', async () => {
+  const folder = await invoke('pick_folder')
+  if (folder) run(['repo', 'add', folder])
+})
+$('probe').addEventListener('click', () => refresh(true))
+$('clean').addEventListener('click', () => run(['worktree', 'remove', '--finished']))
+
+refresh(true)
+setInterval(() => { if (!busy) refresh() }, REFRESH_MS)

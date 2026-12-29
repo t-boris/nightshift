@@ -1,0 +1,447 @@
+// The device channel: dispatch and leases (F13), ordered event intake (F14) and the WebSocket session (F76).
+import { acceptUpgrade, rejectUpgrade } from '../shared/websocket.mjs'
+import { EXCHANGE_FRAMES_MAX, canonical, newId, sha256, CHANNEL_PATH, CLOSE_REPLACED, CLOSE_REVOKED, PROTOCOL_VERSION } from '../shared/protocol.mjs'
+import { redeemAccessToken } from './auth.mjs'
+import { transaction } from './db.mjs'
+import { appendCommand } from './tasks.mjs'
+
+const PING_MS = 10000
+// A device counts as connected for this long after its last sign of life.
+const PRESENCE_SECONDS = 30
+const POLL_PRESENCE_SECONDS = 10
+const POLL_WAIT_MAX_SECONDS = 25
+
+/** Give the oldest waiting task to the device if its single slot is free. All or nothing. */
+export async function dispatch (pool, deviceId, leaseSeconds) {
+  return transaction(pool, async db => {
+    const device = await db.query(
+      'SELECT 1 FROM device WHERE id = $1 AND revoked_at IS NULL AND accepting_work FOR UPDATE', [deviceId])
+    if (!device.rowCount) return false
+    const busy = await db.query(`SELECT 1 FROM attempt WHERE device_id = $1 AND state = 'open'`, [deviceId])
+    if (busy.rowCount) return false
+    const { rows: [task] } = await db.query(
+      `SELECT t.* FROM task t JOIN repository r ON r.id = t.repository_id
+       WHERE t.status = 'waiting' AND r.device_id = $1 AND r.removed_at IS NULL
+       ORDER BY t.number LIMIT 1 FOR UPDATE OF t SKIP LOCKED`, [deviceId])
+    if (!task) return false
+    const attemptId = newId('att')
+    const generation = task.generation + 1
+    await db.query(`INSERT INTO attempt (id, task_id, device_id, generation, lease_expires_at)
+      VALUES ($1,$2,$3,$4, now() + make_interval(secs => $5))`, [attemptId, task.id, deviceId, generation, leaseSeconds])
+    await db.query(`UPDATE task SET status = 'assigned', status_reason = NULL, generation = $2, updated_at = now()
+      WHERE id = $1`, [task.id, generation])
+    await appendCommand(db, deviceId, attemptId, {
+      op: 'start', attempt: attemptId, generation, task: task.id, number: Number(task.number),
+      repository: task.repository_id, instruction: task.instruction, testCommand: task.test_command,
+      baseRef: task.base_ref
+    })
+    return true
+  })
+}
+
+/** End the authority of attempts whose lease ran out. Their late reports cannot advance the task. */
+export async function expireLeases (pool) {
+  await transaction(pool, async db => {
+    const { rows } = await db.query(
+      `UPDATE attempt SET state = 'expired', finished_at = now()
+       WHERE state = 'open' AND lease_expires_at < now() RETURNING id, task_id, launch_granted_at`)
+    for (const attempt of rows) {
+      await db.query(`UPDATE approval SET status = 'expired' WHERE attempt_id = $1 AND status = 'pending'`, [attempt.id])
+      if (!attempt.launch_granted_at) {
+        // The executor was never allowed to launch, and this attempt can no longer get permission.
+        await db.query(
+          `UPDATE task SET updated_at = now(),
+             status = CASE WHEN status = 'cancelling' THEN 'cancelled' ELSE 'waiting' END,
+             status_reason = CASE WHEN status = 'cancelling' THEN 'Cancelled before it started' ELSE NULL END
+           WHERE id = $1`, [attempt.task_id])
+        continue
+      }
+      await db.query(
+        `UPDATE task SET updated_at = now(),
+           status = CASE WHEN status = 'cancelling' THEN 'cancelling' ELSE 'interrupted' END,
+           status_reason = CASE WHEN status = 'cancelling'
+             THEN 'Stop requested. The lease expired before the executor confirmed it'
+             ELSE 'The lease expired. The outcome is unknown until the executor reports' END
+         WHERE id = $1`, [attempt.task_id])
+    }
+  })
+}
+
+export async function renewLease (pool, deviceId, attemptId, generation, leaseSeconds) {
+  const result = await pool.query(
+    `UPDATE attempt a SET lease_expires_at = now() + make_interval(secs => $4),
+       launch_granted_at = coalesce(a.launch_granted_at, now()) FROM device d
+     WHERE a.id = $1 AND a.generation = $2 AND a.device_id = $3 AND a.state = 'open'
+       AND a.lease_expires_at > now() AND d.id = a.device_id AND d.revoked_at IS NULL`,
+    [attemptId, generation, deviceId, leaseSeconds])
+  return result.rowCount === 1
+}
+
+/**
+ * Store a batch, then apply events strictly in sequence up to the first gap.
+ * Returns the contiguous cursor and, if something is missing, the first sequence to replay.
+ */
+export async function ingestEvents (pool, deviceId, events) {
+  return transaction(pool, async db => {
+    const { rows: [device] } = await db.query(
+      'SELECT events_through FROM device WHERE id = $1 AND revoked_at IS NULL FOR UPDATE', [deviceId])
+    if (!device) return null
+    const through = Number(device.events_through)
+    let highest = through
+    const conflicts = []
+
+    for (const event of events) {
+      const { id, seq, kind } = event ?? {}
+      if (typeof id !== 'string' || typeof kind !== 'string' || !Number.isSafeInteger(seq) || seq < 1) continue
+      highest = Math.max(highest, seq)
+      const hash = sha256(canonical(event))
+      const insert = body => db.query(
+        `INSERT INTO event (device_id, seq, id, attempt_id, generation, kind, body, payload_hash)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING`,
+        [deviceId, seq, id, body.attempt ?? null, body.generation ?? null, body.kind, body, hash])
+      // Content the database cannot hold is recorded as rejected so that the stream can move on.
+      const inserted = await tolerateBadData(db, () => insert(event)) ??
+        await insert({ id, seq, kind: 'rejected', data: {} })
+      if (inserted.rowCount) continue
+      const { rows } = await db.query(
+        'SELECT 1 FROM event WHERE device_id = $1 AND seq = $2 AND id = $3 AND payload_hash = $4',
+        [deviceId, seq, id, hash])
+      if (!rows.length) {
+        await db.query('INSERT INTO event_conflict (device_id, event_id, seq, body) VALUES ($1,$2,$3,$4)',
+          [deviceId, id, seq, event])
+        conflicts.push(id)
+      }
+    }
+
+    const { rows: stored } = await db.query(
+      'SELECT seq, body FROM event WHERE device_id = $1 AND seq > $2 ORDER BY seq', [deviceId, through])
+    let cursor = through
+    for (const row of stored) {
+      if (Number(row.seq) !== cursor + 1) break
+      const applied = await tolerateBadData(db, () => applyEvent(db, deviceId, row.body))
+      await db.query('UPDATE event SET disposition = $3 WHERE device_id = $1 AND seq = $2',
+        [deviceId, row.seq, applied ? 'applied' : 'stale'])
+      cursor += 1
+    }
+    await db.query('UPDATE device SET events_through = $2 WHERE id = $1', [deviceId, cursor])
+    return { through: cursor, missingFrom: highest > cursor ? cursor + 1 : null, conflicts }
+  })
+}
+
+/** Run `work`, undoing only its effects and returning null if PostgreSQL refuses the values. */
+async function tolerateBadData (db, work) {
+  await db.query('SAVEPOINT event')
+  try {
+    const result = await work()
+    await db.query('RELEASE SAVEPOINT event')
+    return result
+  } catch (error) {
+    // Class 22 is a data exception, class 23 an integrity violation. Neither succeeds on retry.
+    if (!/^2[23]/.test(error.code ?? '')) throw error
+    console.warn('Rejected an event:', error.message)
+    await db.query('ROLLBACK TO SAVEPOINT event')
+    return null
+  }
+}
+
+/** Project one event onto the task. Only the open attempt of the current generation may advance it. */
+async function applyEvent (db, deviceId, event) {
+  const { rows: [attempt] } = await db.query(
+    `SELECT a.id, a.task_id, a.state, a.generation, t.status, t.generation AS current
+     FROM attempt a JOIN task t ON t.id = a.task_id
+     WHERE a.id = $1 AND a.device_id = $2 FOR UPDATE OF a, t`, [event.attempt, deviceId])
+  if (!attempt || attempt.generation !== event.generation) return false
+  const data = event.data ?? {}
+
+  if (event.kind === 'worktree_removed') {
+    // Cleanup happens after the attempt has ended. The task branch still holds the change.
+    await db.query(`UPDATE attempt SET result = coalesce(result, '{}'::jsonb) || '{"worktreeRemoved":true}'::jsonb
+      WHERE id = $1`, [attempt.id])
+    return true
+  }
+  if (attempt.state !== 'open') {
+    // Late evidence from an expired attempt is kept. It may confirm a requested stop but never revive the task.
+    if (event.kind !== 'finished' || attempt.state !== 'expired' || attempt.current !== attempt.generation) return false
+    await db.query('UPDATE attempt SET result = $2 WHERE id = $1', [attempt.id, data])
+    if (attempt.status === 'cancelling') await setTask(db, attempt.task_id, 'cancelled', 'The executor confirmed the stop')
+    return false
+  }
+
+  switch (event.kind) {
+    case 'started':
+      await db.query(`UPDATE attempt SET invocation_id = $2, branch = $3, base_commit = $4, worktree = $5 WHERE id = $1`,
+        [attempt.id, data.invocation, data.branch, data.baseCommit, data.worktree])
+      if (attempt.status === 'assigned') await setTask(db, attempt.task_id, 'running', null)
+      return true
+    case 'turn_started':
+      await db.query('UPDATE attempt SET thread_id = $2, turn_id = $3 WHERE id = $1', [attempt.id, data.threadId, data.turnId])
+      return true
+    case 'approval_requested':
+      if (attempt.status === 'cancelling') return false
+      await db.query(`INSERT INTO approval (id, attempt_id, question, revision, kind, detail)
+        VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (attempt_id, question) DO NOTHING`,
+      [newId('apr'), attempt.id, String(data.question), data.revision ?? 1, String(data.kind), data.detail ?? {}])
+      return true
+    case 'approval_resolved':
+      await db.query(`UPDATE approval SET applied = $3,
+          status = CASE WHEN status = 'pending' THEN 'expired' ELSE status END
+        WHERE attempt_id = $1 AND question = $2`, [attempt.id, String(data.question), data.applied === true])
+      return true
+    case 'finished': {
+      const status = ['succeeded', 'failed', 'cancelled', 'interrupted'].includes(data.status) ? data.status : 'interrupted'
+      await db.query(`UPDATE attempt SET state = 'finished', result = $2, finished_at = now() WHERE id = $1`,
+        [attempt.id, data])
+      await db.query(`UPDATE approval SET status = 'expired' WHERE attempt_id = $1 AND status = 'pending'`, [attempt.id])
+      // A requested stop that lost the race with completion is reported truthfully.
+      await setTask(db, attempt.task_id, status, data.reason ?? null)
+      return true
+    }
+    default:
+      return true
+  }
+}
+
+const setTask = (db, id, status, reason) => db.query(
+  'UPDATE task SET status = $2, status_reason = $3, updated_at = now() WHERE id = $1', [id, status, reason])
+
+export function createChannel ({ pool, leaseSeconds, tickMs = 1000, isReady, webSocket = true }) {
+  // Connections held by this instance. Delivery state itself is in the database, so any instance can serve a device.
+  const sessions = new Map()
+  const pollers = new Map()
+  let ticking = false
+  let again = false
+
+  const newSession = (send, close) => ({ send, close, ready: false, sentThrough: 0, alive: true, queue: Promise.resolve() })
+  const welcome = device => ({ type: 'welcome', eventsAckedThrough: Number(device.events_through), leaseSeconds })
+
+  /** Send commands after the session cursor. Returns how many were sent. */
+  async function flush (deviceId, session) {
+    const { rows } = await pool.query(
+      `SELECT c.seq, c.id, c.body FROM command c JOIN device d ON d.id = c.device_id
+       WHERE c.device_id = $1 AND c.seq > $2 AND d.revoked_at IS NULL ORDER BY c.seq LIMIT 100`,
+      [deviceId, session.sentThrough])
+    let sent = 0
+    for (const row of rows) {
+      const seq = Number(row.seq)
+      if (seq <= session.sentThrough) continue
+      session.send({ type: 'command', seq, id: row.id, ttlSeconds: leaseSeconds, ...row.body })
+      session.sentThrough = seq
+      sent++
+    }
+    return sent
+  }
+
+  /** Close connections of devices that were revoked through another instance. */
+  async function dropRevoked () {
+    const held = [...new Set([...sessions.keys(), ...pollers.keys()])]
+    if (!held.length) return
+    const { rows } = await pool.query('SELECT id FROM device WHERE id = ANY($1) AND revoked_at IS NOT NULL', [held])
+    for (const { id } of rows) disconnect(id)
+  }
+
+  /** Sweep leases, dispatch and deliver. Safe to call at any time; runs never overlap. */
+  async function tick () {
+    if (ticking) { again = true; return }
+    ticking = true
+    try {
+      do {
+        again = false
+        if (!isReady()) return
+        await expireLeases(pool)
+        await dropRevoked()
+        for (const [deviceId, session] of sessions) {
+          if (!session.ready) continue
+          await dispatch(pool, deviceId, leaseSeconds)
+          await flush(deviceId, session)
+        }
+        for (const [deviceId, poller] of pollers) {
+          await dispatch(pool, deviceId, leaseSeconds)
+          if (await flush(deviceId, poller.session)) poller.wake()
+        }
+      } while (again)
+    } catch (error) {
+      console.warn('Dispatch tick failed:', error.message)
+    } finally {
+      ticking = false
+    }
+  }
+
+  /** Start of a connection or of one HTTPS exchange: check the device and resume from its durable cursor. */
+  async function hello (deviceId, session, frame, transport, presenceSeconds = PRESENCE_SECONDS) {
+    if (frame.version !== PROTOCOL_VERSION) {
+      session.close(1002, 'unsupported version')
+      return null
+    }
+    const through = Number(frame.commandsThrough) || 0
+    const { rows: [device] } = await pool.query(
+      `UPDATE device SET commands_through = greatest(commands_through, $2), last_seen_at = now(), transport = $3,
+         connected_until = greatest(connected_until, now() + make_interval(secs => $4)),
+         accepting_work = coalesce($5, accepting_work)
+       WHERE id = $1 AND revoked_at IS NULL RETURNING events_through`,
+      [deviceId, through, transport, presenceSeconds, typeof frame.accepting === 'boolean' ? frame.accepting : null])
+    if (!device) {
+      session.close(CLOSE_REVOKED, 'revoked')
+      return null
+    }
+    // Commands the device has not persisted are sent again.
+    session.sentThrough = through
+    session.ready = true
+    return device
+  }
+
+  /** One frame from a device, whichever transport carried it. */
+  async function handle (deviceId, session, frame) {
+    if (frame?.type === 'ack' && frame.stream === 'commands') {
+      await pool.query('UPDATE device SET commands_through = greatest(commands_through, $2) WHERE id = $1',
+        [deviceId, Number(frame.through) || 0])
+    } else if (frame?.type === 'renew') {
+      const ok = await renewLease(pool, deviceId, frame.attempt, frame.generation, leaseSeconds)
+      session.send({
+        type: 'lease', attempt: frame.attempt, generation: frame.generation, request: frame.request,
+        ok, ttlSeconds: leaseSeconds
+      })
+    } else if (frame?.type === 'bye') {
+      // A polling device has no connection to close, so it says when it leaves.
+      await pool.query('UPDATE device SET connected_until = now() WHERE id = $1', [deviceId])
+    } else if (frame?.type === 'availability') {
+      // A paused or stopping executor advertises no slot. Work already started is unaffected.
+      await pool.query('UPDATE device SET accepting_work = $2 WHERE id = $1', [deviceId, frame.accepting === true])
+      tick()
+    } else if (frame?.type === 'events' && Array.isArray(frame.events)) {
+      const result = await ingestEvents(pool, deviceId, frame.events)
+      if (!result) return session.close(CLOSE_REVOKED, 'revoked')
+      for (const id of result.conflicts) session.send({ type: 'conflict', id })
+      session.send({ type: 'ack', stream: 'events', through: result.through })
+      if (result.missingFrom) session.send({ type: 'replay', from: result.missingFrom })
+      tick()
+    }
+  }
+
+  async function receive (deviceId, session, message) {
+    const frame = JSON.parse(message)
+    if (frame.type === 'hello') {
+      const device = await hello(deviceId, session, frame, 'websocket')
+      if (!device) return
+      session.send(welcome(device))
+      return tick()
+    }
+    if (!session.ready) return session.close(1002, 'hello required')
+    await handle(deviceId, session, frame)
+  }
+
+  /**
+   * The HTTPS fallback (F76): one request carries the same frames a socket would, under the same checks.
+   * `deliver` is the poll endpoint, which also returns commands and may wait for them.
+   * Returns null when the device lost its authority during the exchange.
+   */
+  async function exchange (deviceId, body, { deliver, signal }) {
+    const out = []
+    let closed = null
+    const session = newSession(frame => out.push(frame), code => { closed = code })
+    const wait = deliver ? Math.min(Math.max(Number(body?.wait) || 0, 0), POLL_WAIT_MAX_SECONDS) : 0
+    const device = await hello(deviceId, session, body ?? {}, 'https', wait + POLL_PRESENCE_SECONDS)
+    if (!device) return closed === CLOSE_REVOKED ? null : { unsupported: true }
+    if (body.hello === true) out.push(welcome(device))
+    const frames = Array.isArray(body?.frames) ? body.frames : []
+    // Refused whole: a silently shortened request would lose events the sender believes delivered.
+    if (frames.length > EXCHANGE_FRAMES_MAX) return { tooLarge: true }
+    for (const frame of frames) {
+      await handle(deviceId, session, frame)
+      if (closed) return null
+    }
+    if (deliver) {
+      await dispatch(pool, deviceId, leaseSeconds)
+      if (!(await flush(deviceId, session)) && wait > 0) await waitForCommands(deviceId, session, wait * 1000, signal)
+      if (closed) return null
+    }
+    return { frames: out }
+  }
+
+  /** Hold a poll open until a command arrives, the wait ends or the device goes away. */
+  function waitForCommands (deviceId, session, waitMs, signal) {
+    return new Promise(resolve => {
+      pollers.get(deviceId)?.wake()
+      const done = () => {
+        clearTimeout(timer)
+        signal?.removeEventListener('abort', done)
+        if (pollers.get(deviceId) === poller) pollers.delete(deviceId)
+        resolve()
+      }
+      const poller = { session, wake: done }
+      const timer = setTimeout(done, waitMs)
+      signal?.addEventListener('abort', done)
+      pollers.set(deviceId, poller)
+      if (signal?.aborted) done()
+    })
+  }
+
+  async function upgrade (request, socket, head) {
+    try {
+      const url = new URL(request.url, 'http://localhost')
+      // Browsers always send Origin. The executor does not, so no web page can open this channel.
+      if (url.pathname !== CHANNEL_PATH || request.headers.origin) return rejectUpgrade(socket, 404, 'Not Found')
+      if (!webSocket) return rejectUpgrade(socket, 426, 'Upgrade Required')
+      if (!isReady()) return rejectUpgrade(socket, 503, 'Service Unavailable')
+      const deviceId = await redeemAccessToken(pool, request)
+      if (!deviceId) return rejectUpgrade(socket, 401, 'Unauthorized')
+      const ws = acceptUpgrade(request, socket, head)
+      if (!ws) return
+      sessions.get(deviceId)?.close(CLOSE_REPLACED, 'replaced')
+      const session = newSession(frame => ws.send(JSON.stringify(frame)), (code, reason) => ws.close(code, reason))
+      session.socket = ws
+      sessions.set(deviceId, session)
+      ws.on('pong', () => { session.alive = true })
+      ws.on('message', message => {
+        session.alive = true
+        session.queue = session.queue.then(() => receive(deviceId, session, message)).catch(error => {
+          console.warn('Channel message failed:', error.message)
+          ws.close(1011, 'retry')
+        })
+      })
+      ws.on('close', () => {
+        if (sessions.get(deviceId) !== session) return
+        sessions.delete(deviceId)
+        pool.query('UPDATE device SET last_seen_at = now(), connected_until = now() WHERE id = $1', [deviceId]).catch(() => {})
+      })
+    } catch (error) {
+      console.warn('Upgrade failed:', error.message)
+      socket.destroy()
+    }
+  }
+
+  function disconnect (deviceId) {
+    pollers.get(deviceId)?.session.close(CLOSE_REVOKED, 'revoked')
+    pollers.get(deviceId)?.wake()
+    const session = sessions.get(deviceId)
+    if (!session) return
+    session.send({ type: 'revoked' })
+    session.close(CLOSE_REVOKED, 'revoked')
+  }
+
+  const ticker = setInterval(tick, tickMs)
+  const pinger = setInterval(() => {
+    const alive = []
+    for (const [deviceId, session] of sessions) {
+      if (!session.alive) session.socket.terminate()
+      else { session.alive = false; session.socket.ping(); alive.push(deviceId) }
+    }
+    if (alive.length && isReady()) {
+      pool.query(`UPDATE device SET connected_until = now() + make_interval(secs => $2) WHERE id = ANY($1)`,
+        [alive, PRESENCE_SECONDS]).catch(() => {})
+    }
+  }, PING_MS)
+
+  return {
+    upgrade,
+    tick,
+    exchange,
+    disconnect,
+    close () {
+      clearInterval(ticker)
+      clearInterval(pinger)
+      for (const poller of pollers.values()) poller.wake()
+      for (const session of sessions.values()) session.socket.terminate()
+      sessions.clear()
+    }
+  }
+}
