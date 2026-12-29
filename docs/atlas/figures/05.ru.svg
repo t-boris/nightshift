@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 370" width="1000" height="370" role="img">
+<title>Где хранятся данные</title>
+<rect x="0" y="0" width="1000" height="370" rx="18" fill="#F1F4FC" stroke="none" stroke-width="1"/>
+<circle cx="66" cy="55" r="20" fill="#262E58" stroke="none" stroke-width="1"/>
+<text x="66" y="61.80" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="20.00" font-weight="700" fill="#FFFFFF">1</text>
+<text x="110" y="50.48" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">Решение на сайте</text>
+<text x="110" y="76.12" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="400" fill="#465672">Автор · ответ · версия</text>
+<rect x="657" y="27" width="302" height="56" rx="12" fill="#FFFFFF" stroke="#CFD7EA" stroke-width="2"/>
+<text x="808.0" y="62.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">Сохранено</text>
+<polyline points="66.00,78.00 66.00,121.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<circle cx="66" cy="141" r="20" fill="#5444B6" stroke="none" stroke-width="1"/>
+<text x="66" y="147.80" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="20.00" font-weight="700" fill="#FFFFFF">2</text>
+<text x="110" y="136.48" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">Запрос синхронизации</text>
+<text x="110" y="162.12" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="400" fill="#465672">Машина выключена</text>
+<rect x="657" y="113" width="302" height="56" rx="12" fill="#FFFFFF" stroke="#CFD7EA" stroke-width="2"/>
+<text x="808.0" y="148.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">Ожидает Git</text>
+<polyline points="66.00,164.00 66.00,207.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<circle cx="66" cy="227" r="20" fill="#262E58" stroke="none" stroke-width="1"/>
+<text x="66" y="233.80" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="20.00" font-weight="700" fill="#FFFFFF">3</text>
+<text x="110" y="222.48" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">Локальный адаптер</text>
+<text x="110" y="248.12" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="400" fill="#465672">Сверка прав и базовой версии</text>
+<rect x="657" y="199" width="302" height="56" rx="12" fill="#FFFFFF" stroke="#CFD7EA" stroke-width="2"/>
+<text x="808.0" y="234.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">Ветка задачи</text>
+<polyline points="66.00,250.00 66.00,293.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<circle cx="66" cy="313" r="20" fill="#5444B6" stroke="none" stroke-width="1"/>
+<text x="66" y="319.80" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="20.00" font-weight="700" fill="#FFFFFF">4</text>
+<text x="110" y="308.48" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">Удалённый коммит</text>
+<text x="110" y="334.12" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="400" fill="#465672">Прочитать и сравнить</text>
+<rect x="657" y="285" width="302" height="56" rx="12" fill="#74F2CF" stroke="none" stroke-width="2"/>
+<text x="808.0" y="320.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">Подтверждено</text>
+</svg>

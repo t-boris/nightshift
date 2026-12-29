@@ -1,0 +1,320 @@
+// NightShift menu bar app (F11). A thin shell over the executor command-line program:
+// every rule lives in `executor/cli.mjs`, so the desktop and headless modes cannot disagree.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use std::fs::OpenOptions;
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::sync::Mutex;
+use std::time::Duration;
+
+use serde::Serialize;
+use serde_json::Value;
+use tauri::image::Image;
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::TrayIconBuilder;
+use tauri::{AppHandle, Manager, State, WindowEvent};
+use tauri_plugin_dialog::DialogExt;
+
+const POLL: Duration = Duration::from_secs(3);
+
+/// Where Node and the executor program are, and the search path the executor needs to find Codex.
+struct Runtime {
+    node: Option<PathBuf>,
+    cli: PathBuf,
+    path: String,
+}
+
+struct Items {
+    status: MenuItem<tauri::Wry>,
+    toggle: MenuItem<tauri::Wry>,
+    pause: MenuItem<tauri::Wry>,
+}
+
+#[derive(Default)]
+struct Last(Mutex<Value>);
+
+#[derive(Serialize)]
+struct CliResult {
+    code: i32,
+    stdout: String,
+    stderr: String,
+}
+
+/// An app started from Finder gets a minimal PATH. Ask the login shell what the terminal would use.
+fn login_environment() -> (Option<PathBuf>, String) {
+    let inherited = std::env::var("PATH").unwrap_or_default();
+    if let Ok(node) = std::env::var("NIGHTSHIFT_NODE") {
+        return (Some(PathBuf::from(node)), inherited);
+    }
+    if cfg!(windows) {
+        return (Some(PathBuf::from("node")), inherited);
+    }
+    let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
+    let output = Command::new(shell)
+        .args(["-lc", "printf '%s\\n%s\\n' \"$(command -v node)\" \"$PATH\""])
+        .stdin(Stdio::null())
+        .output();
+    if let Ok(output) = output {
+        let text = String::from_utf8_lossy(&output.stdout);
+        let mut lines = text.lines().rev();
+        let path = lines.next().unwrap_or_default().trim().to_string();
+        let node = lines.next().unwrap_or_default().trim().to_string();
+        if node.starts_with('/') {
+            return (Some(PathBuf::from(node)), if path.is_empty() { inherited } else { path });
+        }
+    }
+    (None, inherited)
+}
+
+fn locate_cli(app: &AppHandle) -> PathBuf {
+    if let Ok(path) = std::env::var("NIGHTSHIFT_CLI") {
+        return PathBuf::from(path);
+    }
+    if let Ok(resources) = app.path().resource_dir() {
+        let bundled = resources.join("executor").join("cli.mjs");
+        if bundled.exists() {
+            return bundled;
+        }
+    }
+    // Development build: run the program from the source tree.
+    PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../executor/cli.mjs"))
+}
+
+fn state_home() -> PathBuf {
+    if let Ok(home) = std::env::var("NIGHTSHIFT_HOME") {
+        return PathBuf::from(home);
+    }
+    let user = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")).unwrap_or_default();
+    PathBuf::from(user).join(".nightshift")
+}
+
+fn command(runtime: &Runtime, args: &[String]) -> Result<Command, String> {
+    let node = runtime.node.as_ref().ok_or("Node.js 22 was not found. Install it, then reopen NightShift")?;
+    let mut command = Command::new(node);
+    command.arg(&runtime.cli).args(args).env("PATH", &runtime.path).stdin(Stdio::null());
+    Ok(command)
+}
+
+fn run_cli(runtime: &Runtime, args: &[String]) -> CliResult {
+    match command(runtime, args).and_then(|mut c| c.output().map_err(|e| e.to_string())) {
+        Ok(output) => CliResult {
+            code: output.status.code().unwrap_or(1),
+            stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+        },
+        Err(error) => CliResult { code: 1, stdout: String::new(), stderr: error },
+    }
+}
+
+/// Start the executor as its own process. It keeps running if this app quits, like the headless mode.
+fn spawn_executor(runtime: &Runtime) -> Result<(), String> {
+    let home = state_home();
+    std::fs::create_dir_all(&home).map_err(|e| e.to_string())?;
+    let log = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(home.join("executor.log"))
+        .map_err(|e| e.to_string())?;
+    let errors = log.try_clone().map_err(|e| e.to_string())?;
+    let mut command = command(runtime, &["start".to_string()])?;
+    command.stdout(log).stderr(errors);
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    let mut child = command.spawn().map_err(|e| e.to_string())?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
+#[tauri::command(async)]
+fn cli(runtime: State<Runtime>, args: Vec<String>) -> CliResult {
+    // The settings page gets these subcommands only. `start` has its own command because it never returns.
+    const ALLOWED: [&str; 8] = ["status", "stop", "pause", "resume", "pair", "unpair", "repo", "worktree"];
+    if !args.first().is_some_and(|name| ALLOWED.contains(&name.as_str())) {
+        return CliResult { code: 1, stdout: String::new(), stderr: "This command is not available here".into() };
+    }
+    run_cli(&runtime, &args)
+}
+
+#[tauri::command(async)]
+fn start_executor(app: AppHandle, runtime: State<Runtime>) -> Result<(), String> {
+    spawn_executor(&runtime)?;
+    std::thread::sleep(Duration::from_millis(600));
+    refresh(&app);
+    Ok(())
+}
+
+#[tauri::command(async)]
+fn pick_folder(app: AppHandle) -> Option<String> {
+    app.dialog().file().blocking_pick_folder().map(|path| path.to_string())
+}
+
+#[tauri::command(async)]
+fn open_site(url: String) -> Result<(), String> {
+    if !(url.starts_with("http://") || url.starts_with("https://")) {
+        return Err("Only web addresses can be opened".into());
+    }
+    let mut command = if cfg!(target_os = "macos") {
+        Command::new("open")
+    } else if cfg!(windows) {
+        let mut c = Command::new("rundll32");
+        c.arg("url.dll,FileProtocolHandler");
+        c
+    } else {
+        Command::new("xdg-open")
+    };
+    command.arg(url).spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// Read the executor state and bring the menu in line with it.
+fn refresh(app: &AppHandle) {
+    let runtime = app.state::<Runtime>();
+    let result = run_cli(&runtime, &["status".to_string(), "--json".to_string()]);
+    let status: Value = serde_json::from_str(&result.stdout).unwrap_or(Value::Null);
+    let items = app.state::<Items>();
+    let running = status["running"].is_number();
+    let paused = status["paused"].as_bool().unwrap_or(false);
+    let line = if status.is_null() {
+        let reason = result.stderr.lines().next().unwrap_or("The executor program did not answer");
+        format!("Unavailable: {reason}")
+    } else if status["paired"].is_null() {
+        "Not paired. Open Settings".to_string()
+    } else if status["paired"]["revoked"].as_bool().unwrap_or(false) {
+        "Revoked by the site. Pair again".to_string()
+    } else if !running {
+        "Executor stopped".to_string()
+    } else if !status["connected"].as_bool().unwrap_or(false) {
+        "Running, site unreachable".to_string()
+    } else if let Some(task) = status["active"]["task"].as_i64() {
+        format!("Working on task {task}")
+    } else if paused {
+        "Paused: no new work".to_string()
+    } else {
+        "Ready, waiting for work".to_string()
+    };
+    let _ = items.status.set_text(&line);
+    let _ = items.toggle.set_text(if running { "Stop executor" } else { "Start executor" });
+    let _ = items.pause.set_text(if paused { "Resume new work" } else { "Pause new work" });
+    if let Some(tray) = app.tray_by_id("main") {
+        let _ = tray.set_tooltip(Some(format!("NightShift: {line}")));
+    }
+    *app.state::<Last>().0.lock().unwrap() = status;
+}
+
+fn show_settings(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("settings") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+
+fn menu_action(app: &AppHandle, id: &str) {
+    let last = app.state::<Last>().0.lock().unwrap().clone();
+    let runtime = app.state::<Runtime>();
+    match id {
+        "toggle" => {
+            if last["running"].is_number() {
+                run_cli(&runtime, &["stop".to_string()]);
+            } else if last["paired"].is_null() {
+                show_settings(app);
+            } else if let Err(error) = spawn_executor(&runtime) {
+                let _ = app.state::<Items>().status.set_text(format!("Could not start: {error}"));
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(600));
+        }
+        "pause" => {
+            let verb = if last["paused"].as_bool().unwrap_or(false) { "resume" } else { "pause" };
+            run_cli(&runtime, &[verb.to_string()]);
+        }
+        "cockpit" => match last["paired"]["site"].as_str() {
+            Some(site) => {
+                let _ = open_site(site.to_string());
+            }
+            None => show_settings(app),
+        },
+        "settings" => show_settings(app),
+        "quit" => app.exit(0),
+        _ => {}
+    }
+    refresh(app);
+}
+
+fn main() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .manage(Last::default())
+        .invoke_handler(tauri::generate_handler![cli, start_executor, pick_folder, open_site])
+        .setup(|app| {
+            #[cfg(target_os = "macos")]
+            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+
+            let handle = app.handle().clone();
+            let (node, path) = login_environment();
+            app.manage(Runtime { node, cli: locate_cli(&handle), path });
+
+            let status = MenuItem::with_id(app, "status", "Starting…", false, None::<&str>)?;
+            let toggle = MenuItem::with_id(app, "toggle", "Start executor", true, None::<&str>)?;
+            let pause = MenuItem::with_id(app, "pause", "Pause new work", true, None::<&str>)?;
+            let cockpit = MenuItem::with_id(app, "cockpit", "Open Cockpit", true, None::<&str>)?;
+            let settings = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", "Quit NightShift menu", true, None::<&str>)?;
+            let menu = Menu::with_items(
+                app,
+                &[
+                    &status,
+                    &PredefinedMenuItem::separator(app)?,
+                    &toggle,
+                    &pause,
+                    &PredefinedMenuItem::separator(app)?,
+                    &cockpit,
+                    &settings,
+                    &PredefinedMenuItem::separator(app)?,
+                    &quit,
+                ],
+            )?;
+            app.manage(Items { status, toggle, pause });
+
+            TrayIconBuilder::with_id("main")
+                .icon(Image::from_bytes(include_bytes!("../icons/tray.png"))?)
+                .icon_as_template(true)
+                .tooltip("NightShift")
+                .menu(&menu)
+                .show_menu_on_left_click(true)
+                .on_menu_event(|app, event| {
+                    let app = app.clone();
+                    let id = event.id.as_ref().to_string();
+                    // Menu actions start processes, so they stay off the interface thread.
+                    std::thread::spawn(move || menu_action(&app, &id));
+                })
+                .build(app)?;
+
+            std::thread::spawn(move || {
+                refresh(&handle);
+                // Nothing works before pairing, so the first thing shown is where to do it.
+                if handle.state::<Last>().0.lock().unwrap()["paired"].is_null() {
+                    show_settings(&handle);
+                }
+                loop {
+                    std::thread::sleep(POLL);
+                    refresh(&handle);
+                }
+            });
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            // Closing the settings window keeps the menu bar item alive.
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                let _ = window.hide();
+                api.prevent_close();
+            }
+        })
+        .run(tauri::generate_context!())
+        .expect("NightShift menu could not start");
+}

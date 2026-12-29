@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 370" width="1000" height="370" role="img">
+<title>Библиотеки инженерных решений</title>
+<rect x="0" y="0" width="1000" height="370" rx="18" fill="#F1F4FC" stroke="none" stroke-width="1"/>
+<text x="36" y="46.12" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="700" fill="#5444B6">ЗАВИСИМОСТИ</text>
+<rect x="38" y="126" width="223" height="85" rx="12" fill="#262E58" stroke="none" stroke-width="2"/>
+<text x="149.5" y="162.98" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#FFFFFF">retail@5</text>
+<text x="149.5" y="189.62" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="400" fill="#FFFFFF">Пакет</text>
+<rect x="390" y="59" width="221" height="83" rx="12" fill="#FFFFFF" stroke="#CFD7EA" stroke-width="2"/>
+<text x="500.5" y="94.98" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">report@4</text>
+<text x="500.5" y="121.62" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="400" fill="#465672">API</text>
+<rect x="390" y="204" width="221" height="83" rx="12" fill="#FFFFFF" stroke="#CFD7EA" stroke-width="2"/>
+<text x="500.5" y="239.98" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">checks@3</text>
+<text x="500.5" y="266.62" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="400" fill="#465672">Тесты</text>
+<rect x="747" y="126" width="215" height="85" rx="12" fill="#74F2CF" stroke="none" stroke-width="2"/>
+<text x="854.5" y="162.98" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">access@2</text>
+<text x="854.5" y="189.62" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="400" fill="#465672">Правило</text>
+<polyline points="264.00,168.00 321.00,168.00 321.00,100.00 384.00,100.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="384.00,100.00 372.47,94.00 372.47,106.00" fill="#5444B6" stroke="none" stroke-width="2"/>
+<polyline points="615.00,100.00 681.00,100.00 681.00,168.00 739.00,168.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="739.00,168.00 727.47,162.00 727.47,174.00" fill="#5444B6" stroke="none" stroke-width="2"/>
+<polyline points="264.00,168.00 321.00,168.00 321.00,246.00 384.00,246.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="384.00,246.00 372.47,240.00 372.47,252.00" fill="#5444B6" stroke="none" stroke-width="2"/>
+<polyline points="615.00,246.00 681.00,246.00 681.00,168.00 739.00,168.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="739.00,168.00 727.47,162.00 727.47,174.00" fill="#5444B6" stroke="none" stroke-width="2"/>
+<text x="500" y="339.80" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="20.00" font-weight="700" fill="#465672">Обе части ссылаются на одну версию правила.</text>
+</svg>

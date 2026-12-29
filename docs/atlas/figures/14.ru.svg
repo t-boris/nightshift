@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 370" width="1000" height="370" role="img">
+<title>От идеи к доказательствам</title>
+<rect x="0" y="0" width="1000" height="370" rx="18" fill="#F1F4FC" stroke="none" stroke-width="1"/>
+<text x="42" y="46.12" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="700" fill="#5444B6">ИСТОЧНИКИ</text>
+<rect x="40" y="80" width="239" height="80" rx="12" fill="#262E58" stroke="none" stroke-width="2"/>
+<text x="159.5" y="114.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#FFFFFF">Discovery</text>
+<text x="159.5" y="141.12" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="400" fill="#FFFFFF">D8  ·  Интервью</text>
+<rect x="40" y="209" width="239" height="80" rx="12" fill="#5444B6" stroke="none" stroke-width="2"/>
+<text x="159.5" y="243.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#FFFFFF">X-Ray</text>
+<text x="159.5" y="270.12" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="400" fill="#FFFFFF">Git  ·  Jira  ·  API</text>
+<polyline points="287.00,120.00 337.00,120.00 337.00,185.00 395.00,185.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="395.00,185.00 383.47,179.00 383.47,191.00" fill="#5444B6" stroke="none" stroke-width="2"/>
+<polyline points="287.00,249.00 337.00,249.00 337.00,185.00 395.00,185.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="395.00,185.00 383.47,179.00 383.47,191.00" fill="#5444B6" stroke="none" stroke-width="2"/>
+<rect x="402" y="144" width="212" height="82" rx="12" fill="#FFFFFF" stroke="#CFD7EA" stroke-width="2"/>
+<text x="508.0" y="179.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">Функция</text>
+<text x="508.0" y="206.12" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="400" fill="#465672">F17</text>
+<polyline points="620.00,185.00 685.00,185.00 685.00,65.00 733.00,65.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="733.00,65.00 721.47,59.00 721.47,71.00" fill="#5444B6" stroke="none" stroke-width="2"/>
+<rect x="740" y="33" width="222" height="64" rx="12" fill="#FFFFFF" stroke="#CFD7EA" stroke-width="2"/>
+<text x="851.0" y="72.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">Prototype Studio</text>
+<polyline points="620.00,185.00 685.00,185.00 685.00,184.00 733.00,184.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="733.00,184.00 721.47,178.00 721.47,190.00" fill="#5444B6" stroke="none" stroke-width="2"/>
+<rect x="740" y="152" width="222" height="64" rx="12" fill="#BCB9FF" stroke="none" stroke-width="2"/>
+<text x="851.0" y="191.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">Preview   P3</text>
+<polyline points="620.00,185.00 685.00,185.00 685.00,303.00 733.00,303.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="733.00,303.00 721.47,297.00 721.47,309.00" fill="#5444B6" stroke="none" stroke-width="2"/>
+<rect x="740" y="271" width="222" height="64" rx="12" fill="#74F2CF" stroke="none" stroke-width="2"/>
+<text x="851.0" y="310.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">UI Studio</text>
+</svg>

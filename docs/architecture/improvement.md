@@ -1,153 +1,189 @@
-# Improving the production workflow
+# Learning from outcomes
 
-[Architecture](../design.md) · [Workflow execution](workflows.md) · [Routing](routing.md) · [Validation](validation.md)
+[Architecture](../design.md) · [Workflow](workflows.md) · [Cost](economics.md) · [Routing](routing.md)
 
-**Decision.** NightShift should examine the results of real orders and suggest improvements to how the factory works. AI also proposes rules for which improvements can take effect automatically. Some changes should go live without waiting for an operator. Others need a decision, with the option to discuss the evidence and alternatives with AI.
+Each project and workflow can prioritize cost, delivery time or quality and set acceptable changes in all three. The service calculates statistics. At a scheduled time, after a sample threshold or following an incident, an authorized local agent examines the permitted evidence. It proposes a hypothesis, explains alternatives and estimates the cost of testing it. The analysis has its own beneficiary and budget.
 
-This document proposes a way to enforce that distinction. In the initial design an operator approves the boundaries of automation. The Engine then applies qualifying changes within those boundaries. A new suggestion cannot give itself permission to run.
+## Start with two paths to an event
 
-## Two different things can change
+Follow an epic, feature or criterion to a run, step, attempt, session, decision and measured calls. Or select a computer and time interval to reconstruct the session, actions, Supervisor intervention, pause and outcome. The same event powers both views. Access to a numerical aggregate does not grant access to the underlying session.
 
-| Object | Example | Effect of adoption |
+Combine filters for period, project, team, initiator, supplier, machine, feature, requirement, activity, technology, complexity, outcome, workflow version, stage, runtime and model. For each selection show sample size, total, mean, median, spread, trend, unusual values and missing observations. Keep links to authorized evidence for as long as the retention policy permits. Separate simulation, controlled trial and production results.
+
+| Area | Questions worth asking |
+| --- | --- |
+| Workflows and supervision | Which failures trigger repeated visits to the same step? Does extra review prevent more work than it consumes? |
+| Agents and prompts | Which combinations deliver comparable repairs with fewer retries? Which instructions do people keep repeating? |
+| Knowledge and communication | Which requirements repeatedly cause conflicting interpretations? What decision should the specification preserve? |
+| Architecture | Where do incidents, technical debt and maintenance cost concentrate? |
+| QA and CI | Which suites are flaky? Which incident escaped a selective run? What delayed the critical path? |
+| Resources and economics | Which quota, wait, manual intervention or integration cost explains the change? |
+
+Group comparable runs by task class, complexity and risk known before execution. Preserve [later assessments](workflows.md#assessing-complexity-and-risk) separately to study which dependencies were missed and whether the revised estimates improved. A difficult outcome cannot retroactively move a run into a different starting group.
+
+Use [team discussions](collaboration.md#from-a-message-to-a-decision) to find recurring gaps. For example, if several reviews ask whether a hidden button can still be reached through the API, a local agent can propose a direct authorization test in the workflow template. Cite the permitted decisions and resulting rework, identify missing evidence and include the cost of analysis. Apply the same approval and experiment rules as for any other change.
+
+Compare equivalent technologies, codebase maturity, reuse opportunities, roles, policies and follow-up windows. Count failed and abandoned starts. Track first-pass success, accepted results, actual and equivalent cost per success, median and p95 elapsed time, operator minutes, interventions, missed checks, rework, later defects and rollback. Report unknown follow-up separately. A correlation suggests a test.
+
+## Set priorities and tolerances
+
+The project defines its priorities, metrics and tolerances. A workflow can set its own values where project policy allows. Show the effective settings and the source of each value before comparing versions. Preserve them with the baseline, candidate and decision so a later policy edit leaves the original comparison reproducible.
+
+One proposed approach is to specify a primary goal, the minimum useful improvement and limits on the other outcomes. Choose the measures explicitly. For example, [full cost per accepted result](economics.md#configure-the-project-calculation) includes failures and human effort. Elapsed time can include the entire wait from submission through acceptance. Quality can include the share of accepted changes that regress within a stated follow-up period.
+
+### One change, two decisions
+
+Suppose a project tries a less expensive agent. In two separate comparisons against similar work, each workflow happens to show the same changes. The figures and limits below are illustrative.
+
+| Measure | Baseline | Candidate | Change |
+| --- | ---: | ---: | ---: |
+| Full cost per accepted result | USD 50 | USD 40 | 20% lower |
+| Median minutes from submission to acceptance | 30 | 33 | 10% longer |
+| Accepted changes with a regression within 14 days | 2 of 100 | 2 of 100 | 0 percentage points |
+
+| Workflow | Primary goal | Other limits | Decision on these measures |
+| --- | --- | --- | --- |
+| Overnight maintenance | Cut cost by at least 10% | Allow up to 15% longer elapsed time and no rise in the regression rate | Meets the targets. The 33-minute median is below the 34.5-minute limit. |
+| Urgent repair | Cut elapsed time by at least 5% | Allow up to 10% higher cost and no rise in the regression rate | Misses the target. The median must be at most 28.5 minutes. |
+
+Display the observed value next to each threshold. A cost saving cannot offset a breached limit. If only 10 of the 14 follow-up days have elapsed, show that the quality comparison is pending. If three of 100 changes regress, the rate rises by one percentage point and both workflows fail their quality condition.
+
+Meeting the targets makes the candidate eligible for consideration. Automatic use also requires [an approved rule](#two-independent-approvals), sufficient evidence and all mandatory checks. Apply the same comparison to observed trial results before expanding the change. Keep task [queue priority](routing.md#who-sets-task-priority) independent of these improvement goals.
+
+## Choose how to test an improvement
+
+NightShift automatically chooses between a historical replay, a limited trial on new tasks and a replay followed by a trial. The choice depends on the risk of the change, the cost of each experiment and the expected savings. Show the chosen method, alternatives, assumptions and reasons before spending the experiment budget. Selecting a method grants no authority to start it or adopt the change.
+
+| Method | When it can answer the question | What to check |
 | --- | --- | --- |
-| Workflow revision | Run a deterministic interface check before launching two implementation tasks | New matching orders can use the revised sequence |
-| Automation rule revision | Allow insertion of a bounded, read-only check on an existing artifact under specified conditions | Future proposals matching the approved rule can advance automatically |
+| Replay historical tasks | Comparable snapshots exist and the effect can be observed in isolation. | Compare both versions on the same inputs. Prevent external writes. Identify effects the replay cannot measure, such as later production incidents. |
+| Run a limited live trial | The change is reversible, exposure is permitted and the relevant evidence depends on real traffic or human behavior. | Compare eligible new tasks against the current workflow. Limit exposure, preserve running plans and monitor the agreed stop conditions. |
+| Replay, then run a limited trial | Early tests can catch costly regressions, but the final decision also needs live evidence. | Set separate budgets and pass criteria for both stages. Reassess the remaining cost and risk before opening the trial. Stop after an unsuccessful replay. |
 
-Both have an author, exact diff, rationale, evidence set, scope, version, decision and reversal history. Each can be reviewed independently. A new workflow version cannot rewrite the rule evaluating it. A new rule cannot retroactively validate a deployment.
+The following selection procedure is a proposal.
 
-```mermaid
-flowchart TD
-    History["Orders, retries and later incidents"] --> Analysis["Find repeated failure or delay"]
-    Analysis --> Proposal["AI proposes a revision and evidence plan"]
-    Analysis --> Rule["AI proposes or revises an automation rule"]
-    Rule --> Replay["Test rule against historical decisions"]
-    Replay --> Owner["Operator reviews scope and exceptions"]
-    Owner --> Rules["Active versioned rules"]
-    Proposal --> Test["Factory-funded comparison"]
-    Test --> Gate{"Evidence sufficient and required checks intact?"}
-    Gate -->|No| Hold["Reject, revise or collect more evidence"]
-    Gate -->|Yes| Match{"Eligible under active rules?"}
-    Rules --> Match
-    Match -->|Yes| Trial["Automatically activate within allowed scope"]
-    Match -->|Review| Discussion["Operator decision with optional AI discussion"]
-    Discussion -->|Revise| Proposal
-    Discussion -->|Approve exact revision| Trial
-    Discussion -->|Decline| Hold
-    Trial --> Watch{"Outcomes within limits?"}
-    Watch -->|Yes| Expand["Expand as authorized"]
-    Watch -->|No| Restore["Restore previous default and open investigation"]
-```
+1. Define the baseline, candidate, eligible tasks, [target measures](#set-priorities-and-tolerances) and observation period. Identify what could go wrong, who would be affected and whether the change can be reversed.
+2. Exclude methods that cannot answer the question or would violate access, exposure, [experiment budget](#budget-for-workflow-improvements) or quality limits. A high potential saving cannot authorize a live trial. If the remaining methods are inadequate, explain what evidence or authority is missing.
+3. For each viable method, estimate the additional cost of analysis, model calls, compute, human review, monitoring, rework and recovery. Include both versions in a replay. For a live trial, count the extra work attributable to the experiment once. Keep ordinary task expenses in the project ledger.
+4. Compare this cost with expected savings over a stated horizon. Prefer the least expensive method that provides the required evidence at acceptable risk. If the estimates cannot justify a savings experiment, defer it or request a decision. A quality or delivery objective can justify a separately authorized test even when monetary savings are unknown.
+5. Record the choice and [check authority](#two-independent-approvals) before each stage. The service can compare stored estimates with policy. AI assessment, replay and project tools require an eligible connected computer. Recheck assumptions after waiting. Report observed expenses separately from forecasts.
 
-## Measure the complete result
+### Is the experiment worth running?
 
-Record template family and version, adapted plan digest, step IDs, actual edges, policy versions, task types, complexity known at intake, route, reuse mode, queue delay, active time, checks, failure category, operator actions, posted usage, final outcome and release ID. Associate later incidents with the affected release and attribution confidence. Retain the original observation window and sample definition.
+In this independent example, Retail expects 120 eligible accepted results in the 90 days after rollout. The projected reduction in [full cost per accepted result](economics.md#configure-the-project-calculation) is USD 4, including ongoing review costs. Expected gross savings are USD 480. These figures are illustrative and exclude trial tasks from the future volume.
 
-| Question | Measure | Avoid a misleading improvement |
-| --- | --- | --- |
-| How much work reaches production? | Verified and independently exportable orders divided by all eligible started orders | Show pauses, abandoned orders and failed releases separately |
-| What does success cost? | Total paid work across the cohort divided by verified deliveries, computed for both customer value and factory cost | Include failed attempts and orders with zero deliveries in the numerator. Mark a zero denominator undefined. |
-| Where does time go? | Median and p95 time to verified delivery, critical path, queue, processing and customer wait | Report incomplete work, sample sizes and wait time separately |
-| Is quality preserved? | First-pass acceptance, reopenings, rollback rate, escaped defects by severity during a fixed follow-up period | Compare only mature follow-up windows and show missing observations |
-| Did automation help? | Operator minutes, number of interventions and exception reasons per start | Count manual rescue, skipped work and policy exceptions |
-| Did the change shift work elsewhere? | Rework on downstream steps, missed checks, hosting incidents and library maintenance | Evaluate the whole workflow alongside local step savings |
+| Method | Extra experiment cost | Net savings if the forecast holds | Evidence for this change |
+| --- | ---: | ---: | --- |
+| Replay | USD 60 | USD 420 | Cannot measure how often reviewers intervene on live tasks. |
+| Limited trial | USD 120 | USD 360 | Direct exposure exceeds the approved risk limit until a replay passes. |
+| Replay followed by trial | USD 180 | USD 300 | Covers both requirements if the replay passes and the live trial remains authorized. |
 
-Stratify by product type, risk, task size, codebase maturity, reuse availability and runtime changes. Do not compare a month of simple static edits to a month of new applications. Distinguish a model upgrade from a workflow improvement. Retain sample counts, uncertainty and alternative explanations. A correlation is a reason to test a change.
+NightShift chooses the staged experiment. It can spend USD 60 on the authorized replay first. If the replay fails, the USD 120 trial never starts. At USD 4 per result, the complete experiment breaks even at 45 accepted results. If the forecast falls to 12 results before launch, the projected USD 48 falls short of even the cheapest method. Defer the savings experiment and show why.
+
+### Compare the forecast with the outcome
+
+Suppose the trial succeeds and the team approves rollout. After 90 days, Retail has 80 eligible accepted results. Their measured full cost averages USD 3.50 less per result than the comparable baseline. Actual experiment expenses total USD 170. The estimated net saving is `80 × 3.50 − 170 = USD 110`. Show that estimate beside the original USD 300 forecast, with the smaller workload, lower saving per result and actual test expense. Keep the quality and delivery measures visible. If the baseline is no longer comparable, report the observed costs and explain why savings remain uncertain.
+
+## Budget for workflow improvements
+
+Each project can combine a fixed monthly budget, a percentage of development costs and a limit tied to expected savings. Show which limits apply, the figures behind them, what has been spent or reserved and how much the next stage can use. Choosing an experiment and approving a workflow change remain separate decisions.
+
+One proposed calculation uses the smallest remaining allowance across enabled limits. The first two limits apply to all experiments in the project that month. The third applies to one experiment across all its stages. Use a consistent currency and cost measure. The figures below illustrate Retail's [90-day forecast](#is-the-experiment-worth-running), with USD 30 spent and USD 20 reserved for other experiments this month.
+
+| Limit | Illustrative calculation | Available before replay |
+| --- | --- | ---: |
+| Monthly budget | USD 300 less USD 30 spent and USD 20 reserved | USD 250 |
+| Share of development cost | 5% of USD 5,000 in the previous closed month, less the same USD 50 | USD 200 |
+| Share of expected gross savings | 40% of USD 480 for this experiment | USD 192 |
+
+The USD 180 plan fits within USD 192. Retail reserves the USD 60 replay first. If it spends exactly USD 60, the hold becomes an expense. The remaining allowances are USD 190, USD 140 and USD 132. The USD 120 trial still fits if the replay passes and the other conditions hold.
+
+If expected gross savings fall to USD 400 before the trial, the experiment limit drops to USD 160. After the replay, only USD 100 remains under that limit. Pause the USD 120 trial and show the USD 20 shortfall. Preserve the replay result and expense. An authorized person can consider a smaller valid trial, change the budget policy or stop the experiment.
+
+### Applying the limits
+
+- Show the selected development cost categories and reference period. Exclude improvement experiments from the percentage base so spending on tests cannot increase their own budget. Keep API equivalent separate from full cost.
+- Include analysis, retries, unsuccessful tests and monitoring. Reserve each stage against all applicable limits in one operation. Record each expense once in the project ledger. A new month refreshes monthly limits while previous stages still count toward the experiment's savings limit.
+- Recheck the forecast, outstanding reservations and authority before each stage. If a required input is unknown, explain the gap and pause automatic spending under that rule. A separately funded estimate can establish the missing evidence. Estimated savings never add funds to the project.
+- Apply the [execution budget rules](pricing.md#budget-during-execution) to actual work. A forecast alone cannot guarantee a hard cap. Keep prior estimates and policy revisions so the team can explain a decision after costs change.
 
 ## Worked investigation
 
-In a fictional set of 40 comparable feature orders, 12 required integration rework. Nine of those involved the client and server interpreting an optional field differently. An AI analyst links those nine failures to the step where both branches received the same draft contract. The analyst proposes two alternatives.
+Quick Fix often triggers a second repair when an agent crosses a component boundary. One possible change attaches a narrowly scoped architectural Supervisor. Another runs a deterministic check on an existing contract before parallel implementation. Compare the options independently. Include the Supervisor's own calls and any extra time resolving its warnings.
 
-1. **Check the contract earlier.** Run the existing read-only schema checker against the approved interface before parallel work starts. Preserve existing integration tests. This is eligible for automatic adoption if an active rule covers the exact change.
-2. **Generate a new interface with an agent.** Add a model call, give the agent a write permission and change what both branches receive. That changes cost, authority and semantics. Send it for review.
+For the second option, suppose 12 of 40 comparable cases needed integration repair. Nine involved different interpretations of an optional field. Replay old and proposed workflows on authorized snapshots under the same routes and tests. Keep the later fixes hidden from both versions and reserve cases the proposer did not use.
 
-Replay the first alternative on authorized snapshots with the same route versions, baseline, tools, test fixtures and evaluation criteria. Hide later fixes from both runs. Use a reserved set of cases that the proposal author did not tune against. Record reruns for variable model outputs. The factory pays for both arms, including unsuccessful trials.
-
-| Illustrative paired trial | Existing v4 | Candidate v5 |
+| Fictional replay | Existing v4 | Candidate v5 |
 | --- | ---: | ---: |
-| Cases started | 40 | 40 |
-| Passed simulated delivery and export | 36 | 38 |
+| Started | 40 | 40 |
+| Accepted in simulation | 36 | 38 |
 | Integration repairs | 12 | 5 |
-| Author-rate value of all replay calls | $72 | $68.40 |
-| Value per simulated success | $2.00 | $1.80 |
-| Median elapsed time | 31 min | 28 min |
-| Post-release incidents | Unknown | Unknown |
+| Total API-equivalent USD, including failures | 72.00 | 68.40 |
+| Equivalent USD per accepted result | 2.00 | 1.80 |
+| Median elapsed minutes | 31 | 28 |
+| Production incidents | Unknown | Unknown |
 
-These invented results support a limited trial if policy permits. A replay cannot establish production reliability. A missing incident history cannot be counted as zero defects. Report replay, staging and live outcomes separately.
+The simulated equivalent per success fell 10%. Actual expense, p95, CPU use and incident rates remain unknown. Ask the agent to exclude generated clients or test a smaller change. Show the revised denominator, exclusions and uncertainty. The team may approve one revision while declining a standing rule.
 
-## Rules proposed by AI
+## Two independent approvals
 
-Look for families of similar decisions with consistent outcomes. For example, an analyst might find repeated operator acceptance of early read-only checks, plus a counterexample where a new checker sent data off the machine. Propose a narrow permission, show the counterexample, estimate avoided review time and replay the predicate over prior proposals. Show false approvals, false referrals and the records behind each.
+A **workflow revision** changes work. An **automation rule** determines which future revisions can take effect automatically. A local agent can propose either. Store the exact diff, evidence set, alternatives, decision, scope, expiry and rollback history for each. A proposal cannot authorize itself.
 
-Run the analysis after a configured number of comparable completed orders, on a scheduled review, or when an incident exposes a bad decision. Deduplicate proposals by template, change type and evidence window. The analyst can propose tightening, suspending or retiring a rule as well as introducing one. A proposed relaxation still follows the existing approval process.
+### Who can authorize automatic changes
 
-| Change observed by the Engine | Example action under an approved policy |
-| --- | --- |
-| Insert an already qualified read-only check before expensive work | Automatically try the new order of steps and expand under measured limits |
-| Run two independent, read-only checks in parallel with unchanged resources and outputs | Apply automatically to the allowed scope if tests demonstrate equivalent results and shorter elapsed time |
-| Skip a required check, change the scope of an approval or send data to a forbidden destination | Block the proposed plan |
-| Add a paid model call, raise concurrency limits or use a newly permitted host | Require an operator decision and any affected project authorization |
+The project's settings and active [permissions template](orders.md#compose-the-template) determine who can approve an automation rule and how many approvals it needs. Show the effective requirement beside the proposal. A participant can see which project and workflow it covers, which version is under review, who has approved it and what is still missing. Contributing a computer or subscription gives no extra approval rights.
 
-A proposed rule includes its exact match criteria, protected properties, comparison method, evidence threshold, maximum scope, expiry and rollback triggers. This example is a design fixture. Its numerical thresholds are provisional.
+For example, Maya and Jo work on both Retail and Atlas. Both projects use Quick Fix. The following settings illustrate two possible project choices.
+
+| Decision | Retail | Atlas |
+| --- | --- | --- |
+| Accept Quick Fix v5 for this project | One authorized participant | One authorized participant |
+| Allow future low-risk revisions that meet a standing rule | Two distinct authorized participants | One authorized participant |
+
+Maya can approve v5 for Retail and leave future revisions subject to review. If she also approves the proposed rule, Retail shows one of two approvals. Jo can complete the decision. The same rule in Atlas requires a separate decision there. Both projects can use the same template without sharing approval records.
+
+Keep the project, template version, rule revision and each person's decision together. Count each eligible person once. Recheck authority before activating the rule and before using it for a new assignment. If a permission change invalidates an approval, show the missing approval and suspend automatic use. Preserve the earlier decision and running plans. A broader rule requires approval of its own revision.
+
+An approved rule can authorize only matching changes within its scope. Required checks, machine offers, spending limits, merge rights and release authority still apply. The evidence for each candidate must independently satisfy the rule.
+
+### Example of a rule for low-risk changes
+
+The following optional rule illustrates one mechanism. These thresholds are fictional. The replay table alone provides too little evidence to satisfy it.
 
 ```yaml
 rule: early-contract-check
 revision: 2
 status: proposed
 scope:
+  project: retail
+  workflow: quick-fix
   template: web-feature
-  project_risk: [low]
+  risk: [low]
   operations: [insert_read_only_check]
-  approved_tools: [schema-check-v3]
+  tools: [schema-check-v3]
 requires:
-  unchanged: [customer_scope, permissions, data_destinations, release_policy,
-              required_checks, spend_limit, hosting_target, model_routes]
+  unchanged: [scope, permissions, data_destinations, required_checks,
+              budget, model_routes, release_policy, target]
   extra_model_calls: 0
-  max_extra_cpu_seconds_per_run: 30
+  max_extra_cpu_seconds: 30
   minimum_paired_cases: 40
-  required_check_regressions: 0
-  minimum_relative_value_per_success_improvement: 0.05
+  minimum_equivalent_improvement: 0.05
   maximum_failure_rate_increase: 0
-  maximum_p95_time_increase: 0.05
+  maximum_p95_increase: 0.05
+  required_check_regressions: 0
 action:
-  eligible: auto_limited_trial
-  maximum_share_of_new_eligible_orders: 0.10
-  expansion:
-    eligible: auto_default_for_matching_scope
-    minimum_mature_orders_per_arm: 50
-    follow_up_days: 14
-    maximum_escaped_defect_rate_increase: 0
-    require_comparison_thresholds_again: true
-  otherwise: review
-  stop_on: [required_check_bypassed, serious_incident, budget_violation]
-  expiry_days_after_activation: 60
+  trial_share_limit: 0.10
+  minimum_mature_runs_per_arm: 50
+  follow_up_days: 14
+  expansion: repeat_checks_and_compare_incidents
+  stop_on: [missed_required_check, serious_incident, budget_violation]
+  expiry_days: 60
 ```
 
-The illustrative table omits p95, CPU and other required evidence. It cannot by itself pass this rule. For approval, bind the exact rule digest to an operator identity and scope. Test it against an allowed early check, a checker with a new network destination, a removed test and an incomplete comparison. Render the rule in ordinary language alongside the machine-readable form.
+Evaluate the actual tool effects and semantic changes independently of the proposed description. Reject forbidden actions. Refer missing evidence, competing rules, additional model calls, expanded access, expired approvals and unmatched changes for review where allowed. A new external destination cannot slip through as a read-only check. Test a proposed rule against past approvals and counterexamples before activating it under the designated authority.
 
-### One rule, two outcomes
+## Limited adoption and reversal
 
-Suppose the operator has activated this exact rule. A subsequent report on the paired cases confirms that the qualified checker used at most 12 extra CPU seconds, p95 fell by 3%, all protected properties were unchanged and no mandatory check regressed. The simulated value per success fell 10%. The Engine automatically assigns v5 to at most one in ten eligible new orders.
+Suppose Maya and Jo approve the rule before a decision on v5. A later complete comparison shows 12 extra CPU seconds, 3% lower p95, unchanged required controls and all other conditions satisfied. The service can then assign v5 automatically to at most one in ten eligible new runs. Keep stable assignments, count exposure atomically and leave running plans intact. Compare the qualifying groups again after the specified follow-up. Expansion needs explicit authority in the rule or a separate decision.
 
-After 500 eligible starts, suppose 50 trial orders and 450 baseline orders have complete 14-day follow-up. In this fictional example the live comparison again clears every threshold, including cost per delivery, latency and failures. Neither group has an escaped defect. No stop condition fired and the rule is still active. The Engine makes v5 the default for the low-risk projects covered by that rule without asking the operator again. It records the matched rule, evidence and previous default.
-
-If the next proposal also enables external reporting in the checker, the data destination has changed. Even with identical savings the rule does not apply. The operator can ask AI to produce a local-only alternative. If the proposed destination is forbidden by the project, the Engine blocks it outright.
-
-## Decision order and discussion
-
-1. Calculate the semantic changes between the current and proposed templates. Derive permissions, tool effects, dependencies and budget bounds from registered capabilities. Never rely solely on the author's classification.
-2. Block invalid plans, weaker mandatory protections or forbidden data access. A discussion cannot override a project restriction. Missing evidence keeps the candidate out of automatic activation.
-3. Evaluate the current rules at decision time. An explicit prohibition wins. Ambiguity, expiry, a changed baseline, competing rules or an unmatched change sends the case to review. A matching active rule with complete evidence starts the permitted rollout automatically.
-4. Present the diff, trigger cases, alternatives, benefits, risks, unknowns and projected impact on current customers. The operator can ask the AI to explain a failure, exclude one project category, test a smaller edit or propose a new standing rule.
-5. Retain the discussion with the proposal. Record accept, reject, request evidence, narrow scope or defer as structured decisions. A material revision creates a new digest and repeats affected checks. A conversational suggestion alone never changes the active version.
-
-**Example discussion.** An operator asks, “Would the gain survive if we excluded projects with generated clients?” The analyst reruns both comparisons on that subset, reports the new denominator and lists excluded cases. If there are too few cases, the analyst can propose a narrower trial or gather more examples. The operator may approve the exact workflow once and decline the proposed standing rule.
-
-## Activation, observation and reversal
-
-Assign eligible **new** orders to the trial using a stable order assignment and an atomic exposure limit. Record which rule or decision selected each version. An order runs one production workflow. Keep parallel experiments isolated from billing and live side effects. Preserve the baseline for comparison. Never move in-flight orders just because a new default exists.
-
-Compare live outcomes at agreed intervals, including later incidents. Expansion requires the evidence, maturity window and authority specified for that rollout. A trial-only rule cannot authorize expansion. If sampling or monitoring cannot enforce its limits, stop assigning new cases. Rule expiry stops new automatic decisions. Existing versions retain their recorded authority unless a safety stop or explicit withdrawal applies.
-
-On a stop condition, suspend the rule or revision as appropriate, set the previous approved template as the default, identify affected orders and evaluate their safety individually. Freeze unsafe steps and replan explicitly. Reverting a template cannot undo an already deployed product. Use [release recovery](hosting.md) for a live incident.
-
-Keep an audit trail from signal to evidence, proposal, rule evaluation, decision, activation, assignment, outcome and reversal. The operator can disable automatic adoption without interrupting ordinary delivery.
+Stop new assignments if monitoring fails or a stop condition fires. Restore the previous default, identify affected runs and freeze unsafe steps for explicit replanning. Restore a deployed product separately through [release recovery](hosting.md). Keep the signal, discussion, proposal, rule evaluation, activation, affected assignments, measured result and reversal connected. Apply the same process to project, team, permitted portfolio or platform operations within each audience.

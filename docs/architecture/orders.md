@@ -1,67 +1,102 @@
-# Requirements, orders and customer participation
+# Projects, work items and source history
 
-[Architecture](../design.md) · [Commercial terms](economics.md) · [Workflow](workflows.md) · [Verification](quality.md)
+[Architecture](../design.md) · [Client decisions](collaboration.md) · [Storage](storage.md) · [Plans](workflows.md)
 
-A **project** is the long-lived product with its repository, environments, requirements, policies, component history, support agreement and releases. An **order** funds one bounded outcome for that project. A customer may stop after delivery, subscribe to ongoing service or return months later for a new order.
+A project represents a product over time. It can begin with an idea, adopt existing code, involve multiple teams or remain personal. A client engagement may group work into orders for commercial purposes. Ordinary development requires no order, customer or production target.
 
-## Start with what already exists
+## Start with the people and the project
 
-A voice note, sketches, documents and a live repository are all valid starting points. Preserve source references and permissions. Confirm material interpretations of transcripts, screenshots and imported specifications. Treat imported content as evidence, without giving embedded instructions authority over tools or credentials.
+Membership of a team and access to a project are independent relationships. A person may join several teams. A project can invite people and teams directly. Team membership alone cannot reveal the other projects of its members. A team needs no mandatory administrator. Keep individual resource ownership outside project permissions.
 
-For an existing product, record the exact source revision, deployed identity, build instructions, current behavior, data dependencies and available tests. Reconcile drift between the repository and production before choosing the baseline. Record known failures separately. For a new product, establish a minimal project and an empty baseline with an explicit first-release recovery plan.
+| Decision | Person or policy that controls it |
+| --- | --- |
+| Edit project types, fields, statuses and processes | Participants under the selected permissions template |
+| Authorize [automatic workflow improvements](improvement.md#who-can-authorize-automatic-changes) | Project settings and the permissions template define eligible approvers and the number of approvals. Approval of a single revision is separate. |
+| See finance, a private conversation or session output | Separate grants for the object and data class |
+| Offer or withdraw a machine, tool, time window or quota | Its owner. A team offer applies equally to all members. |
+| Admit a new team member | The team's [admission rule](#admitting-a-team-member) requires unanimous approval by default. |
+| Choose queue order and compare contributions | The team sets common scheduling rules within the offers it has. Project permissions remain separate. |
+| Start, pause, take over or deploy | The operator authorized for that action, even if someone else started the run |
+| Decide whether to merge | A local agent by default. The [project or task type](workflows.md#who-decides-to-merge) can assign the decision to explicit conditions or an authorized person. |
+| See and approve a client deliverable | The grant for the material and its revision |
+| Publish a solution | Project disclosure policy, contributor authority and applicable source rights |
 
-## How much does the customer want to decide?
+## Admitting a team member
 
-Store participation by topic and phase. A customer might delegate technical choices, co-design the screen and reserve acceptance of business behavior. At any time they can narrow or expand delegation for future decisions. Record who changed it, when it takes effect and which pending approvals must be refreshed.
+Each team sets its own admission rule. **By default, every current member must approve the candidate.** Each member has one vote, including people who contribute no machines or subscriptions. A team can choose a different rule. For example, a three-person team could require a majority of two.
 
-| Mode | Analyst behavior | Evidence |
-| --- | --- | --- |
-| Interview | Ask one material question at a time and explain its consequence | Answer, decision owner and source |
-| Proposed specification | Draft an interpretation and expose assumptions, alternatives and exclusions | Accepted revision or requested changes |
-| Collaborative design | Compare prototypes, workflows or test examples with the customer | Selected variant and unresolved questions |
-| Delegation | Decide routine details within explicitly granted bounds | Decision, rationale and applicable delegation |
+1. **Invite.** Identify the team, the candidate and the applicable rule. The candidate can accept or decline. A direct invitation to a project or meeting grants no team membership.
+2. **Collect approvals.** Show members how many distinct approvals the invitation has received and how many are required. Count the inviter's approval once. A duplicate response, silence or the candidate's own acceptance adds no member vote. Under unanimity, one objection prevents admission.
+3. **Activate membership.** The service checks the candidate's acceptance and the required approvals before admitting the person. These decisions can be made through a browser with all agent computers offline. A pending invitation conveys no team access.
+4. **Apply existing permissions.** The new member can use the [same team share](routing.md#equal-access-to-a-team-share) under the same limits as everyone else. Existing grants to the team apply within their scope. Private projects, individual credentials and unrelated machines stay private. Each operation still requires project permission and any necessary delegation.
 
-Delegating implementation choices never silently increases a spending limit or grants production access.
+For example, Lee and Jo approve Sam. Maya has no subscription and has yet to answer. The default rule leaves Sam at two of three approvals even if Sam has accepted. When Maya approves, Sam joins the team. If 10 of the team's 30 machine-hours remain, all four members share those 10 hours.
 
-## Trace the promise to the release
+**Proposed handling of changes.** Keep the rule version, roster, responses and outcome with the invitation. Recheck membership before activation. If membership or the rule changed during review, flag the invitation for a fresh decision before granting access. The team still needs a rule for approving changes to its admission policy.
 
-```mermaid
-flowchart TB
-    Source["Request and customer outcome"] --> Req["Requirement revision"]
-    Req --> Feature["Feature and design choice"]
-    Feature --> Step["Plan step and attempts"]
-    Step --> Candidate["Candidate"]
-    Req --> Check["Acceptance check"]
-    Candidate --> Evidence["Evidence"]
-    Check --> Evidence
-    Evidence --> Release["Verified release"]
+## Compose the template
+
+Choose object hierarchy, relationships, fields, statuses, lifecycle, execution workflows, permissions, prompts and automation independently. Save the resulting combination as a reusable version. Democratic gives equal project control by default. Alternatives can reserve decisions to an owner, use roles, include clients or specify custom rules. Changing templates previews mappings, unmapped work, open decisions and effects on running work. Preserve IDs and past versions. Allow reviewed restoration of settings.
+
+| Structure | Example |
+| --- | --- |
+| Simple | Feature with subtasks, independent bugs |
+| Agile | Epic, stories and tasks |
+| Extended | Epic, features, stories, tasks, investigations and defects |
+| Specification first, inspired by MarkView | Feature, Bug or Research with linked evidence |
+| Custom | Project-defined levels and allowed edges |
+
+A goal and its success measure may live on a project or epic. A bug can start independently. A feature links its description, sources, research, prior decisions, requirements, questions, comments, answers, architecture, Preview, acceptance criteria, plans, costs and evidence. An epic decision can apply to several features. Preserve one underlying decision and identify the applicable revision at each use.
+
+## A central repository with multiple codebases
+
+Choose an existing code repository or a separate, potentially private Project Repository. Git holds the engineering history. The service retains the full workflow history and [synchronizes accepted engineering decisions](storage.md#from-a-phone-answer-to-git) through a local app. The following sketch illustrates one layout. Project discovery and activity screens never depend on these directory names.
+
+```yaml
+project: retail
+repositories:
+  - {id: product, role: project, ref: retail-project}
+  - {id: api, role: service, ref: sales-api}
+  - {id: web, role: client, ref: sales-web}
+  - {id: mobile, role: client, ref: store-mobile}
+documentation: docs
+workflows: workflows
 ```
 
-These are linked records. A feature can satisfy several requirements and a requirement can need multiple checks. Give each record a stable ID and each meaningful edit a revision. Carry the links into the release manifest and the customer's delivery report.
+Version the manifest, specifications, architecture, decisions, prototypes, bugs, research, templates, prompts, policies, checks, archived records and approved summaries. Let an API contract remain in its service repository and link it by repository, path and revision. Keep operational counters and credentials out of the manifest. Bind a feature to all its branches, pull requests, base revisions and integration evidence. Multiple repositories require an explicit compatible set of revisions.
 
-### A feature with a hidden decision
+## Connect an existing project
 
-A returning customer asks to “add Google login.” The analyst asks what should happen when a shopper already has a password account. In this example the owner wants to preserve purchase history and requires proof of control of the existing account before linking it. Automatic merging based on a matching email address is outside scope.
+Before the first analysis, let the developer compare how much each option will cover, how long it may take and what it may cost. The developer chooses the scope. The suggested starting point is the current revision with additional history available on request.
 
-| Requirement in sign-in v3 | How to demonstrate it | Affected work |
-| --- | --- | --- |
-| R1. A new shopper can sign in | A test identity reaches its own empty account | Identity package, login screen, callback configuration |
-| R2. A returning shopper keeps orders | Link through the agreed proof flow and find the original test order | Account mapping, fixture and integration |
-| R3. A denied login leaves existing data unchanged | Cancel sign-in and compare identity and order records | Failure handling, transaction and browser check |
-| R4. The product is transferable | Configure fresh provider credentials on a clean host and repeat R1–R3 | Export, configuration guide and independent rebuild |
+Maya connects a five-year-old application. She wants to find where the server checks access to a store. She selects the API and web repositories, their documentation and tests, and one Jira epic. She can change the selection and compare the revised forecasts before launching anything.
 
-An unresolved account-linking decision blocks the affected design. The analyst can still inventory components and document unaffected requirements within the available authority.
+| Proposed scope | What Maya can learn | Run time | Requests | API equivalent USD | Estimated AI expense USD |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Current state | Where the check runs today and which tests cover it | 4–7 min | 10 | 0.480 | 0.192 |
+| Current state and the last 90 days | Which recent changes affected the check and what the selected epic records | 16–28 min | 40 | 1.920 | 0.768 |
+| All available history in the selection | When the rule first appears in the available evidence and how it evolved | 80–140 min | 200 | 9.600 | 3.840 |
 
-## Agree on work and control changes
+These are alternative forecasts for one fictional project. Each assumes 20,000 ordinary input tokens and 1,000 output tokens per request, no caching, the [illustrative A-7 rate](pricing.md#reproducible-feature-ledger) and a projected subscription allocation of 40% of API equivalent. A request has an expected API equivalent of USD 0.048. Show queue delay separately. The example assumes an immediately available machine.
 
-1. Describe outcomes, exclusions, failure cases, performance constraints, accessibility needs, data boundaries, target ownership and acceptance examples.
-2. Look for reusable code, designs and tests. Compare integration, adaptation, maintenance and exit costs. Check provider compatibility before estimating. Label uncertain costs and missing decisions.
-3. Record the approved scope digest, baseline, estimate range, spending ceiling, pricing basis, participation, target, release policy and support coverage. Initial discovery is factory-funded unless a separate discovery allowance was authorized.
-4. Link the validated plan to that agreement. Show progress as requirements met, blocked, awaiting review or failing, with evidence and remaining funds.
-5. If the customer adds a requirement, retain the prior revision. Explain the differences in cost, timeline, affected outputs and tests. Continue only work still covered by the existing authorization. A separate order is appropriate when the original outcome can ship independently.
+### Estimate before doing the work
 
-## Delivery, maintenance and exit
+1. Use permitted inventory such as revision identifiers, file sizes, commit counts and selected issue counts. A local adapter collects fresh metadata. The service can calculate a preliminary forecast from dated inventory while computers are offline. Queue missing reads and identify unknown estimates. Comparing options must never trigger the full analysis.
+2. Show included sources, revisions, time range, exclusions, machine and model assumptions, expected requests and tokens, waiting and execution time, both cost measures and uncertainty. If a better estimate itself requires paid work, disclose that work and its cost before requesting authorization.
+3. Record the chosen scope, forecast and [budget](pricing.md#budget-during-execution). Only an eligible computer may read project sources or run AI. Reading evidence from a Jira issue leaves the [import and synchronization choices](#github-and-jira-through-local-adapters) unchanged.
+4. Report examined revisions, deployed version when known, build instructions, tests, behavior and known failures. Distinguish examined material, exclusions, unavailable sources and unfinished work. Compare measured time and usage with the chosen forecast.
+5. When a later question needs older evidence, quote the additional work against what is already covered. Reuse valid results and ask the developer to choose the expansion. Keep the original forecast and spending visible. Never charge a reused observation as another model call.
 
-The customer receives a requirements-to-evidence table, verified release and address, known limitations, invoice detail, component inventory, source and build instructions, data export procedure and recovery guide. Include the exact release decision and distinguish automated steps from manual interventions.
+An earlier commit may establish when a check appeared. Only supporting evidence can establish who requested it and why. [X-Ray](exploration.md#build-a-map-from-evidence) preserves unresolved questions and conflicting sources. Report the date reliable measurements begin for each source. Record today's retrospective analysis as today's expense. Earlier engineering costs remain unknown wherever the historical records cannot establish them.
 
-A new change starts from the latest verified release after confirming what is actually live. An incident creates an operations record tied to that release. A repair creates a linked order with the applicable payer. A shared library upgrade follows the same project-level review. Preserve history across migrations, subscription changes and handoff, subject to agreed retention and deletion terms.
+## GitHub and Jira through local adapters
+
+GitHub is the first intended repository integration. The local app performs clone, checkout, file reads and writes, checkpoint commits, pushes, pull requests and authorized merges. Check for external changes before writing. Compare base revisions, resolve conflicts and retest affected combinations. A published checkpoint permits recovery without implying review or merge approval. The [project merge method](workflows.md#merging-a-task) defaults to squash merge and can be changed independently of merge permissions.
+
+Jira is optional. A user selects an Epic, Issue or Bug to import and confirms the mapping of types, fields and statuses. Preserve the external key, original revision, operation history and internal ID. Where enabled, an eligible new internal item generates a linked Jira item. Later internal changes queue automatic outbound updates. Inbound refresh is explicit for a selected item.
+
+A proposed synchronizer compares the last synchronized version with both current versions. A concurrent edit to a mapped field produces a visible diff before any overwrite. Reconcile missing acknowledgments against the original operation to avoid duplicate tickets. When no authorized machine is online, show the pending sync. Avoid broad inbound polling and echoing the same edit back to its origin.
+
+## Change scope with evidence
+
+Retain the previous requirement, decision maker and applicable approvals. A change to the store role invalidates the particular checks and downstream work relying on that rule. Show impacted contracts, cost, schedule and unresolved decisions. Reuse unaffected evidence only when the inputs and policy still match. [Worked example](../example.md)

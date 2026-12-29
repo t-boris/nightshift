@@ -1,85 +1,98 @@
 # NightShift architecture
 
-[Overview](../README.md) · [Worked delivery](example.md) · [Validation plan](architecture/validation.md)
+[Overview](../README.md) · [Product guide](product.md) · [Requirements](requirements.md) · [Decisions](decisions.md) · [Validation](architecture/validation.md) · [Illustrated architecture](atlas/architecture.en.md) · [Архитектура на русском](atlas/architecture.ru.md)
 
-NightShift is the software factory we plan to operate for customers. We run the machines, choose the agents, manage capacity and take responsibility for delivery. The customer can bring a sentence, a set of designs or a live application. They can take the finished product elsewhere.
+The product has three places to do work. **The browser** is where people direct it. **The online service** decides what the rules permit and what should run next. **A connected computer** runs the agents and tools that read, reason about and change a project. One person can own several computers. Several people can contribute different resources to one project.
 
-**Design status.** The operating decisions below describe the intended product. The linked documents propose how to implement them. Schemas, adapter operations, deployment choices, example prices and test results are illustrative. There is no running service in this repository.
+The diagram applies to [both free options](architecture/engine.md#two-free-ways-to-use-nightshift). Anyone can register on the shared NightShift website. A developer or team can also self-host an independent installation. [Each computer pairs with one NightShift server](architecture/workers.md#one-nightshift-server-per-computer). The operator of the selected site maintains its service and data. Machine owners retain control of local tools, accounts and capacity.
 
-## A change through the factory
+This is a target architecture. Component boundaries and user controls describe the intended behavior. Protocols, schema examples, storage technology, thresholds and rollout procedures are proposals. No adapter, provider permission or performance claim has been validated by this repository.
 
-A shop asks for Google sign-in. The analyst first finds out whether an existing shopper must keep their order history. That answer changes the acceptance tests, the choice of reusable code and the recovery plan. A login screen alone would tell us very little about whether we delivered the change.
+For the [first release](first-release.md), follow one feature across these boundaries. Link its original decision to each plan, execution attempt, test, build and release observation. Preserve project membership, authority, resource ownership and usage at each handoff so the same history explains both solo and team work.
 
-1. **Agree on an outcome.** Establish the baseline, the customer's involvement, observable checks, data boundaries and hosting constraints. Search the component library before estimating the work. Agree on the spending limit before customer-funded model calls.
-2. **Plan the work.** A planner adapts a versioned workflow template. The Engine checks dependencies, permissions, costs and required evidence. It saves the exact plan for this order.
-3. **Run each attempt.** The Engine selects an eligible worker, existing agent program and model. It reserves spend and capacity. A worker runs the task in isolation and returns artifacts, usage and evidence, including failures.
-4. **Establish that it works.** Independent checks exercise sign-in, account continuity and failure paths in staging. The project's policy decides who can authorize this exact release.
-5. **Deliver and verify.** A hosting adapter activates the release. A separate check exercises the agreed behavior at the real destination. Verify the export on a clean host. If a rollback is necessary, recovery restores service and the order stays open.
-6. **Learn from the result.** Link later incidents to the release. Use comparable attempts to improve routing, extract eligible components and propose better workflows. The factory pays for that work.
-
-## System boundaries
+## One system, two independently controlled computers
 
 ```mermaid
 flowchart TB
-    UI["Customer and operator workspace"] --> Engine["NightShift Engine"]
-    Engine --- State[("Orders and ledger")]
-    Engine -->|Authorized tasks| Pool["Worker pool"]
-    Engine -->|Approved release| Adapter["Hosting adapters"]
-    Engine <-->|Outcomes and proposals| Learn["Factory analysis"]
-    Pool --> Run["Existing agents and tools"]
-    Run --> Models["Local or remote models"]
-    Run --> Evidence[("Artifacts and evidence")]
-    Evidence --> Engine
-    Adapter --> Target["Customer production"]
-    Target --> Observe["Live verification"]
-    Observe --> Engine
-    Learn --> Library["Components and workflows"]
-    Library --> Engine
+    B["Browser on a phone or computer"]
+    S["Online service<br/>Workflow rules, access, queue and accounting"]
+    D[("Workflow history, decisions, queue and statistics")]
+    L["Owner's local app<br/>Tray or headless"]
+    R["Colleague's local app<br/>Isolated workspace"]
+    T["Local agents, MCP and project tools"]
+    M["Local or permitted remote models"]
+    G["Git, GitHub, Jira and external CI"]
+    B <--> S
+    S --- D
+    S <--> L
+    S <--> R
+    L --> T
+    R --> T
+    T --> M
+    T --> G
 ```
 
-The Engine owns decisions with consequences for money, access or production. Agents suggest actions and produce artifacts. Workers run authorized tasks. A hosting adapter has a separate deployment identity. A build machine can be busy, disconnected or replaced without taking a customer's running product down.
+The lower boxes represent capabilities available separately on each eligible machine. The machines do not share a filesystem, process or credential store. External providers may execute inference, builds or deployments in their own environments. The initiating adapter runs locally.
 
-## Read by question
+A [headless server](architecture/workers.md#desktop-and-headless-operation) occupies the same place in this diagram as a workstation. On macOS, Windows and Linux, it runs the local app under its owner's control. A phone can direct it through the service without a graphical login on the server.
 
-| Question | Design document |
+**When all eligible computers are off**, a manual or scheduled workflow can start. The service advances each branch as far as its online data and business rules allow. Steps that need AI or local tools queue for automatic dispatch when a suitable computer becomes available. The service never calls a model itself. [Availability by data source](architecture/storage.md#different-kinds-of-state)
+
+| Request | Online service | Connected computer |
+| --- | --- | --- |
+| Inspect [workflow history](architecture/storage.md#online-workflow-history) | Show all authorized runs, plan versions, questions, answers and decisions, including superseded versions | Needed only to fetch referenced repository content |
+| [Answer a question from a phone](architecture/storage.md#from-a-phone-answer-to-git) | Save the answer, record the decision and queue any required Git update | Sync accepted engineering decisions to Git and report the verified revision |
+| Open a project file | Check the viewer, select an eligible app, relay the permitted result | Read the requested working copy or Git revision |
+| Identify a contradiction | Supply authorized references and a prompt template, track budget | Load the sources, run a local agent, return a proposal with evidence |
+| Enter a workflow status | Evaluate rules, required evidence and current approvals | Execute any resulting scripts, model calls or project actions |
+| Ask for a detailed cost report | Aggregate available measurements, allocations, reservations and gaps | Supply new usage receipts or perform requested AI analysis |
+| Change an external system | Validate the proposed operation, record command and outcome | Use scoped authorization to act and inspect the observed result |
+| Publish a library version | Check audience, rights, approvals and traceability | Inspect, prepare, validate and write authorized source materials |
+
+## Four independent questions for every run
+
+1. **Who asked, and for whom?** Record the initiating person or scheduled authority, any later operator, and the personal, team or project beneficiary.
+2. **Who provided the resource?** Resolve the specific machine, environment, owner, runtime, model, account pool and available limits. An owner can withdraw permission.
+3. **What can this attempt do?** Intersect project rights, source permissions, owner restrictions, provider eligibility, delegation, workflow policy, isolation and budget. Recheck at the point of action.
+4. **What counts as success?** Identify the requirement revision, expected outcome, evidence, decision maker and target if relevant. Retain failures, unknowns and cost regardless of acceptance.
+
+## Records that connect the system
+
+| Relationship | What remains true across changes |
 | --- | --- |
-| What do we sell and how do we test the claim that it costs less? | [Business model and economics](architecture/economics.md) |
-| How does an idea become something the customer can accept? | [Requirements, orders and handoff](architecture/orders.md) |
-| Which records survive a crash and who can change them? | [Engine and durable state](architecture/engine.md) |
-| How do a home cluster and additional computers participate? | [Worker deployment and isolation](architecture/workers.md) |
-| How can existing agents work with subscriptions and local models? | [Agent adapters](architecture/agent-adapters.md) |
-| How does the factory select a capable, economical executor? | [Model selection and qualification](architecture/routing.md) |
-| How can a customer reproduce the bill, including retries? | [Usage ledger and author tariffs](architecture/pricing.md) |
-| How do we find, extract, maintain and share components? | [Reuse across projects](architecture/reuse.md) |
-| How does a template become an executable plan? | [Workflow execution](architecture/workflows.md) |
-| How does the factory detect a weak step and propose a change? | [Workflow improvement](architecture/improvement.md) |
-| What evidence and whose authorization permit a release? | [Quality and release policy](architecture/quality.md) |
-| How do we add a host, recover and move a product? | [Hosting and operations](architecture/hosting.md) |
-| What would demonstrate that this design works? | [Milestones and failure tests](architecture/validation.md) |
+| Discovery → sources → decisions → requirements | An interpretation, a confirmed decision and a later revision remain distinguishable. A project can start later. |
+| Team discussion → source revision → AI finding → decision → work item | The service logs messages and queues permitted analysis. Local agents cite the source. A link preserves the original audience and counts usage once. |
+| Project ↔ people, teams and repositories | No requirement for one team, one repository, one client or an administrator. |
+| Work item → lifecycle → runs | The lifecycle may remain in one status across several execution workflows. |
+| Template → plan versions → steps → attempts | Revisions preserve earlier choices, invalidated results and consumption. |
+| Attempt ↔ session → requests and tool actions | An attempt can involve many calls. A session can begin outside a feature. Count each measured event once. |
+| Candidate → checks → approvals → delivery | Evidence binds to the chosen artifact, environment, criterion and revision. |
+| Component → solution version → library packages → consumers | Publishing needs separate authorization. Retain the provenance of every selected part. |
+| Observations → proposal → authorized change → measured follow-up | A proposed plan, an adopted default and a production release have separate authority. |
 
-## Decisions from the design discussion
+## Read by engineering question
 
-| Area | Agreed direction |
+| Area | Detailed design |
 | --- | --- |
-| Business | We operate the factory. Development is charged separately from ongoing hosting, support and evolution under subscription. |
-| Customer control | Involvement can vary by topic and change over time. Release rules vary by project, risk, environment and change type. |
-| Execution | A central server schedules distributed workers. Use existing agent programs through adapters. AI proposes plans and revisions. The Engine enforces rules. |
-| Economics | Count all customer-order model usage, including failed attempts. Use the model author's official API tariff for the exact model, including local runs. Pause at the approved limit. Keep internal costs separate. |
-| Reuse | Automatically analyze completed work and publish qualifying reusable assets. Support source copies, packages and independently deployable services. Preserve the customer's ability to leave. |
-| Learning | Route adaptively and qualify new models. AI proposes workflow improvements and rules for automatic adoption. Apply eligible changes automatically. Operators decide other cases and can discuss alternatives with AI. The factory funds experiments. |
-| Operations | Support customer accounts, factory cloud accounts and our own physical hosting. Verify the live result, recovery and independent handoff. |
+| Who owns a project and where do its durable records live? | [People, templates, Git and Jira](architecture/orders.md) |
+| How much history should we analyze and what will it cost? | [Connecting an existing project](architecture/orders.md#connect-an-existing-project) |
+| How can a team trace a test or decision back to its conversation? | [Team channels, conversation logs and AI analysis](architecture/collaboration.md#team-communication-inside-nightshift) |
+| How do discovery and conversations produce a client decision? | [Interviews, meetings, assistants and portal](architecture/collaboration.md) |
+| What can we prove about the application and its screens? | [X-Ray, Prototype Studio, Preview and UI Studio](architecture/exploration.md) |
+| How do we handle repeated commands from a phone? | [Service, leases and reconciliation](architecture/engine.md) |
+| What remains accessible after a disconnect? | [Storage and recovery](architecture/storage.md) |
+| What can the owner safely offer to a colleague? | [Desktop, headless, delegation and isolation](architecture/workers.md) |
+| Which agent runs and how can a person reattach? | [Adapters, sessions, telemetry and MCP](architecture/agent-adapters.md) |
+| How can a developer connect an agent independently? | [Writing and testing an adapter](architecture/agent-adapters.md#create-and-connect-an-adapter) |
+| Who gets the next slot? | [Queue, subscriptions and routing](architecture/routing.md) |
+| Can an operator or Supervisor change a running plan? | [Workflow, Compliance and intervention](architecture/workflows.md) |
+| What demonstrates correctness? | [QA and CI](architecture/quality.md) |
+| Who can deliver or recover an application? | [Project-specific hosting, release and handoff](architecture/hosting.md) |
+| Can another person reproduce the numbers? | [Usage and rate calculations](architecture/pricing.md) |
+| Is development becoming less expensive? | [Human attention, full cost and platform economics](architecture/economics.md) |
+| How can evidence improve future work? | [Analysis, proposals, automation and reversal](architecture/improvement.md) |
+| What can move from one project to another? | [Libraries, extraction, transfer and feedback](architecture/reuse.md) |
+| How can several authors contribute to one solution? | [Packages, dependencies and contributors](architecture/reuse.md#one-result-several-contributors) |
+| How should these claims be tested? | [Validation scenarios](architecture/validation.md) |
 
-## Implementation proposals and open decisions
-
-Begin with a modular server, one transactional database, durable artifact storage and a native worker. Docker Compose can package the server for a home installation. The protocol permits additional computers and remote capacity. The [first milestone](architecture/validation.md) exercises a real release boundary with a small static site.
-
-| Still open | Safe behavior while unresolved |
-| --- | --- |
-| Additional markup and subscription allowances | Show the token subtotal separately. Include only explicitly contracted items. |
-| Who can activate or broaden an automation rule | Start with operator approval of the rule itself. Let the Engine apply changes covered by that active rule. |
-| No official tariff or a missing exact model match | Exclude that route from customer-funded work. Preserve usage evidence for investigation. |
-| First agent versions, hardware, account permissions and hosting providers | Test each proposed combination before advertising it. Keep unsupported capabilities disabled. |
-| Concrete quality thresholds, experiment sample sizes and incident response commitments | Record these in versioned policies before using them. Treat numbers in examples as fixtures. |
-| Retention periods, customer data permissions and rights to share code | Default to project isolation. Require an explicit allowed scope before sharing or retaining training examples. |
-
-Changes to a workflow, an individual order plan and a production release have different approval histories. A faster workflow cannot authorize a deployment or change a customer's contract.
+The [coverage map](coverage.md) traces the product brief to the specifications and records how the earlier factory design changed.

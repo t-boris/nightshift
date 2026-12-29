@@ -1,0 +1,32 @@
+name: nightshift
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: nightshift
+      POSTGRES_PASSWORD: local-compose-only
+      POSTGRES_DB: nightshift
+    volumes:
+      - nightshift-db:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nightshift -d nightshift"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  web:
+    build: .
+    ports:
+      - "127.0.0.1:${NIGHTSHIFT_PORT:-4317}:3000"
+    environment:
+      DATABASE_URL: postgres://nightshift:local-compose-only@db:5432/nightshift
+      HOST: 0.0.0.0
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1))"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+volumes:
+  nightshift-db:

@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 370" width="1000" height="370" role="img">
+<title>Operating the platform</title>
+<rect x="0" y="0" width="1000" height="370" rx="18" fill="#F1F4FC" stroke="none" stroke-width="1"/>
+<rect x="40" y="22" width="920" height="62" rx="12" fill="#262E58" stroke="none" stroke-width="2"/>
+<text x="500.0" y="60.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#FFFFFF">HTTPS   /   API   /   access checks</text>
+<polyline points="188.00,90.00 188.00,130.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="188.00,130.00 194.00,118.47 182.00,118.47" fill="#5444B6" stroke="none" stroke-width="2"/>
+<rect x="40" y="137" width="294" height="85" rx="12" fill="#FFFFFF" stroke="#CFD7EA" stroke-width="2"/>
+<text x="187.0" y="173.98" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">Commands</text>
+<text x="187.0" y="200.62" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="400" fill="#465672">Transactional</text>
+<polyline points="188.00,228.00 188.00,269.00" fill="none" stroke="#046D62" stroke-width="3"/>
+<polygon points="188.00,269.00 194.00,257.47 182.00,257.47" fill="#046D62" stroke="none" stroke-width="2"/>
+<polyline points="500.00,90.00 500.00,130.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="500.00,130.00 506.00,118.47 494.00,118.47" fill="#5444B6" stroke="none" stroke-width="2"/>
+<rect x="352" y="137" width="294" height="85" rx="12" fill="#BCB9FF" stroke="none" stroke-width="2"/>
+<text x="499.0" y="173.98" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">Dispatch</text>
+<text x="499.0" y="200.62" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="400" fill="#465672">Outbox · lease</text>
+<polyline points="500.00,228.00 500.00,269.00" fill="none" stroke="#046D62" stroke-width="3"/>
+<polygon points="500.00,269.00 506.00,257.47 494.00,257.47" fill="#046D62" stroke="none" stroke-width="2"/>
+<polyline points="812.00,90.00 812.00,130.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="812.00,130.00 818.00,118.47 806.00,118.47" fill="#5444B6" stroke="none" stroke-width="2"/>
+<rect x="664" y="137" width="294" height="85" rx="12" fill="#FFFFFF" stroke="#CFD7EA" stroke-width="2"/>
+<text x="811.0" y="173.98" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">Reports</text>
+<text x="811.0" y="200.62" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="400" fill="#465672">Read model</text>
+<polyline points="812.00,228.00 812.00,269.00" fill="none" stroke="#046D62" stroke-width="3"/>
+<polygon points="812.00,269.00 818.00,257.47 806.00,257.47" fill="#046D62" stroke="none" stroke-width="2"/>
+<rect x="40" y="277" width="604" height="64" rx="12" fill="#046D62" stroke="none" stroke-width="2"/>
+<text x="342.0" y="316.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#FFFFFF">Authoritative database</text>
+<rect x="665" y="277" width="294" height="64" rx="12" fill="#74F2CF" stroke="none" stroke-width="2"/>
+<text x="812.0" y="316.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">Read store</text>
+</svg>

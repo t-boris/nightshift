@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NightShift</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>NightShift</h1>
+    <span id="state" class="badge" role="status">Checking…</span>
+  </header>
+  <p id="message" role="alert" hidden></p>
+
+  <section>
+    <h2>This computer</h2>
+    <p id="summary" class="hint"></p>
+    <div class="actions">
+      <button id="toggle">Start executor</button>
+      <button id="pause" class="plain">Pause new work</button>
+      <button id="cockpit" class="plain">Open Cockpit</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>Site</h2>
+    <div id="paired" hidden>
+      <p><span id="site"></span> as <strong id="device"></strong></p>
+      <button id="unpair" class="plain danger">Unpair this computer</button>
+    </div>
+    <form id="pair-form" hidden>
+      <p class="hint">In the Cockpit choose <em>Create pairing code</em>, then enter it here.</p>
+      <label>Site address <input id="pair-site" value="http://localhost:4317" required></label>
+      <label>Pairing code <input id="pair-code" required autocomplete="off" spellcheck="false" maxlength="12"></label>
+      <button>Pair</button>
+    </form>
+  </section>
+
+  <section>
+    <h2>Folders NightShift may work in</h2>
+    <p class="hint">Each folder is a Git repository. Tasks run in separate worktrees, never in the folder itself.</p>
+    <ul id="folders"></ul>
+    <button id="add-folder" class="plain">Add folder…</button>
+  </section>
+
+  <section>
+    <h2>Agents</h2>
+    <ul id="tools"></ul>
+    <button id="probe" class="plain">Check again</button>
+  </section>
+
+  <section>
+    <h2>Task worktrees kept on this computer</h2>
+    <p class="hint">Removing a finished worktree frees disk space. Its change stays on the task branch in your repository. Ignored files in it, such as build output, are deleted.</p>
+    <ul id="worktrees"></ul>
+    <button id="clean" class="plain">Remove all finished</button>
+  </section>
+
+  <footer><small id="home"></small></footer>
+  <script src="app.js"></script>
+</body>
+</html>

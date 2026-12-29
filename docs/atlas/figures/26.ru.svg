@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 370" width="1000" height="370" role="img">
+<title>Контракты сообщений</title>
+<rect x="0" y="0" width="1000" height="370" rx="18" fill="#F1F4FC" stroke="none" stroke-width="1"/>
+<text x="40" y="43.12" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="700" fill="#5444B6">ПОТОК СОБЫТИЙ   /   I8</text>
+<rect x="52" y="78" width="182" height="65" rx="12" fill="#74F2CF" stroke="none" stroke-width="2"/>
+<text x="143.0" y="117.98" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">16</text>
+<rect x="290" y="78" width="182" height="65" rx="12" fill="#FFBF83" stroke="none" stroke-width="2"/>
+<text x="381.0" y="117.98" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">?</text>
+<polyline points="240.00,111.00 284.00,111.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="284.00,111.00 272.47,105.00 272.47,117.00" fill="#5444B6" stroke="none" stroke-width="2"/>
+<rect x="528" y="78" width="182" height="65" rx="12" fill="#BCB9FF" stroke="none" stroke-width="2"/>
+<text x="619.0" y="117.98" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">18</text>
+<polyline points="478.00,111.00 522.00,111.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="522.00,111.00 510.47,105.00 510.47,117.00" fill="#5444B6" stroke="none" stroke-width="2"/>
+<rect x="766" y="78" width="182" height="65" rx="12" fill="#FFFFFF" stroke="#CFD7EA" stroke-width="2"/>
+<text x="857.0" y="117.98" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">19</text>
+<polyline points="716.00,111.00 760.00,111.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="760.00,111.00 748.47,105.00 748.47,117.00" fill="#5444B6" stroke="none" stroke-width="2"/>
+<polyline points="620.00,155.00 620.00,199.00 380.00,199.00 380.00,155.00" fill="none" stroke="#046D62" stroke-width="3"/>
+<polygon points="380.00,155.00 374.00,166.53 386.00,166.53" fill="#046D62" stroke="none" stroke-width="2"/>
+<text x="500" y="236.14" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="21.00" font-weight="700" fill="#046D62">Запросить 17 до применения 18</text>
+<rect x="40" y="275" width="920" height="62" rx="12" fill="#262E58" stroke="none" stroke-width="2"/>
+<text x="500.0" y="313.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#FFFFFF">16    →    17    →    18    →    19</text>
+</svg>

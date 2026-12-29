@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 370" width="1000" height="370" role="img">
+<title>Quotas, holds and expenses</title>
+<rect x="0" y="0" width="1000" height="370" rx="18" fill="#F1F4FC" stroke="none" stroke-width="1"/>
+<text x="41" y="45.12" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="700" fill="#5444B6">RETAIL    /    200 QUOTA UNITS</text>
+<rect x="40" y="72" width="644" height="64" rx="4" fill="#262E58" stroke="none" stroke-width="1"/>
+<text x="362.0" y="112.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#FFFFFF">Used   140</text>
+<rect x="684" y="72" width="184" height="64" rx="4" fill="#BCB9FF" stroke="none" stroke-width="1"/>
+<text x="776.0" y="112.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">Held   40</text>
+<rect x="868" y="72" width="92" height="64" rx="4" fill="#74F2CF" stroke="none" stroke-width="1"/>
+<text x="914.0" y="112.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">20</text>
+<text x="41" y="209.12" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="700" fill="#5444B6">INVOICE    /    USD 100   ·   INDEPENDENT EXAMPLE</text>
+<rect x="40" y="232" width="497" height="64" rx="4" fill="#5444B6" stroke="none" stroke-width="1"/>
+<text x="288.5" y="271.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#FFFFFF">Retail   54</text>
+<rect x="537" y="232" width="331" height="64" rx="4" fill="#046D62" stroke="none" stroke-width="1"/>
+<text x="702.5" y="271.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#FFFFFF">Atlas   36</text>
+<rect x="868" y="232" width="92" height="64" rx="4" fill="#FFBF83" stroke="none" stroke-width="1"/>
+<text x="914.0" y="271.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">10</text>
+<text x="960" y="332.12" text-anchor="end" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="700" fill="#465672">10 USD outside NightShift</text>
+</svg>

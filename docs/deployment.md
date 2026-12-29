@@ -1,0 +1,61 @@
+# Running NightShift locally and preparing production
+
+[Implementation plan](backlog.md) · [Design gallery](gallery.html) · [Executor transport](executor-protocol.md) · [Протокол на русском](executor-protocol.ru.md)
+
+**Current state.** The repository runs the [local MVP](local-mvp.md) and the design gallery. For Vercel it contains only a minimal entry page and the database readiness handler. Account creation, production workflows, remote agent execution, recording and the full F17 exercise are backlog items. The cloud resources have been provisioned. No product release has been published.
+
+## Local Docker Compose
+
+From the repository root, run the following with Docker Compose available.
+
+```sh
+docker compose up -d --build --wait
+docker compose ps
+curl -i http://127.0.0.1:4317/api/health
+```
+
+Open [the Cockpit](http://127.0.0.1:4317) and follow [Running the local MVP](local-mvp.md). The [gallery](http://127.0.0.1:4317/gallery.html) is at `/gallery.html`. Search for F25 or NS-10H, open a preview and inspect the normal, blocked and completed examples. The gallery also opens [directly from disk](gallery.html). File mode skips the database check. Use `NIGHTSHIFT_PORT=4318 docker compose up -d --build --wait` to change the local port.
+
+| Component | Local foundation | Production target |
+| --- | --- | --- |
+| Website | Node.js 22, the Cockpit and the design gallery on loopback | Vercel in iad1, public assets only. The gallery stays local |
+| API | `server/` checks the schema revision, then delegates readiness to `api/health.js` | Vercel Functions with the same readiness handler |
+| Database | PostgreSQL 18, named volume, internal Compose network | Neon PostgreSQL 18 in AWS us-east-1, production-only pooled runtime connection |
+| Future dispatch | Shared SQL outbox and outbound WSS, optional worker for scheduled wake-ups | Bounded functions, durable PostgreSQL state, scheduled recovery and resumable WSS |
+| Native tools | Separately enrolled desktop or headless app | Same runtime on the user's authorized computers |
+
+```mermaid
+flowchart TB
+  subgraph Local["Local installation"]
+    B["Browser on host"] -->|127.0.0.1:4317| W["web · Node"]
+    W -->|Internal network| P[("db · Postgres 18")]
+    P --> V["Named volume"]
+  end
+  subgraph Shared["Shared installation"]
+    C["Phone or browser"] -->|HTTPS| S["Vercel · iad1"]
+    S -->|TLS pool| N[("Neon · us-east-1")]
+  end
+  E["Future paired native app"] -.->|Choose one site| S
+  E -.->|Or local installation| W
+  E --> A["Installed agents, Git and CI adapters"]
+```
+
+The local password in Compose is for an isolated, disposable development database. The database has no published host port. No cloud credential, Docker socket, user home, provider login or working repository is mounted in the web container. Do not expose this development stack publicly. Intended self-hosting needs an authenticated application, TLS, least-privilege roles, backup and recovery controls. The first build needs access to container and dependency registries.
+
+`docker compose down` stops the containers and retains the named volume. Run the start command again to resume. A stopped database returns HTTP 503 with `ready:false`. A working query returns HTTP 200 with `ready:true`. Locally the service also requires the schema revision of its build. It applies the migrations in `db/migrations/` at startup.
+
+## Provisioned resources
+
+- [Vercel project nightshift](https://vercel.com/tboris-7928s-projects/nightshift) in the existing team. The local checkout is linked through ignored CLI metadata. Automatic Git deployment and a public launch are outside this setup.
+- [Neon project nightshift](https://console.neon.tech/app/projects/rough-glitter-04817468) on the Free plan via the Vercel-managed organization. Branch `main`, database `neondb`. The role `nightshift_runtime` can connect and perform the readiness query. It lacks database and public-schema creation privileges. No owner credential was added to Vercel.
+- Production `DATABASE_URL` is a [sensitive Vercel environment variable](https://vercel.com/docs/environment-variables/sensitive-environment-variables) using a [pooled Neon connection](https://neon.com/docs/connect/connection-pooling). Local and preview deployments do not inherit this connection. The Vercel integration provisions the resource. Only the restricted runtime connection was configured manually.
+
+## Before promoting an application release
+
+1. Create a separate preview branch or database with synthetic fixtures. Check the target identity and restrict application privileges to the necessary objects. Keep schema migrations in a separate controlled job using its own connection. Serialize changes, verify the migration ledger and preserve backward compatibility during rollback.
+2. Validate the artifact allowlist in `.vercelignore`, public output directory, API routing and selected [Vercel region](https://vercel.com/docs/functions/configuring-functions/region). Exclude mock documents, design artifacts, development state and credentials. Verify an unconfigured preview fails closed. Configure [WebSocket reconnects](https://vercel.com/docs/functions/websockets) before allowing enrolled hosts.
+3. Run contracts for auth, isolation, idempotent commands, renewable grants, replay, usage and redaction on both installations. Demonstrate scheduled work after a cold start, including an all-executors-off interval. A web request cannot be the sole owner of outstanding work.
+4. Exercise outage recovery and F78. Compare build identity, permissions, role checks, cost receipts and deletion evidence. Verify a restore in isolation. On mismatch stop new claims, inspect outstanding writes, restore a compatible application release and reconcile before resuming dispatch.
+5. Decide media storage, purge guarantees, real-time call infrastructure, scheduled job cadence, database connection budget, recovery objectives and monitoring thresholds using workload tests. These services have not been provisioned. Record real hosting and AI expenses separately. Free registration does not imply zero operating cost.
+
+The installation is independent from the applications its users build. Each project chooses its own delivery destination, approvals, recovery and any customer agreement.

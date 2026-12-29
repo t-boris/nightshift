@@ -1,0 +1,15 @@
+**
+!package.json
+!package-lock.json
+!api/health.js
+!scripts/local.mjs
+!scripts/setup-secret.mjs
+!server/*.mjs
+!shared/*.mjs
+!db/migrations/*.sql
+!web/index.html
+!web/app.js
+!web/style.css
+!docs/gallery.html
+!docs/atlas/figures/*.en.svg
+!docs/features/*/preview/index.html

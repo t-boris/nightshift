@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 370" width="1000" height="370" role="img">
+<title>Переходы между состояниями</title>
+<rect x="0" y="0" width="1000" height="370" rx="18" fill="#F1F4FC" stroke="none" stroke-width="1"/>
+<text x="38" y="44.12" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="700" fill="#5444B6">ШАГ   /   API    ·    P2</text>
+<rect x="40.0" y="82" width="150.4" height="73" rx="12" fill="#FFFFFF" stroke="#CFD7EA" stroke-width="2"/>
+<text x="115.2" y="125.98" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">Готов</text>
+<rect x="232.4" y="82" width="150.4" height="73" rx="12" fill="#BCB9FF" stroke="none" stroke-width="2"/>
+<text x="307.6" y="125.98" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">Очередь</text>
+<polyline points="195.40,118.50 227.40,118.50" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="227.40,118.50 215.87,112.50 215.87,124.50" fill="#5444B6" stroke="none" stroke-width="2"/>
+<rect x="424.8" y="82" width="150.4" height="73" rx="12" fill="#262E58" stroke="none" stroke-width="2"/>
+<text x="500.0" y="125.98" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#FFFFFF">Назначен</text>
+<polyline points="387.80,118.50 419.80,118.50" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="419.80,118.50 408.27,112.50 408.27,124.50" fill="#5444B6" stroke="none" stroke-width="2"/>
+<rect x="617.2" y="82" width="150.4" height="73" rx="12" fill="#5444B6" stroke="none" stroke-width="2"/>
+<text x="692.4000000000001" y="125.98" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#FFFFFF">В работе</text>
+<polyline points="580.20,118.50 612.20,118.50" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="612.20,118.50 600.67,112.50 600.67,124.50" fill="#5444B6" stroke="none" stroke-width="2"/>
+<rect x="809.6" y="82" width="150.4" height="73" rx="12" fill="#74F2CF" stroke="none" stroke-width="2"/>
+<text x="884.8000000000001" y="125.98" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">Принят</text>
+<polyline points="772.60,118.50 804.60,118.50" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="804.60,118.50 793.07,112.50 793.07,124.50" fill="#5444B6" stroke="none" stroke-width="2"/>
+<polyline points="700.00,157.00 700.00,212.00" fill="none" stroke="#046D62" stroke-width="3"/>
+<polygon points="700.00,212.00 706.00,200.47 694.00,200.47" fill="#046D62" stroke="none" stroke-width="2"/>
+<rect x="548" y="218" width="305" height="68" rx="12" fill="#FFBF83" stroke="none" stroke-width="2"/>
+<text x="700.5" y="259.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">Исход неизвестен</text>
+<polyline points="543.00,252.00 303.00,252.00 303.00,163.00" fill="none" stroke="#046D62" stroke-width="3"/>
+<polygon points="303.00,163.00 297.00,174.53 309.00,174.53" fill="#046D62" stroke="none" stroke-width="2"/>
+<text x="420" y="236.46" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="19.00" font-weight="700" fill="#046D62">После сверки</text>
+<text x="500" y="333.80" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="20.00" font-weight="700" fill="#465672">Повтор допустим после сверки последствий предыдущей попытки.</text>
+</svg>

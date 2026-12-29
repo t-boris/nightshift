@@ -1,0 +1,214 @@
+// Owner operations on tasks (F08, F55), approvals (F25), repositories (F58) and revocation (F12).
+import { canonical, newId, sha256 } from '../shared/protocol.mjs'
+import { transaction } from './db.mjs'
+import { HttpError } from './errors.mjs'
+
+const text = (value, name, max) => {
+  if (typeof value !== 'string' || !value.trim()) throw new HttpError(400, `${name} is required`)
+  if (value.length > max) throw new HttpError(400, `${name} is too long`)
+  return value.trim()
+}
+
+/** Append one command to the device outbox inside the caller's transaction. */
+export async function appendCommand (db, deviceId, attemptId, body) {
+  const { rows } = await db.query(
+    'UPDATE device SET next_command_seq = next_command_seq + 1 WHERE id = $1 RETURNING next_command_seq - 1 AS seq',
+    [deviceId])
+  const id = newId('cmd')
+  await db.query('INSERT INTO command (device_id, seq, id, attempt_id, body) VALUES ($1,$2,$3,$4,$5)',
+    [deviceId, rows[0].seq, id, attemptId, body])
+}
+
+/**
+ * Persist a task before acknowledging it. The same request key and payload returns the original task.
+ * The same key with a different payload is refused.
+ */
+export async function submitTask (pool, requestKey, input) {
+  if (typeof requestKey !== 'string' || !/^[A-Za-z0-9_-]{8,100}$/.test(requestKey)) {
+    throw new HttpError(400, 'An Idempotency-Key header of 8 to 100 characters is required')
+  }
+  const payload = {
+    repositoryId: text(input?.repositoryId, 'Repository', 100),
+    instruction: text(input?.instruction, 'Task', 20000),
+    testCommand: text(input?.testCommand, 'Test command', 2000),
+    baseRef: input?.baseRef ? text(input.baseRef, 'Base ref', 200) : null
+  }
+  if (payload.baseRef && !/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(payload.baseRef)) {
+    throw new HttpError(400, 'Base ref may contain letters, digits and ._/-')
+  }
+  const hash = sha256(canonical(payload))
+
+  // Look first so that a repeated request does not consume a task number. The insert still settles a race.
+  const original = async db => {
+    const { rows } = await db.query('SELECT id, request_hash FROM task WHERE request_key = $1', [requestKey])
+    if (!rows.length) return null
+    if (rows[0].request_hash !== hash) throw new HttpError(409, 'This request key was already used with different content')
+    return { id: rows[0].id, existing: true }
+  }
+
+  return transaction(pool, async db => {
+    const known = await original(db)
+    if (known) return known
+    const inserted = await db.query(
+      `INSERT INTO task (id, request_key, request_hash, repository_id, instruction, test_command, base_ref)
+       SELECT $1,$2,$3,r.id,$5,$6,$7 FROM repository r JOIN device d ON d.id = r.device_id
+       WHERE r.id = $4 AND r.removed_at IS NULL AND d.revoked_at IS NULL
+       ON CONFLICT (request_key) DO NOTHING RETURNING id`,
+      [newId('task'), requestKey, hash, payload.repositoryId, payload.instruction, payload.testCommand, payload.baseRef])
+    if (inserted.rowCount) return { id: inserted.rows[0].id, existing: false }
+    const raced = await original(db)
+    if (raced) return raced
+    throw new HttpError(400, 'The repository is not permitted')
+  })
+}
+
+export async function cancelTask (pool, taskId) {
+  return transaction(pool, async db => {
+    const { rows: [task] } = await db.query('SELECT status FROM task WHERE id = $1 FOR UPDATE', [taskId])
+    if (!task) throw new HttpError(404, 'Unknown task')
+    if (task.status === 'cancelled' || task.status === 'cancelling') return { status: task.status }
+    if (task.status === 'waiting') {
+      await db.query(`UPDATE task SET status = 'cancelled', status_reason = 'Cancelled before any executor started it',
+        cancel_requested_at = now(), updated_at = now() WHERE id = $1`, [taskId])
+      return { status: 'cancelled' }
+    }
+    if (task.status !== 'assigned' && task.status !== 'running') throw new HttpError(409, `The task is already ${task.status}`)
+    const { rows: [attempt] } = await db.query(
+      `SELECT id, device_id, generation FROM attempt WHERE task_id = $1 AND state = 'open'`, [taskId])
+    await db.query(`UPDATE task SET status = 'cancelling', status_reason = 'Waiting for the executor to confirm the stop',
+      cancel_requested_at = now(), updated_at = now() WHERE id = $1`, [taskId])
+    await db.query(`UPDATE approval SET status = 'expired' WHERE attempt_id = $1 AND status = 'pending'`, [attempt.id])
+    await appendCommand(db, attempt.device_id, attempt.id,
+      { op: 'cancel', attempt: attempt.id, generation: attempt.generation })
+    return { status: 'cancelling' }
+  })
+}
+
+/** Resolve one approval once, for the current attempt only. The first answer wins. */
+export async function answerApproval (pool, approvalId, { decision, revision } = {}) {
+  if (decision !== 'accept' && decision !== 'decline') throw new HttpError(400, 'Decision must be accept or decline')
+  return transaction(pool, async db => {
+    const { rows: [approval] } = await db.query(
+      `SELECT a.*, t.generation AS attempt_generation, t.device_id, t.state, t.lease_expires_at > now() AS leased,
+              k.status AS task_status, d.revoked_at
+       FROM approval a JOIN attempt t ON t.id = a.attempt_id JOIN task k ON k.id = t.task_id
+       JOIN device d ON d.id = t.device_id
+       WHERE a.id = $1 FOR UPDATE OF a`, [approvalId])
+    if (!approval) throw new HttpError(404, 'Unknown approval')
+    if (approval.revision !== revision) throw new HttpError(409, 'The question has changed. Reload and answer again')
+    if (approval.status === 'answered') {
+      if (approval.decision === decision) return { decision, repeated: true }
+      throw new HttpError(409, `This question was already answered with "${approval.decision}"`)
+    }
+    if (approval.status !== 'pending' || approval.state !== 'open' || !approval.leased ||
+        approval.revoked_at || approval.task_status === 'cancelling') {
+      throw new HttpError(409, 'This question is no longer open')
+    }
+    await db.query(`UPDATE approval SET status = 'answered', decision = $2, answered_at = now() WHERE id = $1`,
+      [approvalId, decision])
+    await appendCommand(db, approval.device_id, approval.attempt_id, {
+      op: 'answer', attempt: approval.attempt_id, generation: approval.attempt_generation,
+      question: approval.question, revision: approval.revision, decision
+    })
+    return { decision }
+  })
+}
+
+/** Revoke a device. Nothing new is leased to it and open attempts lose their authority. */
+export async function revokeDevice (pool, deviceId) {
+  await transaction(pool, async db => {
+    const revoked = await db.query('UPDATE device SET revoked_at = now() WHERE id = $1 AND revoked_at IS NULL', [deviceId])
+    if (!revoked.rowCount) throw new HttpError(404, 'Unknown or already revoked device')
+    await db.query('DELETE FROM access_token WHERE device_id = $1', [deviceId])
+    await db.query('UPDATE repository SET removed_at = now() WHERE device_id = $1 AND removed_at IS NULL', [deviceId])
+    const { rows } = await db.query(
+      `UPDATE attempt SET state = 'revoked', finished_at = now() WHERE device_id = $1 AND state = 'open'
+       RETURNING id, task_id`, [deviceId])
+    for (const attempt of rows) {
+      await db.query(`UPDATE approval SET status = 'expired' WHERE attempt_id = $1 AND status = 'pending'`, [attempt.id])
+      await db.query(`UPDATE task SET status = 'interrupted', updated_at = now(),
+        status_reason = 'The device was revoked. The stop is unconfirmed; inspect the task branch on that computer'
+        WHERE id = $1`, [attempt.task_id])
+    }
+    // A requested stop whose lease already expired can no longer be confirmed.
+    await db.query(
+      `UPDATE task SET status = 'interrupted', updated_at = now(),
+         status_reason = 'The device was revoked before it confirmed the requested stop'
+       WHERE status = 'cancelling' AND repository_id IN (SELECT id FROM repository WHERE device_id = $1)`, [deviceId])
+    await db.query(
+      `UPDATE task SET status = 'cancelled', status_reason = 'The device was revoked before the task started',
+         updated_at = now()
+       WHERE status = 'waiting' AND repository_id IN (SELECT id FROM repository WHERE device_id = $1)`, [deviceId])
+  })
+}
+
+export async function addRepository (pool, deviceId, input) {
+  const id = text(input?.id, 'Repository id', 100)
+  const name = text(input?.name, 'Name', 100)
+  const path = text(input?.path, 'Path', 1000)
+  const branch = text(input?.defaultBranch, 'Branch', 200)
+  const result = await pool.query(
+    `INSERT INTO repository (id, device_id, name, path, default_branch) VALUES ($1,$2,$3,$4,$5)
+     ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, default_branch = EXCLUDED.default_branch, removed_at = NULL
+     WHERE repository.device_id = EXCLUDED.device_id AND repository.path = EXCLUDED.path`,
+    [id, deviceId, name, path, branch])
+  if (!result.rowCount) throw new HttpError(409, 'Repository id is already in use')
+}
+
+export async function removeRepository (pool, deviceId, repositoryId) {
+  await transaction(pool, async db => {
+    await db.query('UPDATE repository SET removed_at = now() WHERE id = $1 AND device_id = $2', [repositoryId, deviceId])
+    await db.query(`UPDATE task SET status = 'cancelled', status_reason = 'The repository permission was withdrawn',
+      updated_at = now() WHERE repository_id = $1 AND status = 'waiting'
+      AND repository_id IN (SELECT id FROM repository WHERE device_id = $2)`, [repositoryId, deviceId])
+  })
+}
+
+export async function overview (pool) {
+  const [devices, repositories, tasks, active] = await Promise.all([
+    // Presence comes from the database, so the answer is the same whichever instance holds the connection.
+    pool.query(`SELECT id, name, platform, created_at, revoked_at, last_seen_at, transport,
+                  accepting_work AS accepting, (revoked_at IS NULL AND coalesce(connected_until > now(), false)) AS online
+                FROM device ORDER BY created_at DESC`),
+    pool.query(`SELECT r.id, r.name, r.path, r.default_branch FROM repository r JOIN device d ON d.id = r.device_id
+                WHERE r.removed_at IS NULL AND d.revoked_at IS NULL ORDER BY r.name`),
+    pool.query(`SELECT t.id, t.number, t.instruction, t.status, t.created_at, r.name AS repository,
+                  (SELECT count(*)::int FROM approval a JOIN attempt p ON p.id = a.attempt_id
+                   WHERE p.task_id = t.id AND a.status = 'pending') AS pending_approvals
+                FROM task t JOIN repository r ON r.id = t.repository_id ORDER BY t.number DESC LIMIT 100`),
+    // What each agent is doing now: its latest confirmed step, last output and open questions.
+    pool.query(`SELECT t.id, t.number, t.instruction, t.status, r.name AS repository, d.name AS device,
+                  a.created_at AS started_at, a.branch,
+                  (SELECT e.kind FROM event e WHERE e.device_id = a.device_id AND e.attempt_id = a.id
+                     AND e.seq <= d.events_through AND e.kind <> 'progress' ORDER BY e.seq DESC LIMIT 1) AS step,
+                  (SELECT e.body->'data' FROM event e WHERE e.device_id = a.device_id AND e.attempt_id = a.id
+                     AND e.seq <= d.events_through AND e.kind = 'progress' ORDER BY e.seq DESC LIMIT 1) AS output,
+                  (SELECT coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'kind', p.kind, 'detail', p.detail,
+                       'revision', p.revision) ORDER BY p.created_at), '[]'::jsonb)
+                   FROM approval p WHERE p.attempt_id = a.id AND p.status = 'pending') AS approvals
+                FROM task t JOIN repository r ON r.id = t.repository_id
+                JOIN attempt a ON a.task_id = t.id AND a.generation = t.generation
+                JOIN device d ON d.id = a.device_id
+                WHERE t.status IN ('assigned','running','cancelling') ORDER BY t.number`)
+  ])
+  return { devices: devices.rows, repositories: repositories.rows, tasks: tasks.rows, active: active.rows }
+}
+
+export async function taskDetail (pool, taskId) {
+  const { rows: [task] } = await pool.query(
+    `SELECT t.id, t.number, t.request_key, t.instruction, t.test_command, t.base_ref, t.status, t.status_reason,
+            t.created_at, t.updated_at, t.cancel_requested_at, t.repository_id, r.name AS repository, r.path
+     FROM task t JOIN repository r ON r.id = t.repository_id WHERE t.id = $1`, [taskId])
+  if (!task) throw new HttpError(404, 'Unknown task')
+  const [attempts, approvals, events] = await Promise.all([
+    pool.query(`SELECT id, generation, state, invocation_id, thread_id, turn_id, branch, base_commit, worktree,
+                  result, created_at, finished_at FROM attempt WHERE task_id = $1 ORDER BY generation`, [taskId]),
+    pool.query(`SELECT a.id, a.question, a.revision, a.kind, a.detail, a.status, a.decision, a.applied, a.created_at
+                FROM approval a JOIN attempt p ON p.id = a.attempt_id WHERE p.task_id = $1 ORDER BY a.created_at`, [taskId]),
+    pool.query(`SELECT e.seq, e.kind, e.body, e.disposition, e.received_at FROM event e
+                JOIN attempt p ON p.id = e.attempt_id AND p.device_id = e.device_id
+                JOIN device d ON d.id = e.device_id
+                WHERE p.task_id = $1 AND e.seq <= d.events_through AND e.kind <> 'finished' ORDER BY e.seq`, [taskId])
+  ])
+  return { ...task, attempts: attempts.rows, approvals: approvals.rows, events: events.rows }
+}

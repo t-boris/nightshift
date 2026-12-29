@@ -1,0 +1,153 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1680 1188" width="1680" height="1188" role="img">
+<title>Карта системы NightShift</title>
+<rect x="0" y="0" width="1680" height="1188" rx="0" fill="#FFFFFF" stroke="none" stroke-width="1"/>
+<rect x="0" y="0" width="1680" height="135" rx="0" fill="#10162F" stroke="none" stroke-width="1"/>
+<circle cx="85" cy="68" r="34" fill="#BCB9FF" stroke="none" stroke-width="1"/>
+<circle cx="98" cy="56" r="30" fill="#10162F" stroke="none" stroke-width="1"/>
+<polyline points="75.00,73.00 114.00,73.00" fill="none" stroke="#74F2CF" stroke-width="5"/>
+<polygon points="114.00,73.00 102.47,67.00 102.47,79.00" fill="#74F2CF" stroke="none" stroke-width="2"/>
+<text x="146" y="66.62" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="43.00" font-weight="700" fill="#FFFFFF">NightShift</text>
+<text x="148" y="105.46" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="19.00" font-weight="700" fill="#74F2CF">АРХИТЕКТУРА СИСТЕМЫ    /    ЦЕЛЕВАЯ МОДЕЛЬ</text>
+<text x="1630" y="60.52" text-anchor="end" font-family="Arial,Liberation Sans,sans-serif" font-size="28.00" font-weight="700" fill="#FFFFFF">Одна установка, два подключённых компьютера</text>
+<text x="1630" y="103.46" text-anchor="end" font-family="Arial,Liberation Sans,sans-serif" font-size="19.00" font-weight="700" fill="#BCB9FF">Retail     /     F17     /     R9      ·      29.12.2026      ·      RU</text>
+<circle cx="61" cy="192" r="20" fill="#5444B6" stroke="none" stroke-width="1"/>
+<text x="61" y="198.80" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="20.00" font-weight="700" fill="#FFFFFF">1</text>
+<text x="96" y="186.16" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="24.00" font-weight="700" fill="#141C39">Участники</text>
+<text x="96" y="213.46" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="19.00" font-weight="400" fill="#465672">Через браузер</text>
+<rect x="40" y="242" width="306" height="610" rx="18" fill="#F1F4FC" stroke="none" stroke-width="1"/>
+<circle cx="486" cy="192" r="20" fill="#262E58" stroke="none" stroke-width="1"/>
+<text x="486" y="198.80" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="20.00" font-weight="700" fill="#FFFFFF">2</text>
+<text x="521" y="186.16" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="24.00" font-weight="700" fill="#141C39">Сервис NightShift</text>
+<text x="521" y="213.46" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="19.00" font-weight="400" fill="#465672">Общий сайт или своя установка</text>
+<rect x="465" y="242" width="565" height="610" rx="18" fill="#F1F4FC" stroke="none" stroke-width="1"/>
+<circle cx="1169" cy="192" r="20" fill="#046D62" stroke="none" stroke-width="1"/>
+<text x="1169" y="198.80" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="20.00" font-weight="700" fill="#FFFFFF">3</text>
+<text x="1204" y="186.16" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="24.00" font-weight="700" fill="#141C39">Исполнение</text>
+<text x="1204" y="213.46" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="19.00" font-weight="400" fill="#465672">Лимиты каждого владельца</text>
+<rect x="1148" y="242" width="492" height="610" rx="18" fill="#F1F4FC" stroke="none" stroke-width="1"/>
+<rect x="114" y="271" width="158" height="210" rx="18" fill="#10162F" stroke="none" stroke-width="1"/>
+<rect x="124" y="283" width="138" height="178" rx="11" fill="#262E58" stroke="none" stroke-width="1"/>
+<rect x="164" y="291" width="58" height="5" rx="2" fill="#465672" stroke="none" stroke-width="1"/>
+<text x="144" y="330.14" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="21.00" font-weight="700" fill="#FFFFFF">F17</text>
+<rect x="144" y="347" width="103" height="6" rx="2" fill="#BCB9FF" stroke="none" stroke-width="1"/>
+<rect x="144" y="361" width="70" height="6" rx="2" fill="#BCB9FF" stroke="none" stroke-width="1"/>
+<rect x="144" y="375" width="89" height="6" rx="2" fill="#BCB9FF" stroke="none" stroke-width="1"/>
+<rect x="142" y="402" width="102" height="40" rx="6" fill="#74F2CF" stroke="none" stroke-width="1"/>
+<text x="193" y="428.46" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="19.00" font-weight="700" fill="#141C39">Запуск</text>
+<text x="193" y="526.82" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="23.00" font-weight="700" fill="#141C39">Майя  /  Инициатор</text>
+<text x="193" y="558.12" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="400" fill="#465672">Нет подписки на AI</text>
+<rect x="57" y="602" width="272" height="87" rx="12" fill="#FFFFFF" stroke="#CFD7EA" stroke-width="2"/>
+<text x="193.0" y="639.98" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">Команда</text>
+<text x="193.0" y="666.62" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="400" fill="#465672">Чаты · решения</text>
+<rect x="57" y="721" width="272" height="98" rx="12" fill="#FFFFFF" stroke="#CFD7EA" stroke-width="2"/>
+<text x="193.0" y="764.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">Портал клиента</text>
+<text x="193.0" y="791.12" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="400" fill="#465672">Открытые материалы</text>
+<polyline points="350.00,324.00 460.00,324.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="460.00,324.00 448.47,318.00 448.47,330.00" fill="#5444B6" stroke="none" stroke-width="2"/>
+<polygon points="350.00,324.00 361.53,330.00 361.53,318.00" fill="#5444B6" stroke="none" stroke-width="2"/>
+<text x="405" y="303.78" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="17.00" font-weight="700" fill="#5444B6">HTTPS</text>
+<polyline points="460.00,626.00 350.00,626.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="350.00,626.00 361.53,632.00 361.53,620.00" fill="#5444B6" stroke="none" stroke-width="2"/>
+<text x="405" y="604.78" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="17.00" font-weight="700" fill="#5444B6">События</text>
+<rect x="485" y="261" width="525" height="92" rx="12" fill="#262E58" stroke="none" stroke-width="2"/>
+<text x="747.5" y="301.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#FFFFFF">API   /   Шлюз подключений</text>
+<text x="747.5" y="328.12" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="400" fill="#FFFFFF">Автор · команда · версия</text>
+<rect x="485" y="394" width="257" height="82" rx="12" fill="#FFFFFF" stroke="#CFD7EA" stroke-width="2"/>
+<text x="613.5" y="429.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">Права проекта</text>
+<text x="613.5" y="456.12" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="400" fill="#465672">Команда · права</text>
+<rect x="753" y="394" width="257" height="82" rx="12" fill="#FFFFFF" stroke="#CFD7EA" stroke-width="2"/>
+<text x="881.5" y="429.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">Движок процессов</text>
+<text x="881.5" y="456.12" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="400" fill="#465672">Планы · решения</text>
+<rect x="485" y="489" width="257" height="82" rx="12" fill="#FFFFFF" stroke="#CFD7EA" stroke-width="2"/>
+<text x="613.5" y="524.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">Планировщик</text>
+<text x="613.5" y="551.12" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="400" fill="#465672">Слоты · приоритет</text>
+<rect x="753" y="489" width="257" height="82" rx="12" fill="#FFFFFF" stroke="#CFD7EA" stroke-width="2"/>
+<text x="881.5" y="524.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">Учёт</text>
+<text x="881.5" y="551.12" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="400" fill="#465672">Резервы · расход</text>
+<polyline points="614.00,358.00 614.00,388.00" fill="none" stroke="#262E58" stroke-width="3"/>
+<polygon points="614.00,388.00 620.00,376.47 608.00,376.47" fill="#262E58" stroke="none" stroke-width="2"/>
+<polyline points="614.00,577.00 614.00,615.00" fill="none" stroke="#262E58" stroke-width="3"/>
+<polygon points="614.00,615.00 620.00,603.47 608.00,603.47" fill="#262E58" stroke="none" stroke-width="2"/>
+<polyline points="881.00,358.00 881.00,388.00" fill="none" stroke="#262E58" stroke-width="3"/>
+<polygon points="881.00,388.00 887.00,376.47 875.00,376.47" fill="#262E58" stroke="none" stroke-width="2"/>
+<polyline points="881.00,577.00 881.00,615.00" fill="none" stroke="#262E58" stroke-width="3"/>
+<polygon points="881.00,615.00 887.00,603.47 875.00,603.47" fill="#262E58" stroke="none" stroke-width="2"/>
+<rect x="485" y="621" width="525" height="70" rx="12" fill="#BCB9FF" stroke="none" stroke-width="2"/>
+<text x="747.5" y="650.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">Одна транзакция</text>
+<text x="747.5" y="677.12" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="400" fill="#465672">Шаг + назначение + резерв + outbox</text>
+<rect x="485" y="744" width="257" height="88" rx="12" fill="#262E58" stroke="none" stroke-width="2"/>
+<text x="613.5" y="782.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#FFFFFF">PostgreSQL</text>
+<text x="613.5" y="809.12" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="400" fill="#FFFFFF">Запуски · история</text>
+<rect x="753" y="744" width="257" height="88" rx="12" fill="#FFFFFF" stroke="#CFD7EA" stroke-width="2"/>
+<text x="881.5" y="782.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">Файлы</text>
+<text x="881.5" y="809.12" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="400" fill="#465672">Артефакты</text>
+<polyline points="614.00,696.00 614.00,739.00" fill="none" stroke="#262E58" stroke-width="3"/>
+<polygon points="614.00,739.00 620.00,727.47 608.00,727.47" fill="#262E58" stroke="none" stroke-width="2"/>
+<text x="881" y="723.78" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="17.00" font-weight="700" fill="#465672">Ссылки</text>
+<rect x="1168" y="261" width="452" height="194" rx="14" fill="#FFFFFF" stroke="#CFD7EA" stroke-width="2"/>
+<rect x="1190" y="286" width="66" height="47" rx="6" fill="#262E58" stroke="none" stroke-width="1"/>
+<polyline points="1223.00,333.00 1223.00,344.00" fill="none" stroke="#262E58" stroke-width="5"/>
+<polyline points="1203.00,344.00 1243.00,344.00" fill="none" stroke="#262E58" stroke-width="5"/>
+<polyline points="1203.00,303.00 1240.00,303.00" fill="none" stroke="#74F2CF" stroke-width="4"/>
+<polyline points="1203.00,316.00 1227.00,316.00" fill="none" stroke="#BCB9FF" stroke-width="4"/>
+<text x="1274" y="305.48" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">Ли    /    Трей</text>
+<text x="1274" y="337.12" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="400" fill="#465672">Разработка · подписка L</text>
+<rect x="1187" y="365" width="241" height="66" rx="12" fill="#74F2CF" stroke="none" stroke-width="2"/>
+<text x="1307.5" y="405.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">Изоляция задачи</text>
+<rect x="1441" y="365" width="159" height="66" rx="12" fill="#262E58" stroke="none" stroke-width="2"/>
+<text x="1520.5" y="405.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#FFFFFF">API + Web</text>
+<rect x="1168" y="474" width="452" height="194" rx="14" fill="#FFFFFF" stroke="#CFD7EA" stroke-width="2"/>
+<rect x="1190" y="499" width="66" height="47" rx="6" fill="#262E58" stroke="none" stroke-width="1"/>
+<circle cx="1204" cy="514" r="4" fill="#74F2CF" stroke="none" stroke-width="1"/>
+<polyline points="1216.00,514.00 1242.00,514.00" fill="none" stroke="#BCB9FF" stroke-width="3"/>
+<circle cx="1204" cy="531" r="4" fill="#74F2CF" stroke="none" stroke-width="1"/>
+<polyline points="1216.00,531.00 1242.00,531.00" fill="none" stroke="#BCB9FF" stroke-width="3"/>
+<text x="1274" y="518.48" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">Джо    /    Без интерфейса</text>
+<text x="1274" y="550.12" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="400" fill="#465672">Проверки · аккаунт J</text>
+<rect x="1187" y="578" width="241" height="66" rx="12" fill="#74F2CF" stroke="none" stroke-width="2"/>
+<text x="1307.5" y="618.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">Изоляция задачи</text>
+<rect x="1441" y="578" width="159" height="66" rx="12" fill="#262E58" stroke="none" stroke-width="2"/>
+<text x="1520.5" y="618.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#FFFFFF">QA + CI</text>
+<rect x="1168" y="715" width="452" height="117" rx="12" fill="#046D62" stroke="none" stroke-width="2"/>
+<text x="1394.0" y="767.98" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#FFFFFF">Адаптеры на каждой машине</text>
+<text x="1394.0" y="794.62" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="400" fill="#FFFFFF">AI · Git · Jira · CI · MCP</text>
+<polyline points="1036.00,310.00 1143.00,310.00" fill="none" stroke="#046D62" stroke-width="3"/>
+<polygon points="1143.00,310.00 1131.47,304.00 1131.47,316.00" fill="#046D62" stroke="none" stroke-width="2"/>
+<polygon points="1036.00,310.00 1047.53,316.00 1047.53,304.00" fill="#046D62" stroke="none" stroke-width="2"/>
+<text x="1089" y="289.78" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="17.00" font-weight="700" fill="#046D62">Задания</text>
+<polyline points="1089.00,535.00 1089.00,310.00" fill="none" stroke="#046D62" stroke-width="3"/>
+<polyline points="1089.00,535.00 1143.00,535.00" fill="none" stroke="#046D62" stroke-width="3"/>
+<polygon points="1143.00,535.00 1131.47,529.00 1131.47,541.00" fill="#046D62" stroke="none" stroke-width="2"/>
+<polygon points="1089.00,535.00 1100.53,541.00 1100.53,529.00" fill="#046D62" stroke="none" stroke-width="2"/>
+<text x="1089" y="567.78" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="17.00" font-weight="700" fill="#046D62">События</text>
+<circle cx="1089" cy="310" r="5" fill="#046D62" stroke="none" stroke-width="1"/>
+<polyline points="1394.00,837.00 1394.00,895.00 1260.00,895.00 1260.00,926.00" fill="none" stroke="#046D62" stroke-width="3"/>
+<polygon points="1260.00,926.00 1266.00,914.47 1254.00,914.47" fill="#046D62" stroke="none" stroke-width="2"/>
+<polyline points="1394.00,895.00 1528.00,895.00 1528.00,926.00" fill="none" stroke="#046D62" stroke-width="3"/>
+<polygon points="1528.00,926.00 1534.00,914.47 1522.00,914.47" fill="#046D62" stroke="none" stroke-width="2"/>
+<rect x="1148" y="932" width="231" height="106" rx="12" fill="#262E58" stroke="none" stroke-width="2"/>
+<text x="1263.5" y="979.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#FFFFFF">Модели</text>
+<text x="1263.5" y="1006.12" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="400" fill="#FFFFFF">На ПК / API</text>
+<rect x="1395" y="932" width="245" height="106" rx="12" fill="#262E58" stroke="none" stroke-width="2"/>
+<text x="1517.5" y="979.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#FFFFFF">Интеграции</text>
+<text x="1517.5" y="1006.12" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="400" fill="#FFFFFF">GitHub · Jira · CI</text>
+<rect x="40" y="880" width="990" height="158" rx="15" fill="#10162F" stroke="none" stroke-width="1"/>
+<text x="67" y="919.12" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="700" fill="#74F2CF">КОГДА НЕТ ДОСТУПНЫХ ИСПОЛНИТЕЛЕЙ</text>
+<rect x="65" y="944" width="208" height="65" rx="12" fill="#FFFFFF" stroke="#CFD7EA" stroke-width="2"/>
+<text x="169.0" y="983.76" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="21.34" font-weight="700" fill="#141C39">Принять команду</text>
+<rect x="309" y="944" width="208" height="65" rx="12" fill="#FFFFFF" stroke="#CFD7EA" stroke-width="2"/>
+<text x="413.0" y="982.80" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="18.54" font-weight="700" fill="#141C39">Применить правила</text>
+<polyline points="277.00,977.00 304.00,977.00" fill="none" stroke="#74F2CF" stroke-width="3"/>
+<polygon points="304.00,977.00 292.47,971.00 292.47,983.00" fill="#74F2CF" stroke="none" stroke-width="2"/>
+<rect x="553" y="944" width="208" height="65" rx="12" fill="#FFFFFF" stroke="#CFD7EA" stroke-width="2"/>
+<text x="657.0" y="983.53" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="20.66" font-weight="700" fill="#141C39">AI ждёт в очереди</text>
+<polyline points="521.00,977.00 548.00,977.00" fill="none" stroke="#74F2CF" stroke-width="3"/>
+<polygon points="548.00,977.00 536.47,971.00 536.47,983.00" fill="#74F2CF" stroke="none" stroke-width="2"/>
+<rect x="797" y="944" width="208" height="65" rx="12" fill="#74F2CF" stroke="none" stroke-width="2"/>
+<text x="901.0" y="982.82" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="18.58" font-weight="700" fill="#141C39">Проверить и начать</text>
+<polyline points="765.00,977.00 792.00,977.00" fill="none" stroke="#74F2CF" stroke-width="3"/>
+<polygon points="792.00,977.00 780.47,971.00 780.47,983.00" fill="#74F2CF" stroke="none" stroke-width="2"/>
+<polyline points="40.00,1075.00 1640.00,1075.00" fill="none" stroke="#CFD7EA" stroke-width="2"/>
+<text x="43" y="1121.14" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="21.00" font-weight="700" fill="#141C39">Проектное предложение. Только локальные адаптеры обращаются к моделям и интеграциям проекта.</text>
+<text x="43" y="1156.78" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="17.00" font-weight="400" fill="#465672">docs/design.md  ·  docs/architecture/engine.md  ·  workers.md  ·  storage.md  ·  routing.md  ·  pricing.md</text>
+</svg>

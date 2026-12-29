@@ -1,48 +1,47 @@
-# Independent verification and release authority
+# QA, continuous integration and acceptance
 
-[Architecture](../design.md) · [Workflow](workflows.md) · [Hosting](hosting.md) · [Acceptance scenario](../example.md)
+[Architecture](../design.md) · [Preview](exploration.md) · [Workflows](workflows.md) · [Release](hosting.md)
 
-A passing build answers a narrow question. For delivery, the factory must also demonstrate the agreed behavior on the approved artifact, at the intended destination, with a viable handoff. Each order carries a required evidence matrix derived from its scope, product type, risk, environment and project policy.
+A verified result links a specific requirement revision to an observable behavior on a known candidate. A passing build alone cannot establish the store manager's access boundary.
 
-## Select the checks
+## Design executable scenarios
 
-| Layer | Typical evidence | When to add depth |
+A person or local agent can create a scenario from requirements and an approved Preview. The visual editor records applications, participant roles, starting data, environment, steps, alternatives, conditions, expected outcomes and values passed between steps. Keep expected results and required fixtures independent of the implementation under test.
+
+| Criterion | Exercise | Evidence |
 | --- | --- | --- |
-| Source and build | Clean build, review, static checks, dependency and secret checks | New dependency, permission change or build system modification |
-| Component and integration | Unit tests, interface contracts, migrations and regression fixtures | Persistent data, shared APIs, identity or payment behavior |
-| Staging | Immutable artifact identity, browser or device journeys, visual and accessibility checks | Customer-visible design, platform-specific behavior or multiple languages |
-| Acceptance | Requirement ID mapped to reproducible evidence and any requested human judgment | Subjective design decisions and explicit customer approvals |
-| Operations | Target readiness, backup evidence, recovery rehearsal and independent export | First deployment, provider change, stateful upgrade or service dependency |
-| Live | External identity and behavior checks, health and error observations | Every release, using safe checks appropriate to the actual destination |
+| Owner can compare stores | Sign in as the owner, select each store and compare totals with fixture values | Screen state, selected identity, expected and actual totals |
+| Manager sees their own store | Run the same view as a manager, including empty, error and loading states | UI Studio comparison with the approved revision and tolerances |
+| Manager cannot read another store | Use the test manager identity to request the other store's report through the test API | Expected denial and absence of foreign data, observed status and sanitized response |
+| Workflow remains usable | Repeat on the agreed viewport and with the required accessibility checks | Missing elements, navigation, excess actions and screenshots |
 
-A static hours edit can check the agreed text, phone link, mobile layout, unchanged content, build, deployment and export. A login change additionally needs identity isolation, cancellation, existing account continuity, session handling, data recovery and a safe live test account. Mark any inapplicable check with a policy reason. Record missing evidence as unknown.
+Choose local, test or production environments explicitly. Use isolated test identities and approved operations. Parallelize independent cases across machines. Serialize shared mutable fixtures or allocate private copies. Let a reviewer watch which window, actor and step are active. Collect available screenshots, recordings, assertions, timing, API exchanges, transferred values and attributed agent assessments under the storage policy.
 
-The verification role receives an independent workspace and the agreed requirements. Protect fixtures and policy from modification by the implementation step. A reviewer can suggest an additional test. Changing the expected outcome requires a traceable requirement decision. Keep failed attempts and reruns, including intermittent test failures.
+Record passed, failed, blocked by environment, interrupted, skipped and untested outcomes separately. A failed environment cannot establish a product defect. Link a confirmed bug to reproduction steps, evidence and the affected feature. Retest after a fix. Promote stable reproductions to automated regression, for example a Playwright scenario. Track requirements coverage independently of line coverage.
 
-## What the release decision binds
+## Select checks by risk
 
-Create a candidate manifest with the source revision, dependency lock, component versions, build artifact digest, configuration and secret-version references, migration plan, target, required evidence and recovery reference. Store actual secrets elsewhere. A check records the candidate digest, requirement revision, verifier, result, tool version, environment, time, expiry and evidence reference.
+Consider proven dependencies, touched contracts, related requirements, coverage, criticality, previous regressions, data changes and suite duration. Include unit, integration, API, end-to-end, visual, performance, load, accessibility and security checks where applicable. A shared access rule may affect unchanged consumers. Broaden the suite up to full regression when evidence is weak. Record selected, deferred and excluded checks, the reason, and where each will run.
 
-The release decision binds that manifest, target and environment, policy version, actor or automatic rule, evidence snapshot and validity window. A changed bundle, materially changed configuration, migration, target or scope invalidates the previous decision. Refresh affected checks and re-evaluate authority. A mutable tag alone cannot identify an approved release.
-
-### Example policy for a web project
-
-| Change | Required decision after checks pass |
+| Example trigger | Verification scope |
 | --- | --- |
-| First public release | Owner previews and approves the exact candidate |
-| Approved text correction without a change to business terms | Engine may approve within the project's automatic rule |
-| Account-linking behavior or data migration | Technical operator verifies recovery and customer approves behavior |
-| Emergency restoration of a previously verified version | Follow the preauthorized recovery policy and record the incident |
+| Working checkpoint | Fast local checks. Avoid unnecessary duplicate runs where repository policy permits. |
+| Step or feature completion | Affected checks and acceptance cases on the integrated revisions |
+| Pull request or merge | Required repository checks and approvals, the [workflow's review rule](workflows.md#review-before-merge) and compatibility with the current base |
+| Nightly or release | Broad regression, all mandatory release checks and applicable recovery evidence |
 
-This is one possible policy. Configure each project separately. Resolve multiple matches by satisfying all applicable requirements. An explicit denial blocks execution. An unknown classification or missing rule pauses for a decision. Automatic release still produces a recorded authorization.
+## Control CI and measure elapsed time
 
-## Gate sequence
+GitHub Actions is the first intended integration. The local app reads status, proposes configuration changes via pull request or maintains configuration under separate grants. Local machines, allowed team hosts or the external CI provider may run jobs. The service coordinates through local adapters. External runners consume their own capacity and costs.
 
-1. Resolve the actual change against the deployed baseline, including dependency, configuration, infrastructure and data changes. Derive risk from the diff and declared behavior. Escalate contradictory information.
-2. Check required evidence, independent verifier identities, unresolved findings, test validity and recovery readiness. A customer can decide on a design preference. Technical failures still require a remedy or a policy-authorized documented exception.
-3. Present the preview with requirement evidence, changed behavior, outstanding limitations and expected service impact. Collect only the decisions required by policy.
-4. Immediately before activation compare the current target baseline, candidate digest, policy and decision validity again. Serialize competing releases. Promote the verified artifact without silently rebuilding it.
-5. Verify release identity and customer-visible acceptance at the real address. A response indicating success can still contain the previous version. Check both identity and behavior.
-6. Record live observations, delivery report and clean-host export result. A failed export keeps delivery incomplete even if production is healthy. Choose recovery according to actual service risk.
+Show the full timeline from run creation to final result, including queue, preparation, execution, retries and finalization. If a job waits seven minutes and runs for four, it misses a ten-minute objective by one minute. Identify the critical path of parallel jobs. Adding all job durations gives total occupied time. Report it separately from elapsed delivery time.
 
-A failed live check enters the [hosting recovery procedure](hosting.md). A restored old release is a successful recovery and a failed delivery attempt. Attach later defects and reopenings to the original release and route. A change to a workflow template cannot waive this project's checks.
+Require distinct authority for triggers, cache changes, test distribution, required checks and deployment. Version each change with its reason, original configuration, measured effect, regression risk and rollback. A faster pipeline that omitted a required check fails the policy.
+
+## Decide what evidence is sufficient
+
+For an independent review, verify that the reviewer meets the workflow's separation requirement and assessed the proposed revisions. An earlier Supervisor observation alone cannot establish that the final change was reviewed. If the candidate changes after review, identify which findings and checks need reassessment before merging.
+
+Record candidate identity, input revisions, environment, tool version, actor or independent reviewer, criterion version, evidence reference, time and validity window. Show unavailable or expired evidence to the decision maker. A revised criterion needs an authorized scope decision. A new build or changed shared contract requires new affected checks. Passing branches separately cannot certify the integrated build.
+
+The lifecycle can require a client decision on a visual choice, independent technical review or a particular release observation. Evaluate all applicable controls. An unresolved mandatory failure blocks acceptance. If safe exceptions are explicitly supported, record their exact author, scope, expiry and rationale. Use [delivery verification](hosting.md) for projects with deployment obligations.

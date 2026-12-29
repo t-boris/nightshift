@@ -1,0 +1,19 @@
+# Lessons
+
+## Explain the technology of every part before writing code
+
+The owner asked how the platform would be built, and later still did not know what the local application on the Mac was written in: a table row saying "a separate Node process" did not answer it.
+
+Rule: before implementation, list each component with its technology. For anything the owner will run, say in plain words what it is (command-line program, window, menu bar app), what it is written in and what was deliberately not used.
+
+## Show what a phase leaves out before building it
+
+The owner asked for "all of P0" and expected a configurable menu bar app, accounts, a profile, several agents and a resources view. The backlog puts most of that in P1 and P2, and the plan listed exclusions in one line after work had started.
+
+Rule: before implementing a phase, describe what the owner will see and do, and what they will not get yet. Confirm that this matches their picture.
+
+## Keep MarkView issue status current
+
+The owner had to ask for the P0 cards to be closed: all eleven still showed `backlog` after the work was built and verified.
+
+Rule: attach the session and move a card to `in-progress` when work on it starts, and request `done` as soon as it is verified. MarkView records `done` only for implementation that is on the default branch, so say at delivery time that a commit is needed to close the cards. Report what MarkView accepted and what it refused.

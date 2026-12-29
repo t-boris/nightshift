@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 370" width="1000" height="370" role="img">
+<title>Как устроен сервис</title>
+<rect x="0" y="0" width="1000" height="370" rx="18" fill="#F1F4FC" stroke="none" stroke-width="1"/>
+<rect x="40" y="23" width="920" height="62" rx="12" fill="#262E58" stroke="none" stroke-width="2"/>
+<text x="500.0" y="61.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#FFFFFF">API браузера   /   Шлюз для машин</text>
+<rect x="40" y="132" width="176" height="60" rx="12" fill="#FFFFFF" stroke="#CFD7EA" stroke-width="2"/>
+<text x="128.0" y="169.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">Доступ</text>
+<polyline points="128.00,91.00 128.00,126.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="128.00,126.00 134.00,114.47 122.00,114.47" fill="#5444B6" stroke="none" stroke-width="2"/>
+<polyline points="128.00,192.00 128.00,223.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<rect x="226" y="132" width="176" height="60" rx="12" fill="#FFFFFF" stroke="#CFD7EA" stroke-width="2"/>
+<text x="314.0" y="169.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">Проекты</text>
+<polyline points="314.00,91.00 314.00,126.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="314.00,126.00 320.00,114.47 308.00,114.47" fill="#5444B6" stroke="none" stroke-width="2"/>
+<polyline points="314.00,192.00 314.00,223.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<rect x="412" y="132" width="176" height="60" rx="12" fill="#BCB9FF" stroke="none" stroke-width="2"/>
+<text x="500.0" y="169.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">Процессы</text>
+<polyline points="500.00,91.00 500.00,126.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="500.00,126.00 506.00,114.47 494.00,114.47" fill="#5444B6" stroke="none" stroke-width="2"/>
+<polyline points="500.00,192.00 500.00,223.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<rect x="598" y="132" width="176" height="60" rx="12" fill="#BCB9FF" stroke="none" stroke-width="2"/>
+<text x="686.0" y="169.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">Задания</text>
+<polyline points="686.00,91.00 686.00,126.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="686.00,126.00 692.00,114.47 680.00,114.47" fill="#5444B6" stroke="none" stroke-width="2"/>
+<polyline points="686.00,192.00 686.00,223.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<rect x="784" y="132" width="176" height="60" rx="12" fill="#BCB9FF" stroke="none" stroke-width="2"/>
+<text x="872.0" y="169.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">Учёт</text>
+<polyline points="872.00,91.00 872.00,126.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="872.00,126.00 878.00,114.47 866.00,114.47" fill="#5444B6" stroke="none" stroke-width="2"/>
+<polyline points="872.00,192.00 872.00,223.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<rect x="40" y="223" width="920" height="42" rx="8" fill="#74F2CF" stroke="none" stroke-width="1"/>
+<text x="500" y="251.14" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="21.00" font-weight="700" fill="#141C39">Одна транзакция   /   назначение + резерв + outbox</text>
+<rect x="40" y="284" width="453" height="60" rx="12" fill="#262E58" stroke="none" stroke-width="2"/>
+<text x="266.5" y="321.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#FFFFFF">PostgreSQL   ·   OLTP</text>
+<rect x="508" y="284" width="452" height="60" rx="12" fill="#FFFFFF" stroke="#CFD7EA" stroke-width="2"/>
+<text x="734.0" y="321.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">Outbox   /   События</text>
+</svg>

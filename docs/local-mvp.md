@@ -1,0 +1,131 @@
+# Running the local MVP
+
+[Implementation order](backlog.md#p0--local-mvp) · [Executor protocol](executor-protocol.md) · [Deployment](deployment.md)
+
+One owner, one paired computer, one installed Codex and a Git repository you choose. The web service and PostgreSQL run in Docker Compose. The executor runs directly on your computer with your own `git` and `codex`. Control it from the NightShift menu bar app on macOS or from the command line.
+
+## What you need
+
+- Docker with Compose.
+- Node.js 22.
+- Git.
+- [Codex CLI](https://developers.openai.com/codex/), signed in (`codex login status`). Verified with 0.180.0.
+
+## Start
+
+```sh
+docker compose up -d --build --wait
+docker compose logs web        # shows the one-time owner setup secret
+```
+
+Open <http://127.0.0.1:4317> and enter the secret. It works once and expires after an hour. For another one:
+
+```sh
+docker compose exec web node scripts/setup-secret.mjs
+```
+
+## Menu bar app (macOS)
+
+Build it once. It needs the Rust toolchain in addition to Node.js:
+
+```sh
+cd desktop && npm install && npm run build
+cp -R src-tauri/target/release/bundle/macos/NightShift.app /Applications/
+open /Applications/NightShift.app
+```
+
+A crescent appears in the menu bar. The first start opens **Settings**:
+
+1. In the Cockpit select **Create pairing code**. Enter the site address and the code, then **Pair**.
+2. **Add folder…** and choose a Git repository NightShift may work in.
+3. **Start executor**.
+
+The menu shows the state and offers **Start** or **Stop executor**, **Pause new work**, **Open Cockpit** and **Settings…**. Pausing lets a running task finish and keeps new ones waiting. Settings also lists the installed Codex and the task worktrees kept on the computer, with **Remove** for finished ones.
+
+The app is a shell over the command-line program below and shares its state in `~/.nightshift`, so you can mix both. The executor keeps running when you quit the menu app; stop it from the menu first if you want it off. The build is unsigned and for this computer only.
+
+## Pair from the command line
+
+In the Cockpit select **Create pairing code**. Then, in the repository root:
+
+```sh
+npm run executor -- pair http://127.0.0.1:4317 <code>
+npm run executor -- repo add /path/to/your/repository
+npm run executor -- start
+```
+
+`start` runs in the foreground with one slot. In another terminal:
+
+| Command | Effect |
+| --- | --- |
+| `npm run executor -- status` | Running, connected, paused, active task, permitted folders, kept worktrees. `--json` for programs, `--tools` to probe Codex |
+| `npm run executor -- pause` and `resume` | Keep new tasks waiting, or accept them again. A running task continues |
+| `npm run executor -- stop` | Stop the executor |
+| `npm run executor -- worktree list` | Task worktrees kept on this computer |
+| `npm run executor -- worktree remove --finished` | Remove finished worktrees. Task branches stay in your repository |
+
+## Run a task
+
+Pick the repository, describe the task, give the test command and select **Launch**. When the computer is offline the task waits, and nothing is sent to a model.
+
+NightShift then:
+
+1. Creates a branch `nightshift/task-…` in a separate worktree at the current `HEAD` (or the base ref you give). Your checkout and uncommitted files stay as they are.
+2. Runs one Codex turn in that worktree. Commands Codex does not consider safe appear in the Cockpit with **Allow once** and **Decline**.
+3. Runs your test command in the Codex sandbox, without network access.
+4. Commits the result on the task branch and shows the changed files, diff, test output, exit status and branch.
+
+While a task runs, **Running now** at the top of the Cockpit shows its step, the last output, any open question and **Stop**.
+
+Review and merge the branch yourself. Remove finished worktrees from the menu app or with `worktree remove`. A worktree that holds anything not yet on its task branch is kept and reported. Files your repository ignores, such as build output and installed dependencies, are deleted with the worktree.
+
+## Try it on a disposable repository
+
+```sh
+mkdir /tmp/ns-demo && cd /tmp/ns-demo && git init
+printf 'export const sum = (a, b) => a - b\n' > sum.mjs
+printf "import test from 'node:test'\nimport assert from 'node:assert'\nimport { sum } from './sum.mjs'\ntest('adds', () => assert.equal(sum(2, 2), 4))\n" > sum.test.mjs
+git add -A && git commit -m fixture
+```
+
+Permit `/tmp/ns-demo`, then launch `Fix the failing test in sum.test.mjs` with the test command `node --test`.
+
+## Settings
+
+| Variable | Applies to | Effect |
+| --- | --- | --- |
+| `NIGHTSHIFT_PORT` | Compose | Local port, default 4317 |
+| `NIGHTSHIFT_HOME` | executor | State and worktrees, default `~/.nightshift` |
+| `NIGHTSHIFT_TRANSPORT` | executor | `websocket` or `https` to force one transport. By default the executor tries the WebSocket and switches by itself |
+| `NIGHTSHIFT_NODE`, `NIGHTSHIFT_CLI` | menu app | Path to Node.js and to `executor/cli.mjs` when the app cannot find them |
+| `NIGHTSHIFT_CODEX_MODEL`, `NIGHTSHIFT_CODEX_EFFORT` | executor | Override the model or reasoning effort from your Codex configuration |
+| `NIGHTSHIFT_TEST_NETWORK=1` | executor | Let the test command use the network, for example to listen on a local port |
+| `NIGHTSHIFT_TEST_TIMEOUT_MS` | executor | Test time limit, default 10 minutes |
+
+## Verify the code
+
+```sh
+npm test
+```
+
+This starts a throwaway PostgreSQL container and runs the protocol, migration and acceptance tests with a stand-in for Codex. It makes no model calls.
+
+## What happens when something fails
+
+| Event | Outcome |
+| --- | --- |
+| The service restarts or the connection drops | The same attempt continues. Unacknowledged events are sent again |
+| The network refuses the WebSocket upgrade twice | The executor carries the same messages over HTTPS requests and tries the socket again after five minutes |
+| The service stays unreachable past the 60-second lease | The executor interrupts Codex. The task becomes `interrupted` and its changes stay on the branch |
+| The executor is killed | On the next start it reports the run as `interrupted`. It does not launch it again |
+| You cancel | The task shows `cancelling` until the executor confirms the stop |
+| You revoke the device | The executor stops. Pair again with a new code |
+
+## Limits of this stage
+
+- The menu bar app is built and verified on macOS only. Windows and Linux use the command line. Nothing starts the executor at login.
+- The sandbox restricts where Codex and tests can write. It does not hide the rest of your disk from reading. Use repositories and tasks you trust.
+- The installation is for one computer over loopback. Remote and plaintext access are refused.
+- Several service instances can share one database, which is tested locally. Deployment on Vercel is not part of this stage.
+- One task runs at a time.
+- The live view shows and stops agents. Changing a plan while it runs is not built.

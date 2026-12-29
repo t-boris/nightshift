@@ -1,0 +1,90 @@
+---
+type: feature
+id: f69-staged-adoption-and-reversal
+title: P2.27 · F69 Staged adoption and reversal
+status: backlog
+owner: Boris Tsekinovsky
+created: 2026-12-29
+provenance: Created by an AI agent through MarkView from NS-25B · V15 · V41 · docs/architecture/improvement.md
+understanding:
+  Problem: known
+  Target Users: known
+  Primary Workflow: known
+  Permissions: partial
+  Failure Scenarios: known
+  Data Model: partial
+  Notifications: partial
+  Security: partial
+  Analytics: partial
+  Dependencies: known
+  Acceptance Criteria: known
+schema: 1
+ui_change: yes
+priority: medium
+updated: 2026-12-29
+---
+
+# P2.27 · F69 Staged adoption and reversal
+
+## Idea
+
+**Delivery**  P2.27 · Further development
+
+**Requires**  [F68](../f68-experiment-authority-design-and-budgets/overview.md)
+
+[Ordered backlog and stage checks](../../backlog.md)
+
+### Product context
+
+A workflow owner needs limited rollout, monitoring and a reversible decision linked to a pre-existing authorization rule.
+
+### Expected behavior
+
+- **NS-25B** Distinguish a change from the rule authorizing it. Support limited adoption, monitoring and reversal.
+
+Select trial cohort → Observe agreed metrics → Promote or revert.
+
+Stop further exposure when a guardrail fails. Revert defaults without erasing the exact version used by in-flight runs.
+
+### Design view
+
+```mermaid
+flowchart TD
+    A["Select trial cohort"] --> B["Observe agreed metrics"]
+    B -->|Normal path| C["Promote or revert"]
+    B -->|Exception| D["Quality threshold exceeded"]
+```
+
+#### Example in the preview
+
+- **Candidate** · Workflow v5
+- **Trial group** · 10% of eligible runs
+- **Fallback** · Workflow v4
+
+![Architecture context for F69](../../atlas/figures/19.en.svg)
+
+[Component contract](../../architecture/improvement.md) · [Acceptance exercises](../../architecture/validation.md) · [Release scope](../../first-release.md)
+
+### Demonstration
+
+Adopt a candidate for one workflow, trigger a quality regression and verify that new runs return to the previous version while trial evidence remains.
+
+#### Related integration exercises
+
+These checks span several features. Use the requirements below the overview to assess this feature independently.
+
+**V15**  Request a narrower comparison, submit a self-authorizing improvement, then try a previously permitted change and a regression.
+
+Revised evidence is shown. Self-approval fails. Only qualified new runs enter a trial. Restore the previous default on a stop condition.
+
+**V41**  Use the Retail and Atlas example. Accept v5 in Retail. Approve the rule in Atlas, then submit Maya's Retail approval twice. Add Jo's approval, test a matching candidate and revoke Jo's approval rights before the next assignment.
+
+Retail stays at one of two approvals until Jo agrees. Only a candidate that also satisfies the evidence requirements can enter the trial. Revocation suspends new automatic assignments in Retail. Atlas and existing plans remain unchanged. Past decisions retain their project, rule and template versions.
+
+## Problem
+
+## Scope
+
+## Preview
+
+[Open the HTML preview](preview/index.html)

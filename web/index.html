@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NightShift Cockpit</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <h1>NightShift</h1>
+    <span id="connection" role="status"></span>
+    <span id="notice" role="status"></span>
+    <a href="/gallery.html">Design gallery</a>
+    <button id="sign-out" class="plain" hidden>Sign out</button>
+  </header>
+
+  <main id="login" hidden>
+    <section>
+      <h2>Owner sign-in</h2>
+      <p>Enter the one-time setup secret. Print a new one with
+        <code>docker compose exec web node scripts/setup-secret.mjs</code>.</p>
+      <form id="login-form">
+        <label>Setup secret <input id="secret" type="password" required autocomplete="off"></label>
+        <button>Sign in</button>
+      </form>
+      <p id="login-error" class="error" role="alert"></p>
+    </section>
+  </main>
+
+  <main id="app" hidden>
+    <aside>
+      <section>
+        <h2>Computer</h2>
+        <div id="devices"></div>
+        <button id="pair">Create pairing code</button>
+        <div id="pairing" hidden></div>
+      </section>
+      <section>
+        <h2>New task</h2>
+        <p id="no-repositories" class="hint">Permit a folder in the NightShift menu on the paired computer, or run
+          <code>npm run executor -- repo add /path/to/repo</code></p>
+        <form id="task-form">
+          <label>Repository <select id="repository" required></select></label>
+          <label>Task <textarea id="instruction" rows="4" required maxlength="20000"></textarea></label>
+          <label>Test command <input id="test-command" required maxlength="2000" placeholder="npm test"></label>
+          <label>Base ref <input id="base-ref" maxlength="200" placeholder="current HEAD"></label>
+          <button>Launch</button>
+          <p id="task-error" class="error" role="alert"></p>
+        </form>
+      </section>
+      <section>
+        <h2>Tasks</h2>
+        <ul id="tasks"></ul>
+      </section>
+    </aside>
+    <div id="work">
+      <section id="now" aria-label="Running now"></section>
+      <article id="detail">
+        <p class="hint">Select a task to inspect it.</p>
+      </article>
+    </div>
+  </main>
+  <script src="/app.js" type="module"></script>
+</body>
+</html>

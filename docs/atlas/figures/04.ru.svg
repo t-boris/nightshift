@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 370" width="1000" height="370" role="img">
+<title>Модель данных и связи</title>
+<rect x="0" y="0" width="1000" height="370" rx="18" fill="#F1F4FC" stroke="none" stroke-width="1"/>
+<rect x="34" y="56" width="200" height="74" rx="12" fill="#262E58" stroke="none" stroke-width="2"/>
+<text x="134.0" y="87.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#FFFFFF">Проект</text>
+<text x="134.0" y="114.12" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="400" fill="#FFFFFF">ID</text>
+<rect x="278" y="56" width="200" height="74" rx="12" fill="#FFFFFF" stroke="#CFD7EA" stroke-width="2"/>
+<text x="378.0" y="87.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">Функция</text>
+<text x="378.0" y="114.12" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="400" fill="#465672">F17</text>
+<polyline points="237.00,93.00 274.00,93.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="274.00,93.00 262.47,87.00 262.47,99.00" fill="#5444B6" stroke="none" stroke-width="2"/>
+<text x="256" y="60.44" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="16.00" font-weight="700" fill="#465672">1:N</text>
+<rect x="522" y="56" width="200" height="74" rx="12" fill="#FFFFFF" stroke="#CFD7EA" stroke-width="2"/>
+<text x="622.0" y="87.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">Запуск</text>
+<text x="622.0" y="114.12" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="400" fill="#465672">R9</text>
+<polyline points="481.00,93.00 518.00,93.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="518.00,93.00 506.47,87.00 506.47,99.00" fill="#5444B6" stroke="none" stroke-width="2"/>
+<text x="500" y="60.44" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="16.00" font-weight="700" fill="#465672">1:N</text>
+<rect x="766" y="56" width="200" height="74" rx="12" fill="#FFFFFF" stroke="#CFD7EA" stroke-width="2"/>
+<text x="866.0" y="87.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">План</text>
+<text x="866.0" y="114.12" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="400" fill="#465672">P1 / P2</text>
+<polyline points="725.00,93.00 762.00,93.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="762.00,93.00 750.47,87.00 750.47,99.00" fill="#5444B6" stroke="none" stroke-width="2"/>
+<text x="744" y="60.44" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="16.00" font-weight="700" fill="#465672">1:N</text>
+<rect x="34" y="208" width="200" height="74" rx="12" fill="#FFFFFF" stroke="#CFD7EA" stroke-width="2"/>
+<text x="134.0" y="239.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">Расход</text>
+<text x="134.0" y="266.12" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="400" fill="#465672">C1…C4</text>
+<rect x="278" y="208" width="200" height="74" rx="12" fill="#262E58" stroke="none" stroke-width="2"/>
+<text x="378.0" y="239.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#FFFFFF">Вызов</text>
+<text x="378.0" y="266.12" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="400" fill="#FFFFFF">invocationId</text>
+<polyline points="274.00,245.00 237.00,245.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="237.00,245.00 248.53,251.00 248.53,239.00" fill="#5444B6" stroke="none" stroke-width="2"/>
+<text x="256" y="212.44" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="16.00" font-weight="700" fill="#465672">1:N</text>
+<rect x="522" y="208" width="200" height="74" rx="12" fill="#FFFFFF" stroke="#CFD7EA" stroke-width="2"/>
+<text x="622.0" y="239.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">Попытка</text>
+<text x="622.0" y="266.12" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="400" fill="#465672">attemptId</text>
+<polyline points="518.00,245.00 481.00,245.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="481.00,245.00 492.53,251.00 492.53,239.00" fill="#5444B6" stroke="none" stroke-width="2"/>
+<text x="500" y="212.44" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="16.00" font-weight="700" fill="#465672">1:N</text>
+<rect x="766" y="208" width="200" height="74" rx="12" fill="#FFFFFF" stroke="#CFD7EA" stroke-width="2"/>
+<text x="866.0" y="239.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">Шаг</text>
+<text x="866.0" y="266.12" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="400" fill="#465672">API</text>
+<polyline points="762.00,245.00 725.00,245.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="725.00,245.00 736.53,251.00 736.53,239.00" fill="#5444B6" stroke="none" stroke-width="2"/>
+<text x="744" y="212.44" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="16.00" font-weight="700" fill="#465672">1:N</text>
+<polyline points="866.00,134.00 866.00,203.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="866.00,203.00 872.00,191.47 860.00,191.47" fill="#5444B6" stroke="none" stroke-width="2"/>
+<text x="906" y="173.78" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="17.00" font-weight="700" fill="#465672">1:N</text>
+<text x="500" y="333.80" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="20.00" font-weight="700" fill="#465672">1:N   /   Одному объекту может соответствовать несколько записей</text>
+</svg>

@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 370" width="1000" height="370" role="img">
+<title>Meetings and privacy</title>
+<rect x="0" y="0" width="1000" height="370" rx="18" fill="#F1F4FC" stroke="none" stroke-width="1"/>
+<text x="39" y="48.12" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="700" fill="#5444B6">LIVE CALL    /    MINUTE 12</text>
+<text x="40" y="102.80" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="20.00" font-weight="700" fill="#465672">Captured</text>
+<rect x="263" y="79" width="624" height="34" rx="6" fill="#E3E8F7" stroke="none" stroke-width="1"/>
+<rect x="263" y="79" width="624" height="34" rx="6" fill="#262E58" stroke="none" stroke-width="1"/>
+<text x="934" y="103.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">12</text>
+<text x="40" y="167.80" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="20.00" font-weight="700" fill="#465672">Transcript</text>
+<rect x="263" y="144" width="624" height="34" rx="6" fill="#E3E8F7" stroke="none" stroke-width="1"/>
+<rect x="263" y="144" width="520" height="34" rx="6" fill="#5444B6" stroke="none" stroke-width="1"/>
+<text x="934" y="168.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">10</text>
+<text x="40" y="232.80" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="20.00" font-weight="700" fill="#465672">AI review</text>
+<rect x="263" y="209" width="624" height="34" rx="6" fill="#E3E8F7" stroke="none" stroke-width="1"/>
+<rect x="263" y="209" width="416" height="34" rx="6" fill="#046D62" stroke="none" stroke-width="1"/>
+<text x="934" y="233.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">8</text>
+<rect x="38" y="281" width="924" height="66" rx="10" fill="#74F2CF" stroke="none" stroke-width="1"/>
+<text x="500" y="321.14" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="21.00" font-weight="700" fill="#141C39">Complete transcript saved   →   delete managed audio and video</text>
+</svg>

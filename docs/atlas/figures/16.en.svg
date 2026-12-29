@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 370" width="1000" height="370" role="img">
+<title>Proof of delivery</title>
+<rect x="0" y="0" width="1000" height="370" rx="18" fill="#F1F4FC" stroke="none" stroke-width="1"/>
+<text x="40" y="40.12" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="700" fill="#5444B6">RELEASE    /    F17</text>
+<rect x="40.0" y="71" width="150.4" height="79" rx="12" fill="#262E58" stroke="none" stroke-width="2"/>
+<text x="115.2" y="117.98" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#FFFFFF">API + Web</text>
+<rect x="232.4" y="71" width="150.4" height="79" rx="12" fill="#FFFFFF" stroke="#CFD7EA" stroke-width="2"/>
+<text x="307.6" y="117.98" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">Build</text>
+<polyline points="195.40,110.50 227.40,110.50" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="227.40,110.50 215.87,104.50 215.87,116.50" fill="#5444B6" stroke="none" stroke-width="2"/>
+<rect x="424.8" y="71" width="150.4" height="79" rx="12" fill="#FFFFFF" stroke="#CFD7EA" stroke-width="2"/>
+<text x="500.0" y="117.98" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">QA + CI</text>
+<polyline points="387.80,110.50 419.80,110.50" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="419.80,110.50 408.27,104.50 408.27,116.50" fill="#5444B6" stroke="none" stroke-width="2"/>
+<rect x="617.2" y="71" width="150.4" height="79" rx="12" fill="#5444B6" stroke="none" stroke-width="2"/>
+<text x="692.4000000000001" y="117.98" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#FFFFFF">Target</text>
+<polyline points="580.20,110.50 612.20,110.50" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="612.20,110.50 600.67,104.50 600.67,116.50" fill="#5444B6" stroke="none" stroke-width="2"/>
+<rect x="809.6" y="71" width="150.4" height="79" rx="12" fill="#74F2CF" stroke="none" stroke-width="2"/>
+<text x="884.8000000000001" y="117.98" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">AC1–3</text>
+<polyline points="772.60,110.50 804.60,110.50" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="804.60,110.50 793.07,104.50 793.07,116.50" fill="#5444B6" stroke="none" stroke-width="2"/>
+<text x="42" y="208.80" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="20.00" font-weight="700" fill="#465672">CI   /   11 min</text>
+<rect x="40" y="234" width="553" height="60" rx="5" fill="#BCB9FF" stroke="none" stroke-width="1"/>
+<rect x="593" y="234" width="316" height="60" rx="5" fill="#262E58" stroke="none" stroke-width="1"/>
+<text x="316" y="270.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">Queue   7</text>
+<text x="751" y="270.14" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="21.00" font-weight="700" fill="#FFFFFF">Run   4</text>
+<polyline points="830.00,209.00 830.00,306.00" fill="none" stroke="#C64616" stroke-width="4"/>
+<text x="830" y="332.46" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="19.00" font-weight="700" fill="#993717">Target  10</text>
+</svg>

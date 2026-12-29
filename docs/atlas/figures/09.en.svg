@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 370" width="1000" height="370" role="img">
+<title>Three people, two subscriptions</title>
+<rect x="0" y="0" width="1000" height="370" rx="18" fill="#F1F4FC" stroke="none" stroke-width="1"/>
+<rect x="38" y="36" width="294" height="83" rx="12" fill="#262E58" stroke="none" stroke-width="2"/>
+<text x="185.0" y="71.98" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#FFFFFF">Maya</text>
+<text x="185.0" y="98.62" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="400" fill="#FFFFFF">Initiator</text>
+<polyline points="185.00,124.00 185.00,185.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="185.00,185.00 191.00,173.47 179.00,173.47" fill="#5444B6" stroke="none" stroke-width="2"/>
+<text x="205" y="156.12" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="700" fill="#465672">GitHub · Jira</text>
+<rect x="352" y="36" width="294" height="83" rx="12" fill="#5444B6" stroke="none" stroke-width="2"/>
+<text x="499.0" y="71.98" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#FFFFFF">Lee</text>
+<text x="499.0" y="98.62" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="400" fill="#FFFFFF">Coding</text>
+<polyline points="499.00,124.00 499.00,185.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="499.00,185.00 505.00,173.47 493.00,173.47" fill="#5444B6" stroke="none" stroke-width="2"/>
+<text x="519" y="156.12" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="700" fill="#465672">AI  ·  L</text>
+<rect x="666" y="36" width="294" height="83" rx="12" fill="#046D62" stroke="none" stroke-width="2"/>
+<text x="813.0" y="71.98" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#FFFFFF">Jo</text>
+<text x="813.0" y="98.62" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="400" fill="#FFFFFF">Tests</text>
+<polyline points="813.00,124.00 813.00,185.00" fill="none" stroke="#5444B6" stroke-width="3"/>
+<polygon points="813.00,185.00 819.00,173.47 807.00,173.47" fill="#5444B6" stroke="none" stroke-width="2"/>
+<text x="833" y="156.12" text-anchor="start" font-family="Arial,Liberation Sans,sans-serif" font-size="18.00" font-weight="700" fill="#465672">AI  ·  J</text>
+<rect x="40" y="192" width="920" height="62" rx="12" fill="#FFFFFF" stroke="#CFD7EA" stroke-width="2"/>
+<text x="500.0" y="230.48" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="22.00" font-weight="700" fill="#141C39">Retail    /    F17    /    scoped permissions</text>
+<text x="500" y="311.80" text-anchor="middle" font-family="Arial,Liberation Sans,sans-serif" font-size="20.00" font-weight="700" fill="#465672">A team offer gives access to capacity within the approved scope.</text>
+</svg>
