@@ -2,7 +2,7 @@
 type: feature
 id: f77-operational-diagnostics-and-outage-recovery
 title: P1.27 · F77 Operational diagnostics and outage recovery
-status: backlog
+status: in-progress
 owner: Boris Tsekinovsky
 created: 2026-12-29
 provenance: Created by an AI agent through MarkView from V09 · V11 · docs/architecture/storage.md

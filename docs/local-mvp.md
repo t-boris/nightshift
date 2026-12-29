@@ -229,3 +229,7 @@ Task branches, checkpoints, merges and decisions then go there, and each push is
 ## Required CI checks
 
 `npm run executor -- repo ci <path> unit,lint` makes a merge wait for those checks of your repository's own CI. The computer reads them with your `gh` sign-in, on the pushed commit of the task, so `repo push` must be on. A check that is missing, running, failed or cannot be read blocks the merge, and the computer reads them once more before it writes. The site can only read unless you add `--allow-rerun`, which lets it start failed runs again. It never edits a workflow.
+
+## Health
+
+The **Health** view lists what is stuck: a computer that is offline or paused with work waiting, a lost lease, an unconfirmed command, missing or conflicting reports, a failed push and usage still held on a limit. Each entry has a reference to search for and the step that recovers it. A request that fails unexpectedly answers with a `correlationId`, and the service log has one line with it. Logs carry error messages only, never bodies, headers or instructions. There are no external alerts yet.

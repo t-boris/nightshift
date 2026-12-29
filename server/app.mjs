@@ -1,11 +1,13 @@
 // The web and API service. It answers on loopback, or at the one public HTTPS address it is configured with.
 // Several instances may share one database.
 import { createServer } from 'node:http'
+import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { isLoopbackHost, CHANNEL_PATH } from '../shared/protocol.mjs'
 import { rejectUpgrade } from '../shared/websocket.mjs'
 import * as accounts from './accounts.mjs'
 import * as delivery from './delivery.mjs'
+import { diagnostics } from './diagnostics.mjs'
 import * as budgets from './budget.mjs'
 import { addRate, listRates } from './pricing.mjs'
 import { applyPrices, checkPrices } from './price-sources.mjs'
@@ -31,6 +33,7 @@ const COCKPIT = {
   '/work.js': ['web/work.js', 'text/javascript; charset=utf-8'],
   '/flow.js': ['web/flow.js', 'text/javascript; charset=utf-8'],
   '/spend.js': ['web/spend.js', 'text/javascript; charset=utf-8'],
+  '/health.js': ['web/health.js', 'text/javascript; charset=utf-8'],
   '/style.css': ['web/style.css', 'text/css; charset=utf-8']
 }
 
@@ -104,9 +107,11 @@ export async function createApp ({
       await serveFile(request, response, pathname)
     } catch (error) {
       if (error instanceof HttpError) return json(response, error.status, { error: error.message })
-      console.warn('Request failed:', error.message)
+      // The identifier ties what the caller saw to this line. The message alone is logged: never a body or a header.
+      const correlationId = randomUUID()
+      log(`Request ${correlationId} failed: ${error.message}`)
       response.setHeader('Retry-After', '2')
-      json(response, 503, { error: 'The service could not complete the request. Try again' })
+      json(response, 503, { error: 'The service could not complete the request. Try again', correlationId })
     }
   }
 
@@ -466,6 +471,7 @@ export async function createApp ({
       channel.tick()
       return json(response, 200, result)
     }
+    if (path === '/api/diagnostics' && method === 'GET') return json(response, 200, await diagnostics(pool, account))
     if (path === '/api/usage' && method === 'GET') {
       const search = new URL(request.url, 'http://localhost').searchParams
       return json(response, 200, await usage(pool, account, { group: search.get('group'), key: search.get('key') }))
