@@ -40,6 +40,14 @@ function turn (turnId, text) {
     writeFileSync(join(cwd, 'notes.txt'), `${text.split('\n')[0]}\n`)
     return complete(turnId, 'completed')
   }
+  // Works until it is told something.
+  if (text.startsWith('chat')) {
+    steered = input => {
+      notify('item/completed', { threadId, item: { id: 'i4', type: 'agentMessage', text: `Heard: ${input}` } })
+      complete(turnId, 'completed')
+    }
+    return notify('item/completed', { threadId, turnId, item: { id: 'c1', type: 'agentMessage', text: 'Listening' } })
+  }
   if (text.startsWith('question')) {
     steered = input => {
       notify('item/completed', { threadId, item: { id: 'i3', type: 'agentMessage', text: `Received: ${input}` } })
@@ -72,7 +80,9 @@ createInterface({ input: process.stdin }).on('line', line => {
   else if (method === 'turn/start') {
     const turnId = `turn-${++turnCount}`
     send({ id, result: { turn: { id: turnId } } })
-    setTimeout(() => turn(turnId, params.input[0].text), 20)
+    const full = params.input[0].text
+    // The concierge is introduced before what was asked of it.
+    setTimeout(() => turn(turnId, full.startsWith('You are the concierge') ? full.split('\n\n').at(-1) : full), 20)
   } else if (method === 'turn/steer') {
     send({ id, result: {} })
     steered?.(params.input[0].text)

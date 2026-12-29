@@ -62,12 +62,13 @@ async function continuation (db, task) {
   if (!latest) return { mode: task.mode, instruction: task.instruction, ...task.data }
   const { rows: attempts } = await db.query(
     `SELECT id, agent, branch, base_commit, thread_id, result FROM attempt
-     WHERE task_id = $1 AND branch IS NOT NULL AND mode IN ('change','investigate','refresh')
+     WHERE task_id = $1 AND (branch IS NOT NULL OR mode = 'concierge') AND mode IN ('change','investigate','refresh','concierge')
      ORDER BY generation DESC`, [task.id])
   const previous = attempts[0]
   const session = attempts.find(a => a.thread_id)
   const test = previous?.result?.test
   const instructions = messages.filter(m => m.mode === 'change' || m.mode === 'investigate').map(m => m.body)
+  // A conversation continues with the message alone: the agent's session remembers the rest.
   const instruction = latest.mode !== 'change' && latest.mode !== 'investigate'
     ? latest.body
     : [

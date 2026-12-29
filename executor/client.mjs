@@ -9,6 +9,8 @@ import { capabilities } from './capabilities.mjs'
 import { branchHead } from './git.mjs'
 import { processRecordings } from './recordings.mjs'
 import { recoverInvocation, Runner } from './runner.mjs'
+import { conciergeOn, desk } from './concierge.mjs'
+import { takeSaid } from './live.mjs'
 import { Journal, readJson, writeJson } from './state.mjs'
 import { addToWorkspace, destinationsOf, reconcile } from './workspace.mjs'
 
@@ -22,6 +24,7 @@ const HOUSEKEEPING_MS = 5000
 // Installed tools change under a running executor, so what it offers is looked at again.
 const CAPABILITY_MS = 60000
 const BRANCH_MS = Number(process.env.NIGHTSHIFT_BRANCH_MS) || 15000
+const SAY_MS = 500
 const REQUEST_MS = Number(process.env.NIGHTSHIFT_REQUEST_MS) || 10000
 const RECORDING_MS = Number(process.env.NIGHTSHIFT_RECORDING_MS) || 3000
 
@@ -144,6 +147,7 @@ export class ExecutorClient {
     }
     this.#status()
     this.#timers.push(setInterval(() => this.#watch(), 250))
+    this.#timers.push(setInterval(() => this.#hear(), SAY_MS))
     this.#timers.push(setInterval(() => this.#housekeeping(), HOUSEKEEPING_MS))
     this.#timers.push(setInterval(() => this.#reportAgents().catch(() => {}), CAPABILITY_MS))
     // Branches move under the executor's feet; the site decides about stale work from what is reported here.
@@ -388,7 +392,7 @@ export class ExecutorClient {
       await callService(this.pairing.site, `/api/executor/repositories/${repositoryId(this.pairing.deviceId, gone.path)}`,
         { method: 'DELETE', credential: this.pairing.credential }).catch(() => {})
     }
-    for (const repository of this.#repositories()) {
+    for (const repository of [...this.#repositories(), ...(conciergeOn(this.home) ? [desk(this.home)] : [])]) {
       try {
         await callService(this.pairing.site, '/api/executor/repositories', {
           credential: this.pairing.credential,
@@ -399,7 +403,9 @@ export class ExecutorClient {
             defaultBranch: repository.branch,
             destinations: destinationsOf(repository, this.#agents),
             ci: repository.ci ?? null,
-            headCommit: await branchHead(repository.path, repository.branch).catch(() => null)
+            ...(repository.concierge
+              ? { kind: 'concierge' }
+              : { headCommit: await branchHead(repository.path, repository.branch).catch(() => null) })
           }
         })
       } catch (error) {
@@ -492,6 +498,8 @@ export class ExecutorClient {
       this.journal.update(command.attempt, { cancelRequested: true })
       if (current) current.stop('cancel')
       else if (invocation.state === 'accepted') this.#decline(invocation, 'cancelled', 'Cancelled before it started')
+    } else if (command.op === 'say') {
+      current?.say(command.text)
     } else if (command.op === 'answer') {
       if (current) current.answer(command)
       else this.journal.append(command.attempt, command.generation, 'approval_resolved', { question: command.question, applied: false })
@@ -545,7 +553,18 @@ export class ExecutorClient {
 
   #tasksRunning () {
     return [...this.#running.values()].filter(s => s.runner)
-      .map(s => ({ attempt: s.invocation.attempt, task: s.invocation.command.number }))
+      .map(({ invocation: { attempt, command } }) => ({
+        attempt, task: command.number, agent: command.agent ?? 'codex', concierge: command.mode === 'concierge'
+      }))
+  }
+
+  /** What the owner said to an agent from this computer, left as files for the running executor. */
+  #hear () {
+    for (const [name, { attempt, text }] of takeSaid(this.home)) {
+      const runner = this.#running.get(attempt)?.runner
+      if (runner) runner.say(text)
+      else this.log(`No agent is working on ${attempt}. Message ${name} was not delivered`)
+    }
   }
 
   #stopAll (reason) {
@@ -589,7 +608,9 @@ export class ExecutorClient {
     if (this.journal.invocation(invocation.attempt).state !== 'accepted') return
     if (!lease.ok) return this.#decline(invocation, 'interrupted', 'The lease expired before the task could start')
     if (this.#stopped) return this.#decline(invocation, 'interrupted', 'The executor was stopped before the task started')
-    const repository = this.#repositories()
+    const asked = invocation.command.mode === 'concierge'
+    // The concierge is used only while it is turned on here.
+    const repository = (asked ? (conciergeOn(this.home) ? [desk(this.home)] : []) : this.#repositories())
       .find(r => repositoryId(this.pairing.deviceId, r.path) === invocation.command.repository)
     // The local list is the authority on what may be touched. Paths sent by the service are never used.
     if (!repository) return this.#decline(invocation, 'failed', 'This computer does not permit that repository')
@@ -598,7 +619,7 @@ export class ExecutorClient {
     const agentId = invocation.command.agent ?? 'codex'
     await this.#reportAgents().catch(() => {})
     // Only work done by an agent needs one.
-    if (['change', 'investigate'].includes(invocation.command.mode ?? 'change')) {
+    if (['change', 'investigate', 'concierge'].includes(invocation.command.mode ?? 'change')) {
       const blocked = blockReason(this.#agents, agentId, destinationsOf(repository, this.#agents), this.pairing.name)
       if (blocked) return this.#decline(invocation, 'failed', blocked)
     }

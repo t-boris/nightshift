@@ -102,6 +102,53 @@ function render () {
   $('clean').disabled = !kept.some(w => w.state === 'finished')
   $('home').textContent = `State: ${s.home}`
   renderRecordings(s, usable)
+  $('concierge').checked = Boolean(s.concierge)
+  $('concierge').disabled = !usable
+  renderLive(s.running ? liveAgents : [])
+}
+
+let liveAgents = []
+let chosen = null
+
+const NAMES = { codex: 'Codex', claude: 'Claude Code', copilot: 'GitHub Copilot', cline: 'Cline', gemini: 'Gemini' }
+const titleOf = a => `${a.concierge ? 'Concierge' : `Task ${a.task}`} · ${NAMES[a.agent] ?? a.agent}`
+
+/** One line of what an agent did, in words. */
+function line ({ kind, data }) {
+  if (kind === 'progress') return data.text
+  if (kind === 'said') return `You: ${data.text}`
+  if (kind === 'approval_requested') {
+    return data.kind === 'question'
+      ? `Asks: ${data.detail.questions.map(q => q.question).join(' ')} (answer on the site)`
+      : `Waits for permission: ${data.detail.command ?? data.detail.files?.join(', ') ?? data.kind} (answer on the site)`
+  }
+  return kind === 'finished' ? `Finished: ${data.status}` : null
+}
+
+function renderLive (agents) {
+  $('live').replaceChildren(...(agents.length
+    ? agents.map(a => el('li', {}, el('div', {}, el('strong', {}, titleOf(a))),
+        el('button', { class: 'plain', onclick: () => { chosen = a; refreshLive() } }, 'Open')))
+    : [el('li', { class: 'hint' }, 'No agent is working.')]))
+}
+
+async function refreshLive () {
+  const listed = await cli('live', 'list')
+  liveAgents = listed.code ? [] : JSON.parse(listed.stdout)
+  renderLive(liveAgents)
+  if (chosen) {
+    const log = await cli('live', 'log', chosen.attempt)
+    if (log.code) return
+    const working = liveAgents.some(a => a.attempt === chosen.attempt)
+    $('live-talk').hidden = false
+    $('live-title').textContent = `${titleOf(chosen)}${working ? '' : ' (finished)'}`
+    $('live-say').hidden = !working
+    const lines = JSON.parse(log.stdout).map(line).filter(Boolean)
+    if ($('live-log').childElementCount !== lines.length) {
+      $('live-log').replaceChildren(...lines.map(text => el('li', {}, text)))
+      $('live-log').lastElementChild?.scrollIntoView({ block: 'nearest' })
+    }
+  }
 }
 
 function renderRecordings (s, usable) {
@@ -280,6 +327,11 @@ $('pair-with-code').addEventListener('click', async () => {
   // A revoked pairing is replaced by the new one for the same site.
   if (await run(['pair', $('pair-site').value.trim(), code])) $('pair-code').value = ''
 })
+$('concierge').addEventListener('change', () => run(['concierge', $('concierge').checked ? 'on' : 'off']))
+$('live-say').addEventListener('submit', async event => {
+  event.preventDefault()
+  if (await run(['live', 'say', chosen.attempt, $('live-text').value])) $('live-text').value = ''
+})
 $('choose-workspace').addEventListener('click', async () => {
   const folder = await invoke('pick_folder')
   if (folder) run(['workspace', 'set', folder])
@@ -306,4 +358,5 @@ $('clean').addEventListener('click', () => run(['worktree', 'remove', '--finishe
 
 refresh(true).then(loadSpaces)
 setInterval(() => { if (!busy) refresh() }, REFRESH_MS)
+setInterval(() => { if (!busy) refreshLive() }, REFRESH_MS)
 setInterval(() => { if (!busy) loadSpaces() }, 15000)

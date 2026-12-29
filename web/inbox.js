@@ -55,14 +55,18 @@ const summaryOf = q => q.kind === 'question'
 function entries ({ questions, gates }) {
   const { el } = ui
   return [
-    ...questions.map(q => ({
-      id: q.id,
-      title: `${ui.agentName(q.agent)} needs you: task #${q.task_number}`,
-      body: summaryOf(q),
-      build: place => el('div', { class: 'waiting-item' },
-        el('button', { class: 'plain', onclick: () => ui.openTask(q.task_id) }, `Task #${q.task_number} · ${q.repository} · ${q.computer}`),
-        card(q, ui.agentName(q.agent), place))
-    })),
+    ...questions.map(q => {
+      const concierge = q.mode === 'concierge'
+      const where = concierge ? `Concierge · ${q.computer}` : `Task #${q.task_number} · ${q.repository} · ${q.computer}`
+      return {
+        id: q.id,
+        title: concierge ? `The concierge of ${q.computer} needs you` : `${ui.agentName(q.agent)} needs you: task #${q.task_number}`,
+        body: summaryOf(q),
+        build: place => el('div', { class: 'waiting-item' },
+          el('button', { class: 'plain', onclick: () => concierge ? ui.openComputer(q.device_id) : ui.openTask(q.task_id) }, where),
+          card(q, ui.agentName(q.agent), place))
+      }
+    }),
     ...gates.map(g => ({
       id: `${g.run_id}.${g.step_id}`,
       title: `Workflow run ${g.run_number} waits for your approval`,

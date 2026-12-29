@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { isLoopbackHost, CHANNEL_PATH } from '../shared/protocol.mjs'
 import { rejectUpgrade } from '../shared/websocket.mjs'
+import * as computers from './computers.mjs'
 import * as accounts from './accounts.mjs'
 import * as delivery from './delivery.mjs'
 import * as discovery from './discovery.mjs'
@@ -43,6 +44,7 @@ const COCKPIT = {
   '/style.css': ['web/style.css', 'text/css; charset=utf-8'],
   '/projects.js': ['web/projects.js', 'text/javascript; charset=utf-8'],
   '/inbox.js': ['web/inbox.js', 'text/javascript; charset=utf-8'],
+  '/computers.js': ['web/computers.js', 'text/javascript; charset=utf-8'],
   '/sw.js': ['web/sw.js', 'text/javascript; charset=utf-8'],
   ...Object.fromEntries(['appearance', 'themes', 'icons', 'backdrops/host', 'backdrops/signal', 'backdrops/dev',
     'backdrops/nature', 'backdrops/science'].map(name => [`/${name}.js`, [`web/${name}.js`, 'text/javascript; charset=utf-8']])),
@@ -572,6 +574,13 @@ export async function createApp ({
     if (path === '/api/export' && method === 'GET') {
       response.setHeader('Content-Disposition', 'attachment; filename="nightshift-history.json"')
       return json(response, 200, await tasks.exportHistory(pool, account))
+    }
+    if ((match = path.match(/^\/api\/tasks\/([\w-]+)\/say$/)) && method === 'POST') {
+      return json(response, 200, await computers.say(pool, account, match[1], await readBody(request)))
+    }
+    if ((match = path.match(/^\/api\/computers\/([\w-]+)\/concierge$/)) && method === 'POST') {
+      return json(response, 201, await computers.talk(pool, account, match[1],
+        request.headers['idempotency-key'], await readBody(request)))
     }
     if ((match = path.match(/^\/api\/tasks\/([\w-]+)\/follow-ups$/)) && method === 'POST') {
       const result = await tasks.followUp(pool, account, match[1], request.headers['idempotency-key'],

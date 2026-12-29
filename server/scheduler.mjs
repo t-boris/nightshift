@@ -3,7 +3,7 @@ import { blockReason } from '../shared/agents.mjs'
 import { reserve } from './budget.mjs'
 
 export const PRIORITIES = ['normal', 'high', 'urgent']
-const AGENT_MODES = ['change', 'investigate']
+const AGENT_MODES = ['change', 'investigate', 'concierge']
 
 /** Why this computer starts nothing right now, or null. */
 export function closedReason (device) {
@@ -40,16 +40,19 @@ export async function nextEligible (db, device, attemptId) {
      WHERE t.status = 'waiting' AND r.device_id = $1 AND r.removed_at IS NULL
      ORDER BY t.priority DESC, t.number LIMIT 50 FOR UPDATE OF t SKIP LOCKED`, [device.id])
 
-  const busy = await db.query(`SELECT count(*)::int AS n FROM attempt WHERE device_id = $1 AND state = 'open'`, [device.id])
-  const closed = closedReason(device) ??
-    (busy.rows[0].n >= device.slots ? `Waiting for a free slot (${busy.rows[0].n} of ${device.slots} busy)` : null)
-  if (closed) {
-    for (const task of rows) await waiting(db, task, closed)
-    return null
-  }
+  const busy = await db.query(
+    `SELECT count(*)::int AS n FROM attempt WHERE device_id = $1 AND state = 'open' AND mode <> 'concierge'`, [device.id])
+  const full = busy.rows[0].n >= device.slots ? `Waiting for a free slot (${busy.rows[0].n} of ${device.slots} busy)` : null
+  const closed = closedReason(device) ?? full
 
   for (const task of rows) {
     const mode = task.queued_mode ?? task.mode
+    // The concierge answers its owner whatever the hours and the slots. A pause still stops it.
+    const held = mode === 'concierge' ? (device.paused || !device.accepting_work ? closedReason(device) : null) : closed
+    if (held) {
+      await waiting(db, task, held)
+      continue
+    }
     let agent = task.agent
     const skipped = []
     if (AGENT_MODES.includes(mode)) {

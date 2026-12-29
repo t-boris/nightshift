@@ -9,6 +9,8 @@ import { assertSafeSite } from '../shared/protocol.mjs'
 import { DEFAULT_DESTINATIONS } from '../shared/agents.mjs'
 import { AGENTS } from './agents/index.mjs'
 import { capabilities, probe } from './capabilities.mjs'
+import { conciergeOn, desk, setConcierge } from './concierge.mjs'
+import * as live from './live.mjs'
 import * as model from './model.mjs'
 import * as recordings from './recordings.mjs'
 import { callService, ExecutorClient, pauseFile, repositoryId } from './client.mjs'
@@ -29,6 +31,8 @@ const USAGE = `Usage: npm run executor -- <command>
   repo ci <path> <check,...> | off            Require these CI checks before a merge, read with your gh sign-in
       [--repo owner/name] [--allow-rerun]     The repository on GitHub, and leave to start failed runs again
   workspace set <folder> | off | show         The working folder: every Git repository in it is offered
+  concierge on | off | status                 An agent that looks after this computer, asked from the site
+  live list | log <attempt> | say <attempt> <text>  Follow and answer the agents working now
   repo list                                   Show permitted repositories
   repo remove <path>                          Withdraw permission
   start                                       Run the executor in this terminal
@@ -104,6 +108,7 @@ async function readStatus (withTools) {
     modelDownload: model.downloadState(home),
     repositories: readJson(files.repositories, []),
     workspace: workspaceOf(home).path,
+    concierge: conciergeOn(home),
     worktrees: worktrees().map(({ worktree, ...rest }) => rest),
     ...(withTools ? { tools: await capabilities(home) } : {})
   }
@@ -384,6 +389,42 @@ const commands = {
       await callService(pairing.site, `/api/executor/repositories/${id}`, { method: 'DELETE', credential: pairing.credential })
       console.log(`Withdrew ${found.path}`)
     }
+  },
+
+  async concierge ([action = 'status']) {
+    if (action === 'status') return console.log(conciergeOn(home) ? 'The concierge is on' : 'The concierge is off')
+    if (action !== 'on' && action !== 'off') throw new Error(USAGE)
+    setConcierge(home, action === 'on')
+    const pairing = readJson(files.pairing, null)
+    if (pairing && !pairing.revoked) {
+      const at = desk(home)
+      const id = repositoryId(pairing.deviceId, at.path)
+      const call = (route, options) => callService(pairing.site, route, { credential: pairing.credential, ...options })
+      if (action === 'off') await call(`/api/executor/repositories/${id}`, { method: 'DELETE' })
+      else {
+        await call('/api/executor/repositories', {
+          body: {
+            id, name: at.name, path: at.path, defaultBranch: at.branch, kind: 'concierge',
+            destinations: destinationsOf(at, await capabilities(home))
+          }
+        })
+      }
+    }
+    console.log(action === 'on'
+      ? 'The concierge is on. Anyone signed in to your NightShift account can now ask it to work on this computer'
+      : 'The concierge is off')
+  },
+
+  async live ([action = 'list', attempt, ...words]) {
+    if (action === 'log') return console.log(JSON.stringify(live.read(home, String(attempt))))
+    if (action === 'say') {
+      if (!runningPid(home)) throw new Error('The executor is not running')
+      if (!attempt || !words.join(' ').trim()) throw new Error(USAGE)
+      live.leave(home, attempt, words.join(' ').trim())
+      return console.log('Sent to the agent')
+    }
+    if (action !== 'list') throw new Error(USAGE)
+    console.log(JSON.stringify(runningPid(home) ? readJson(files.status, {}).running ?? [] : []))
   },
 
   async workspace ([action, path]) {

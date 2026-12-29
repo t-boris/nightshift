@@ -16,6 +16,7 @@
     <h1 class="brand"><img src="/icons/app-192.png" alt="" width="18" height="18"> NightShift</h1>
     <select id="project" aria-label="Project" hidden></select>
     <nav id="views" class="group" aria-label="Views" hidden>
+      <button class="tool" data-view="computers" data-icon="monitor" title="Computers"><span>Computers</span></button>
       <button class="tool" data-view="projects" data-icon="folder" title="Projects"><span>Projects</span></button>
       <button class="tool" data-view="work" data-icon="list-checks" title="Tasks"><span>Tasks</span></button>
       <button class="tool" data-view="items" data-icon="clipboard-list" title="Work items"><span>Work items</span></button>
@@ -99,6 +100,11 @@
   <main id="spending" hidden></main>
   <main id="health" hidden></main>
 
+  <main id="computers" hidden>
+    <aside id="computer-list" aria-label="Computers"></aside>
+    <aside id="computer-agents" aria-label="Agents"></aside>
+    <section id="computer-talk" aria-label="Conversation"></section>
+  </main>
   <main id="projects" hidden></main>
   <main id="app" hidden>
     <aside>

@@ -85,7 +85,9 @@ export async function setLimits (pool, accountId, deviceId, input = {}) {
   return { id: deviceId }
 }
 
-const MODES = ['change', 'investigate', 'check', 'decision']
+const MODES = ['change', 'investigate', 'check', 'decision', 'concierge']
+// These have no check to run.
+const UNCHECKED = ['investigate', 'decision', 'concierge']
 
 /**
  * Persist a task inside the caller's transaction. The same request key and payload returns the original
@@ -99,8 +101,7 @@ export async function insertTask (db, accountId, requestKey, input) {
   const payload = {
     repositoryId: text(input?.repositoryId, 'Repository', 100),
     instruction: text(input?.instruction, 'Task', 20000),
-    // An investigation and a publication have no check to run.
-    testCommand: mode === 'investigate' || mode === 'decision' ? null : text(input?.testCommand, 'Test command', 2000),
+    testCommand: UNCHECKED.includes(mode) ? null : text(input?.testCommand, 'Test command', 2000),
     baseRef: input?.baseRef ? text(input.baseRef, 'Base ref', 200) : null,
     // Left out of the hash when not chosen, so that requests made before these existed still match.
     agent: agentId(input?.agent) ?? undefined,
@@ -303,20 +304,21 @@ export async function addRepository (pool, deviceId, input) {
       !destinations.every(d => typeof d === 'string' && /^[a-z][a-z0-9-]{0,39}$/.test(d) && d !== 'unknown')) {
     throw new HttpError(400, 'Destinations must be a list of names')
   }
+  const kind = input?.kind === 'concierge' ? 'concierge' : 'git'
   const ci = input?.ci ?? null
   if (ci && !(Array.isArray(ci.required) && ci.required.length && ci.required.length <= 30 &&
       ci.required.every(n => typeof n === 'string' && n.length <= 200))) {
     throw new HttpError(400, 'Required checks must be a list of names')
   }
   const result = await pool.query(
-    `INSERT INTO repository (id, device_id, name, path, default_branch, destinations, head_commit, ci)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+    `INSERT INTO repository (id, device_id, name, path, default_branch, destinations, head_commit, ci, kind)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
      ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, default_branch = EXCLUDED.default_branch,
        destinations = EXCLUDED.destinations, head_commit = coalesce(EXCLUDED.head_commit, repository.head_commit),
        ci = EXCLUDED.ci, removed_at = NULL
      WHERE repository.device_id = EXCLUDED.device_id AND repository.path = EXCLUDED.path`,
     [id, deviceId, name, path, branch, destinations, head,
-      ci && { repository: String(ci.repository).slice(0, 200), required: ci.required, rerun: ci.rerun === true }])
+      ci && { repository: String(ci.repository).slice(0, 200), required: ci.required, rerun: ci.rerun === true }, kind])
   if (!result.rowCount) throw new HttpError(409, 'Repository id is already in use')
 }
 
@@ -330,7 +332,7 @@ export async function removeRepository (pool, deviceId, repositoryId) {
 }
 
 export async function overview (pool, accountId) {
-  const [devices, repositories, tasks, active] = await Promise.all([
+  const [devices, repositories, tasks, active, concierges, conversations] = await Promise.all([
     // Presence comes from the database, so the answer is the same whichever instance holds the connection.
     pool.query(`SELECT id, name, platform, created_at, revoked_at, last_seen_at, transport, agents,
                   accepting_work AS accepting, slots, hours_from, hours_to, hours_zone, allowed_agents, paused,
@@ -338,14 +340,14 @@ export async function overview (pool, accountId) {
                 FROM device WHERE account_id = $1 ORDER BY created_at DESC`, [accountId]),
     pool.query(`SELECT r.id, r.name, r.path, r.default_branch, r.destinations, r.head_commit, r.device_id, r.project_id, d.name AS device
                 FROM repository r JOIN device d ON d.id = r.device_id
-                WHERE d.account_id = $1 AND r.removed_at IS NULL AND d.revoked_at IS NULL
+                WHERE d.account_id = $1 AND r.removed_at IS NULL AND d.revoked_at IS NULL AND r.kind = 'git'
                 ORDER BY r.name, d.name`, [accountId]),
     pool.query(`SELECT t.id, t.number, t.instruction, t.status, t.status_reason, t.priority, t.created_at,
                   r.name AS repository, t.repository_id,
                   (SELECT count(*)::int FROM approval a JOIN attempt p ON p.id = a.attempt_id
                    WHERE p.task_id = t.id AND a.status = 'pending') AS pending_approvals
                 FROM task t JOIN repository r ON r.id = t.repository_id
-                WHERE t.account_id = $1 AND t.mode <> 'decision' ORDER BY t.number DESC LIMIT 100`, [accountId]),
+                WHERE t.account_id = $1 AND t.mode NOT IN ('decision','concierge') ORDER BY t.number DESC LIMIT 100`, [accountId]),
     // What each agent is doing now: its latest confirmed step, last output and open questions.
     pool.query(`SELECT t.id, t.number, t.instruction, t.status, a.agent, r.name AS repository, t.repository_id, d.name AS device,
                   a.created_at AS started_at, a.branch,
@@ -359,10 +361,25 @@ export async function overview (pool, accountId) {
                 FROM task t JOIN repository r ON r.id = t.repository_id
                 JOIN attempt a ON a.task_id = t.id AND a.generation = t.generation
                 JOIN device d ON d.id = a.device_id
-                WHERE t.account_id = $1 AND t.status IN ('assigned','running','cancelling') ORDER BY t.number`,
-    [accountId])
+                WHERE t.account_id = $1 AND t.status IN ('assigned','running','cancelling') AND t.mode <> 'concierge'
+                ORDER BY t.number`,
+    [accountId]),
+    // The computers that offer a concierge, and the agents each computer has worked with lately.
+    pool.query(`SELECT r.device_id FROM repository r JOIN device d ON d.id = r.device_id
+                WHERE d.account_id = $1 AND r.kind = 'concierge' AND r.removed_at IS NULL AND d.revoked_at IS NULL`, [accountId]),
+    pool.query(`SELECT t.id, t.number, t.instruction, t.status, t.status_reason, t.mode, t.agent, r.name AS repository,
+                  t.repository_id, r.device_id,
+                  (SELECT count(*)::int FROM approval a JOIN attempt p ON p.id = a.attempt_id
+                   WHERE p.task_id = t.id AND a.status = 'pending') AS pending_approvals
+                FROM task t JOIN repository r ON r.id = t.repository_id JOIN device d ON d.id = r.device_id
+                WHERE t.account_id = $1 AND t.mode <> 'decision' AND d.revoked_at IS NULL
+                ORDER BY (t.status IN ('assigned','running','cancelling','waiting')) DESC, t.updated_at DESC LIMIT 60`, [accountId])
   ])
-  return { devices: devices.rows, repositories: repositories.rows, tasks: tasks.rows, active: active.rows }
+  const desks = new Set(concierges.rows.map(c => c.device_id))
+  return {
+    devices: devices.rows.map(d => ({ ...d, concierge: desks.has(d.id) })),
+    repositories: repositories.rows, tasks: tasks.rows, active: active.rows, conversations: conversations.rows
+  }
 }
 
 /** What CI last said about exactly this revision, or null when it was not asked. */

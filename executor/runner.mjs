@@ -1,4 +1,6 @@
 // One invocation of the fixed sequence: edit with the chosen agent, run the test command, return the evidence.
+import { PROMPT } from './concierge.mjs'
+import { record } from './live.mjs'
 import { join } from 'node:path'
 import { AGENTS } from './agents/index.mjs'
 import { runCheck } from './check.mjs'
@@ -49,6 +51,7 @@ export class Runner {
   get #agent () { return this.invocation.command.agent ?? 'codex' }
 
   #emit (kind, data) {
+    record(this.home, this.attempt, kind, data)
     return this.journal.append(this.attempt, this.invocation.generation, kind, data)
   }
 
@@ -66,6 +69,17 @@ export class Runner {
     this.#session?.cancel()
     this.#check?.stop()
     this.#killTimer = setTimeout(() => this.#session?.close(), STOP_GRACE_MS)
+  }
+
+  /** The owner's word to the working agent. */
+  say (text) {
+    if (this.#stopReason || !this.authorized()) return
+    if (!this.#session?.say) {
+      return this.#emit('progress', { type: 'blocked', text: 'This agent cannot be spoken to while it works' })
+    }
+    this.#emit('said', { text })
+    Promise.resolve(this.#session.say(text))
+      .catch(error => this.#emit('progress', { type: 'blocked', text: `The message did not reach the agent: ${error.message}` }))
   }
 
   answer ({ question, decision, answers }) {
@@ -93,6 +107,11 @@ export class Runner {
         done = await this.#publish()
       } else if (this.#mode === 'ci') {
         done = await this.#readCi()
+      } else if (this.#mode === 'concierge') {
+        // No branch and no worktree: it works on the computer, in its own directory.
+        this.#emit('started', { invocation: this.invocation.invocation, agent: this.#agent })
+        this.#outcome = await this.#edit()
+        if (this.#outcome.status !== 'completed') failure = this.#outcome
       } else {
         await this.#prepare()
         this.#assertContinuing()
@@ -232,8 +251,11 @@ export class Runner {
 
   async #edit () {
     const { command } = this.invocation
+    const concierge = this.#mode === 'concierge'
+    const cwd = concierge ? this.repository.path : this.#worktree.directory
     this.#session = AGENTS[this.#agent].session({
-      cwd: this.#worktree.directory,
+      model: command.model,
+      cwd,
       resume: command.continueFrom?.agent === this.#agent ? command.continueFrom.session : null,
       hooks: {
         started: (session, turn) => {
@@ -246,11 +268,14 @@ export class Runner {
         ask: questions => this.#approve('question', { questions })
       }
     })
-    const prompt = `${command.instruction}\n\nThe repository is your current directory. ` +
+    const task = `${command.instruction}\n\nThe repository is your current directory. ` +
       'If you cannot continue without a decision of the owner, ask with your question tool and wait. ' + (command.testCommand
       ? `After you finish, NightShift will run this check: ${command.testCommand}\nDo not commit.`
       : 'This is an investigation: answer the question and do not change files unless asked.\nDo not commit.')
-    const stopCheckpoints = this.#startCheckpoints()
+    // A continued conversation already knows who it is.
+    const resumed = command.continueFrom?.agent === this.#agent && command.continueFrom.session
+    const prompt = !concierge ? task : resumed ? command.instruction : `${PROMPT}\n\n${command.instruction}`
+    const stopCheckpoints = concierge ? async () => {} : this.#startCheckpoints()
     try {
       return await this.#session.run(prompt)
     } finally {
