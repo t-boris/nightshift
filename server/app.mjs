@@ -37,7 +37,13 @@ const COCKPIT = {
   '/spend.js': ['web/spend.js', 'text/javascript; charset=utf-8'],
   '/health.js': ['web/health.js', 'text/javascript; charset=utf-8'],
   '/discovery.js': ['web/discovery.js', 'text/javascript; charset=utf-8'],
-  '/style.css': ['web/style.css', 'text/css; charset=utf-8']
+  '/style.css': ['web/style.css', 'text/css; charset=utf-8'],
+  ...Object.fromEntries(['appearance', 'themes', 'icons', 'backdrops/host', 'backdrops/signal', 'backdrops/dev',
+    'backdrops/nature', 'backdrops/science'].map(name => [`/${name}.js`, [`web/${name}.js`, 'text/javascript; charset=utf-8']])),
+  '/manifest.webmanifest': ['web/manifest.webmanifest', 'application/manifest+json'],
+  '/icons/app-192.png': ['web/icons/app-192.png', 'image/png'],
+  '/icons/app-512.png': ['web/icons/app-512.png', 'image/png'],
+  '/NOTICES.txt': ['web/NOTICES.txt', 'text/plain; charset=utf-8']
 }
 
 /** On Vercel the address is the project's own in production and the deployment's in a preview. */

@@ -172,6 +172,27 @@ Left for the owner's testing:
 
 - [ ] A real Zoom and Meet call with another participant
 - [x] GitHub OAuth App and Google OAuth client (project nightshift-519219, testing mode, one test user) configured on production; both providers send the browser to the right client and callback
-- [ ] First sign-up with GitHub or Google by the owner (consent and account creation are theirs)
+- [x] First sign-up by the owner (production reports that setup is done)
 - [x] Menu app buttons, driven through accessibility on a local stand: pairing, Add folder, Start and Stop executor, Dictate, Record call with consent, Stop recording, Add file; a folder without Git is now refused in plain words
 - [ ] Watch both agents in the browser during a run
+
+## Redesign of the site after MarkView (approved: installable app, all 18 scenes, straight to production)
+
+Vanilla HTML, CSS and JS stay; no new packages; no API changes. The only server change: the new static files are added to the served list.
+
+- [x] Themes: port MarkView's theme palettes and accent swatches (MIT, keep the notice); picker in the header; stored per browser
+- [x] Shell: 44px header with grouped icon buttons for the views, project band, resizable side panes, 24px tabs for open items, status bar with computer and agent state
+- [x] Icons: copy the needed Lucide SVGs into the repository (ISC notice); SF Symbols cannot be used on the web
+- [x] Backgrounds: port MarkView's scenes, drawn in code; transparency slider 0-70%; stop under Reduce Motion
+- [x] Components: dense type, buttons, inputs, list rows, status badges, cards
+- [x] Every view restyled: Tasks, Work items, Discovery, Workflows, Usage, Limits and costs, Health, Account, sign-in
+- [x] Run as an app: web app manifest and icon (installable window)
+- [x] Phone width (390px) still works
+- [ ] Verify: tests, screenshots of every view in a dark and a light theme, then production
+
+### Review
+
+- 17 MarkView themes and 18 scenes redrawn on canvas; notices for MarkView and Lucide are in `web/NOTICES.txt`.
+- A test walks every file the page asks for, so a file missing from the served list fails the build.
+- Checked in headless Chrome: every view, every scene, tabs, theme picker, pane resizing, reload, 390 px width; no console errors.
+- Not checked: installing the app window by hand, and the processor cost of the heavier scenes on a large display.
