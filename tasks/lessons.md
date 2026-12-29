@@ -33,3 +33,17 @@ The Cockpit passed every functional check and the owner could not bear to use it
 
 - For anything the owner will look at, design is part of done. Use MarkView as the reference: dense type, theme palettes, panes, tabs, status bar, backdrops.
 - Look at screenshots of every view before reporting a user interface as ready.
+
+## Show who is working, not only what was submitted
+
+The owner found the site "very unclear": tasks and notifications existed, but nothing showed which computers were running which agents, and there was no way to talk to them.
+
+- Start a screen from the things the owner thinks about (computers, the agents on them), not from the records the system keeps.
+- Whatever can be watched should also be answerable in the same place.
+
+## A test that names every option hides the defaults
+
+The concierge tests always passed the agent. The first run with real agents showed that a follow-up without one switched the conversation to Codex and lost its memory.
+
+- Test a follow-up with as few fields as the interface may send.
+- Run new agent behaviour once with the real agents before release.

@@ -272,5 +272,9 @@ Risks
 - [x] Say something to a working agent (Codex `turn/steer`, Claude stream input; ACP agents cannot be spoken to mid-run)
 - [x] Site: Computers view with computers, their agents and a conversation with each
 - [x] App: Working now page (transcript and input) and the concierge switch
-- [ ] Tests, real-agent check, screenshots
-- [ ] Release, production check, MarkView card, rebuilt app
+- [x] Tests, real-agent check, screenshots
+- [x] Release, production check, MarkView card, rebuilt app
+
+Review: PR #25, revision 3c364da, schema 15. npm test 101/101; concierge checked with real Claude Code and Codex.
+Not checked: the signed-in Computers view on production and the Working now page inside the real app window.
+Open: a workflow gate that opens without an agent request sends no push (`announce` is not called after `advance`).
