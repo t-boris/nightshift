@@ -2,7 +2,7 @@
 type: feature
 id: projects-and-working-folder
 title: Projects and working folder
-status: in-progress
+status: done
 owner: Boris Tsekinovsky
 created: 2026-12-29
 provenance: Created by an AI agent through MarkView from owner feedback during production testing, 2026-12-29
