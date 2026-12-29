@@ -68,7 +68,7 @@ export class Runner {
     this.#killTimer = setTimeout(() => this.#session?.close(), STOP_GRACE_MS)
   }
 
-  answer ({ question, decision }) {
+  answer ({ question, decision, answers }) {
     const resolve = this.#approvals.get(question)
     // A reply is valid only while the question is open and this computer still holds authority.
     if (!resolve || this.#stopReason || !this.authorized()) {
@@ -76,7 +76,7 @@ export class Runner {
       return
     }
     this.#approvals.delete(question)
-    resolve(decision)
+    resolve(decision, answers)
     this.#emit('approval_resolved', { question, applied: true })
   }
 
@@ -242,10 +242,12 @@ export class Runner {
           if (this.#stopReason) this.#session.cancel()
         },
         progress: item => this.#progress(item),
-        approve: (kind, detail) => this.#approve(kind, detail)
+        approve: (kind, detail) => this.#approve(kind, detail),
+        ask: questions => this.#approve('question', { questions })
       }
     })
-    const prompt = `${command.instruction}\n\nThe repository is your current directory. ` + (command.testCommand
+    const prompt = `${command.instruction}\n\nThe repository is your current directory. ` +
+      'If you cannot continue without a decision of the owner, ask with your question tool and wait. ' + (command.testCommand
       ? `After you finish, NightShift will run this check: ${command.testCommand}\nDo not commit.`
       : 'This is an investigation: answer the question and do not change files unless asked.\nDo not commit.')
     const stopCheckpoints = this.#startCheckpoints()
@@ -262,14 +264,18 @@ export class Runner {
   }
 
   #approve (kind, detail) {
-    if (this.#stopReason || !this.authorized()) return Promise.resolve('decline')
+    const refused = kind === 'question' ? null : 'decline'
+    if (this.#stopReason || !this.authorized()) return Promise.resolve(refused)
     if (JSON.stringify(detail).length > APPROVAL_LIMIT) {
       this.#emit('progress', { type: 'blocked', text: 'Declined a request too large to show in full' })
-      return Promise.resolve('decline')
+      return Promise.resolve(refused)
     }
     const question = `${this.attempt}:${++this.#questions}`
     return new Promise(resolve => {
-      this.#approvals.set(question, resolve)
+      // A request is settled by a decision, a question by the words given, or by nothing.
+      this.#approvals.set(question, kind === 'question'
+        ? (decision, answers) => resolve(decision === 'accept' ? answers ?? null : null)
+        : resolve)
       this.#emit('approval_requested', { question, revision: 1, kind, detail })
     })
   }

@@ -26,6 +26,10 @@ createInterface({ input: process.stdin }).on('line', line => {
   if (message.type === 'control_request') {
     send({ type: 'control_response', response: { subtype: 'success', request_id: message.request_id, response: {} } })
     if (message.request.subtype === 'interrupt') result('error_during_execution', 'Interrupted')
+  } else if (message.type === 'control_response' && message.response.request_id === 'ask') {
+    const given = message.response.response.updatedInput?.answers
+    say(`Received: ${given ? given['Which colour?'] : 'nothing'}`)
+    result('success', 'ok')
   } else if (message.type === 'control_response') {
     const allowed = message.response.response.behavior === 'allow'
     if (allowed) writeFileSync(marker ? 'executed.marker' : 'sum.mjs', 'export const sum = (a, b) => a + b\n')
@@ -52,6 +56,10 @@ createInterface({ input: process.stdin }).on('line', line => {
     if (answer) {
       say(answer)
       return result('success', answer)
+    }
+    if (text.startsWith('question')) {
+      return send({ type: 'control_request', request_id: 'ask', request: { subtype: 'can_use_tool', tool_name: 'AskUserQuestion',
+        input: { questions: [{ question: 'Which colour?', header: 'Colour', options: [{ label: 'Red', description: '' }] }] } } })
     }
     // Waits to be interrupted.
     if (text.startsWith('slow') || text.startsWith('Count')) return

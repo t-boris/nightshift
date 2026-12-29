@@ -1,0 +1,101 @@
+// Web Push without a payload: the browser's push service only wakes the page's worker, which then asks this
+// service what waits. No question text leaves through a third party.
+import { createPrivateKey, generateKeyPairSync, sign } from 'node:crypto'
+import { HttpError } from './errors.mjs'
+
+/** A subscription address comes from the browser, so only the known push services are ever called. */
+const HOSTS = [/^fcm\.googleapis\.com$/, /^updates\.push\.services\.mozilla\.com$/, /\.push\.apple\.com$/, /\.notify\.windows\.com$/]
+const SEND_MS = 5000
+const DEVICES_MAX = 20
+
+const allowed = endpoint => {
+  try {
+    const url = new URL(endpoint)
+    const test = process.env.NIGHTSHIFT_PUSH_TEST_ORIGIN
+    if (test && url.origin === test) return true
+    return url.protocol === 'https:' && !url.port && HOSTS.some(host => host.test(url.hostname))
+  } catch {
+    return false
+  }
+}
+
+async function keys (pool) {
+  const read = () => pool.query('SELECT public_key, private_key FROM push_key WHERE id = 1')
+  let { rows: [row] } = await read()
+  if (!row) {
+    const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' })
+    const jwk = privateKey.export({ format: 'jwk' })
+    const point = Buffer.concat([Buffer.from([4]), Buffer.from(jwk.x, 'base64url'), Buffer.from(jwk.y, 'base64url')])
+    await pool.query('INSERT INTO push_key (id, public_key, private_key) VALUES (1,$1,$2) ON CONFLICT (id) DO NOTHING',
+      [point.toString('base64url'), JSON.stringify(jwk)])
+    ;({ rows: [row] } = await read())
+  }
+  return row
+}
+
+export const publicKey = async pool => ({ key: (await keys(pool)).public_key })
+
+export async function subscribe (pool, accountId, { endpoint } = {}) {
+  if (typeof endpoint !== 'string' || endpoint.length > 1000 || !allowed(endpoint)) {
+    throw new HttpError(400, 'This browser’s push service is not supported')
+  }
+  await pool.query(
+    `INSERT INTO push_subscription (endpoint, account_id) VALUES ($1,$2)
+     ON CONFLICT (endpoint) DO UPDATE SET account_id = EXCLUDED.account_id, created_at = now()`, [endpoint, accountId])
+  await pool.query(
+    `DELETE FROM push_subscription WHERE account_id = $1 AND endpoint NOT IN
+       (SELECT endpoint FROM push_subscription WHERE account_id = $1 ORDER BY created_at DESC LIMIT ${DEVICES_MAX})`,
+    [accountId])
+  return {}
+}
+
+export async function unsubscribe (pool, accountId, { endpoint } = {}) {
+  await pool.query('DELETE FROM push_subscription WHERE endpoint = $1 AND account_id = $2', [String(endpoint), accountId])
+  return {}
+}
+
+function authorization (key, endpoint) {
+  const part = value => Buffer.from(JSON.stringify(value)).toString('base64url')
+  const body = `${part({ typ: 'JWT', alg: 'ES256' })}.${part({
+    aud: new URL(endpoint).origin,
+    exp: Math.floor(Date.now() / 1000) + 3600,
+    sub: process.env.NIGHTSHIFT_PUBLIC_URL || 'https://github.com/t-boris/nightshift'
+  })}`
+  const signature = sign('sha256', Buffer.from(body),
+    { key: createPrivateKey({ key: JSON.parse(key.private_key), format: 'jwk' }), dsaEncoding: 'ieee-p1363' })
+  return `vapid t=${body}.${signature.toString('base64url')}, k=${key.public_key}`
+}
+
+/** Tell each account once about what newly waits for it. A push that fails changes nothing else. */
+export async function announce (pool) {
+  const { rows } = await pool.query(`
+    WITH asked AS (
+      UPDATE approval a SET announced_at = now() FROM attempt p, task k
+      WHERE a.attempt_id = p.id AND p.task_id = k.id AND a.status = 'pending' AND a.announced_at IS NULL
+      RETURNING k.account_id
+    ), gates AS (
+      UPDATE run_step s SET announced_at = now() FROM run r
+      WHERE s.run_id = r.id AND s.current AND s.status = 'waiting' AND s.announced_at IS NULL
+      RETURNING r.account_id
+    )
+    SELECT endpoint FROM push_subscription
+    WHERE account_id IN (SELECT account_id FROM asked UNION SELECT account_id FROM gates)`)
+  if (!rows.length) return
+  const key = await keys(pool)
+  await Promise.all(rows.map(async ({ endpoint }) => {
+    try {
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        redirect: 'error',
+        signal: AbortSignal.timeout(SEND_MS),
+        headers: { authorization: authorization(key, endpoint), ttl: '86400', urgency: 'high' }
+      })
+      // The browser gave the subscription up.
+      if (response.status === 404 || response.status === 410) {
+        await pool.query('DELETE FROM push_subscription WHERE endpoint = $1', [endpoint])
+      }
+    } catch (error) {
+      console.error(`Push to ${new URL(endpoint).hostname} failed: ${error.message}`)
+    }
+  }))
+}

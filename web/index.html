@@ -26,11 +26,20 @@
       <button class="tool" data-view="health" data-icon="activity" title="Health"><span>Health</span></button>
     </nav>
     <div class="spacer"></div>
+    <button id="open-inbox" class="tool" data-icon="bell" title="Waiting for you" aria-expanded="false" aria-controls="inbox" hidden><span>Waiting for you</span><b id="inbox-count" hidden></b></button>
     <a id="gallery-link" class="tool" href="/gallery.html" data-icon="images" title="Design gallery" hidden><span>Design gallery</span></a>
     <button id="open-appearance" class="tool" data-icon="palette" title="Theme and background" aria-expanded="false" aria-controls="appearance"><span>Theme and background</span></button>
     <button id="open-account" class="tool" data-icon="circle-user" title="Account" hidden><span>Account</span></button>
     <button id="sign-out" class="tool" data-icon="log-out" title="Sign out" hidden><span>Sign out</span></button>
   </header>
+  <aside id="inbox" aria-label="Waiting for you" hidden>
+    <h2>Waiting for you</h2>
+    <p class="hint" id="push-state"></p>
+    <button id="push-on" type="button">Turn on notifications</button>
+    <p class="hint" id="inbox-empty">Nothing is waiting.</p>
+    <div id="inbox-list"></div>
+  </aside>
+  <div id="toasts" aria-live="polite"></div>
   <div id="appearance" class="popover" role="dialog" aria-label="Theme and background" hidden></div>
   <p id="page-error" class="error" role="alert" hidden></p>
 

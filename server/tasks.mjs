@@ -222,8 +222,17 @@ export async function cancelTask (pool, accountId, taskId) {
   })
 }
 
+/** One answer in words for every question the agent asked. */
+function answersTo (detail, answers) {
+  return Object.fromEntries(detail.questions.map(({ id }) => {
+    const value = typeof answers?.[id] === 'string' ? answers[id].trim() : ''
+    if (!value || value.length > 4000) throw new HttpError(400, 'Answer every question, in at most 4000 characters')
+    return [id, value]
+  }))
+}
+
 /** Resolve one approval once, for the current attempt only. The first answer wins. */
-export async function answerApproval (pool, accountId, approvalId, { decision, revision } = {}) {
+export async function answerApproval (pool, accountId, approvalId, { decision, revision, answers } = {}) {
   if (decision !== 'accept' && decision !== 'decline') throw new HttpError(400, 'Decision must be accept or decline')
   return transaction(pool, async db => {
     const { rows: [approval] } = await db.query(
@@ -242,11 +251,12 @@ export async function answerApproval (pool, accountId, approvalId, { decision, r
         approval.revoked_at || approval.task_status === 'cancelling') {
       throw new HttpError(409, 'This question is no longer open')
     }
-    await db.query(`UPDATE approval SET status = 'answered', decision = $2, answered_at = now() WHERE id = $1`,
-      [approvalId, decision])
+    const given = approval.kind === 'question' && decision === 'accept' ? answersTo(approval.detail, answers) : null
+    await db.query('UPDATE approval SET status = \'answered\', decision = $2, answers = $3, answered_at = now() WHERE id = $1',
+      [approvalId, decision, given])
     await appendCommand(db, approval.device_id, approval.attempt_id, {
       op: 'answer', attempt: approval.attempt_id, generation: approval.attempt_generation,
-      question: approval.question, revision: approval.revision, decision
+      question: approval.question, revision: approval.revision, decision, ...(given ? { answers: given } : {})
     })
     return { decision }
   })
@@ -371,7 +381,7 @@ export async function taskDetail (pool, accountId, taskId) {
   const [attempts, approvals, events, messages, reviews] = await Promise.all([
     pool.query(`SELECT id, generation, state, mode, agent, reason, cost, invocation_id, thread_id, turn_id, branch, base_commit, worktree,
                   result, created_at, finished_at FROM attempt WHERE task_id = $1 ORDER BY generation`, [taskId]),
-    pool.query(`SELECT a.id, a.question, a.revision, a.kind, a.detail, a.status, a.decision, a.applied, a.created_at
+    pool.query(`SELECT a.id, a.question, a.revision, a.kind, a.detail, a.status, a.decision, a.answers, a.applied, a.created_at
                 FROM approval a JOIN attempt p ON p.id = a.attempt_id WHERE p.task_id = $1 ORDER BY a.created_at`, [taskId]),
     pool.query(`SELECT e.seq, e.kind, e.body, e.disposition, e.received_at FROM event e
                 JOIN attempt p ON p.id = e.attempt_id AND p.device_id = e.device_id

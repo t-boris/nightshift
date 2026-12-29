@@ -1,0 +1,178 @@
+// Everything waiting for the owner: a count in the header, a panel, a pop-up for each new item and, when
+// allowed, a system notification that also arrives with the site closed.
+import { icon } from './icons.js'
+
+let ui
+const $ = id => document.getElementById(id)
+const shown = { panel: new Map(), toasts: new Map() }
+const dismissed = new Set()
+let waiting = 0
+
+/** A request to run or change something, or a question in words. */
+export function card (approval, agent, place) {
+  const { el } = ui
+  const d = approval.detail
+  const send = body => ui.act(() =>
+    ui.api(`/api/approvals/${approval.id}`, { method: 'POST', body: { ...body, revision: approval.revision } }))
+
+  if (approval.kind === 'question') {
+    const inputs = d.questions.map(q => el('textarea', {
+      rows: 2, maxlength: 4000, 'aria-label': q.question, placeholder: 'Your answer', 'data-keep': `${place}.${approval.id}.${q.id}`
+    }))
+    return el('div', { class: 'approval' },
+      el('h3', {}, `${agent} asks`),
+      d.questions.map((q, i) => el('div', { class: 'asked' },
+        el('p', {}, q.question),
+        q.options.length > 0 && el('div', { class: 'actions' }, q.options.map(option => el('button', {
+          type: 'button', class: 'plain', title: option.description ?? '', onclick: () => { inputs[i].value = option.label }
+        }, option.label))),
+        inputs[i])),
+      el('div', { class: 'actions' },
+        el('button', {
+          onclick: () => send({ decision: 'accept', answers: Object.fromEntries(d.questions.map((q, i) => [q.id, inputs[i].value])) })
+        }, 'Answer'),
+        el('button', { class: 'plain', onclick: () => send({ decision: 'decline' }) }, 'Skip')))
+  }
+
+  return el('div', { class: 'approval' },
+    el('h3', {}, `${agent} asks to ${approval.kind === 'command' ? 'run a command' : 'change files'}`),
+    d.command && el('pre', {}, d.command),
+    d.files?.length && el('pre', {}, d.files.join('\n')),
+    d.input && el('pre', {}, JSON.stringify(d.input, null, 2)),
+    d.network && el('p', {}, `Network access: ${d.network.protocol}://${d.network.host}`),
+    d.grantRoot && el('p', {}, `Requested write access: ${d.grantRoot}`),
+    d.cwd && el('small', {}, `in ${d.cwd}`),
+    d.reason && el('p', {}, d.reason),
+    el('div', { class: 'actions' },
+      el('button', { onclick: () => send({ decision: 'accept' }) }, 'Allow once'),
+      el('button', { class: 'danger', onclick: () => send({ decision: 'decline' }) }, 'Decline')))
+}
+
+const summaryOf = q => q.kind === 'question'
+  ? q.detail.questions[0]?.question ?? 'A question'
+  : q.detail.command ?? q.detail.files?.join(', ') ?? 'A change of files'
+
+function entries ({ questions, gates }) {
+  const { el } = ui
+  return [
+    ...questions.map(q => ({
+      id: q.id,
+      title: `${ui.agentName(q.agent)} needs you: task #${q.task_number}`,
+      body: summaryOf(q),
+      build: place => el('div', { class: 'waiting-item' },
+        el('button', { class: 'plain', onclick: () => ui.openTask(q.task_id) }, `Task #${q.task_number} · ${q.repository} · ${q.computer}`),
+        card(q, ui.agentName(q.agent), place))
+    })),
+    ...gates.map(g => ({
+      id: `${g.run_id}.${g.step_id}`,
+      title: `Workflow run ${g.run_number} waits for your approval`,
+      body: `${g.item}: ${g.step_id}`,
+      build: () => el('div', { class: 'waiting-item' },
+        el('div', { class: 'approval' },
+          el('h3', {}, `Run ${g.run_number}: ${g.step_id}`),
+          el('p', {}, g.item),
+          el('div', { class: 'actions' }, el('button', { onclick: () => ui.openRun(g.run_id) }, 'Open the run'))))
+    }))
+  ]
+}
+
+/** Keep the nodes that are still wanted, so that what is being typed is never replaced. */
+function sync (place, container, list, wrap) {
+  const nodes = shown[place]
+  for (const [id, node] of nodes) {
+    if (!list.some(entry => entry.id === id)) { node.remove(); nodes.delete(id) }
+  }
+  for (const entry of list) {
+    if (nodes.has(entry.id)) continue
+    const node = wrap(entry, entry.build(place))
+    nodes.set(entry.id, node)
+    container.append(node)
+  }
+}
+
+function notify (entry) {
+  if (!document.hidden || globalThis.Notification?.permission !== 'granted') return
+  navigator.serviceWorker?.getRegistration().then(registration =>
+    // The same tag as the worker uses, so that one item is one notification.
+    registration?.showNotification(entry.title, { body: entry.body.slice(0, 200), tag: entry.id, icon: '/icons/app-192.png' }))
+}
+
+export async function render () {
+  const { el } = ui
+  const list = entries(await ui.api('/api/questions'))
+  waiting = list.length
+  for (const entry of list) if (!shown.panel.has(entry.id)) notify(entry)
+  $('inbox-count').textContent = String(waiting)
+  $('inbox-count').hidden = !waiting
+  document.title = waiting ? `(${waiting}) NightShift` : 'NightShift'
+  $('inbox-empty').hidden = waiting > 0
+  sync('panel', $('inbox-list'), list, (entry, node) => node)
+  // At most three pop-ups at once. The rest are in the panel.
+  const popups = $('inbox').hidden ? list.filter(entry => !dismissed.has(entry.id)).slice(0, 3) : []
+  sync('toasts', $('toasts'), popups, (entry, node) => el('div', { class: 'toast', role: 'alertdialog', 'aria-label': entry.title },
+    el('button', {
+      class: 'close', title: 'Dismiss', 'aria-label': 'Dismiss',
+      onclick: () => { dismissed.add(entry.id); ui.refresh() }
+    }, icon('x', 12)),
+    node))
+}
+
+export function toggle (open = $('inbox').hidden) {
+  $('inbox').hidden = !open
+  $('open-inbox').setAttribute('aria-expanded', String(open))
+  offer()
+}
+
+const supported = () => 'serviceWorker' in navigator && 'PushManager' in globalThis && 'Notification' in globalThis
+
+/** Say whether this browser already tells the owner with the site closed. */
+async function offer () {
+  if (!supported()) {
+    $('push-on').hidden = true
+    $('push-state').textContent = 'This browser cannot send notifications. On a phone, add the site to the home screen first.'
+    return
+  }
+  const registration = await navigator.serviceWorker.getRegistration()
+  const subscribed = Notification.permission === 'granted' && Boolean(await registration?.pushManager.getSubscription())
+  $('push-on').hidden = subscribed
+  $('push-state').textContent = subscribed
+    ? 'This browser is notified, also when the site is closed.'
+    : Notification.permission === 'denied' ? 'Notifications are blocked in the browser’s settings for this site.' : ''
+}
+
+async function enable () {
+  await ui.act(async () => {
+    if (await Notification.requestPermission() !== 'granted') return
+    await navigator.serviceWorker.register('/sw.js')
+    const registration = await navigator.serviceWorker.ready
+    const { key } = await ui.api('/api/push')
+    const subscription = await registration.pushManager.getSubscription() ??
+      await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: Uint8Array.from(atob(key.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0))
+      })
+    await ui.api('/api/push', { method: 'PUT', body: { endpoint: subscription.endpoint } })
+  })
+  offer()
+}
+
+/** Signing out also stops the notifications of this browser. */
+export async function forget () {
+  const registration = await navigator.serviceWorker?.getRegistration()
+  const subscription = await registration?.pushManager.getSubscription()
+  if (!subscription) return
+  await ui.api('/api/push', { method: 'DELETE', body: { endpoint: subscription.endpoint } }).catch(() => {})
+  await subscription.unsubscribe()
+}
+
+export function hide () {
+  for (const nodes of Object.values(shown)) { for (const node of nodes.values()) node.remove(); nodes.clear() }
+  $('inbox').hidden = true
+  document.title = 'NightShift'
+}
+
+export function setup (helpers) {
+  ui = helpers
+  $('open-inbox').addEventListener('click', () => { toggle(); ui.refresh() })
+  $('push-on').addEventListener('click', enable)
+}

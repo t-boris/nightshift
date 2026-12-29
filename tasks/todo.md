@@ -224,3 +224,44 @@ by creating a new project; code may be sent to every agent configured on the com
 - The menu app was rebuilt and installed in /Applications.
 - Not verified: the signed-in Projects view on production, and a clone with the owner's own Git access on this Mac
   (no working folder is chosen yet). Both belong to the owner's testing.
+
+## Questions to the site, computer concierge, project manager (approved 2026-12-29)
+
+Owner decisions: the manager answers questions and permission requests; the concierge asks before changes;
+notifications also arrive when the site is closed.
+
+Owner's request: every question of a headless agent reaches the site and pops up there. Each computer runs a
+concierge that keeps the computer and NightShift healthy and always talks to the person. Each project has a manager
+on one computer, in the project's own folder, that answers other agents' questions and passes on what it cannot.
+
+Today: only command and file-change approvals reach the site, without any notification; free-text questions of
+agents are refused.
+
+Roles
+- Concierge (one per computer): runs in `~/.nightshift/concierge/`; checks installs and sign-ins, runs other agents
+  to verify; its questions go straight to the person and wait for an answer. It does not use a task slot.
+- Manager (one per project, on a chosen computer): runs in `<working folder>/<project>/`, clones and updates the
+  project's repositories, receives workers' questions first. When it is off or offline, they go to the person.
+- Neither is a constantly running model: a session starts on a message or a question and is resumed.
+
+Stages (one pull request each, verified before the next)
+- [x] 1. Questions and notifications: free-text questions from Claude Code and Codex (check what each supports),
+      one inbox for all open questions, pop-ups, system notifications when the window is in the background
+- [ ] 2. Concierge: a conversation per computer on the site with a choice of agent and model; permissions per the
+      owner's decision; off until enabled on the computer itself; every command recorded
+- [ ] 3. Project folder: `<working folder>/<project>/<repository>`; repositories found one level deeper; existing
+      repositories stay where they are
+- [ ] 4. Manager and routing: worker -> manager -> person; the answer's author is shown
+- [ ] 5. Install button, a one-line installer for an empty computer, computer settings on the site
+
+Risks
+- A concierge is remote control of the computer: whoever signs in to the site account can use it.
+- An agent runs as the owner's user and can technically read `~/.nightshift/pairing.json`.
+
+### Stage 1 review
+
+- Real Claude Code 2.1.352 and Codex 0.180.0 each asked a question, got the answer and continued. Codex asks with an
+  `agentMessage` carrying `questions` and takes the answer through `turn/steer`.
+- 96 tests pass, 4 of them for questions and push. Pop-up, panel and answering checked in headless Chrome.
+- Not checked: a real push arriving on the owner's Mac or phone (it needs the owner to allow notifications).
+- Copilot and Cline ask permission only; they have no question tool here.
