@@ -172,6 +172,12 @@ async function findSpace (wanted) {
   throw new Error(`${found.length ? 'Several spaces have this title, use its id' : 'Name a discovery space with --space'}. Spaces: ${known}`)
 }
 
+async function announce (id) {
+  const pairing = requirePairing()
+  await recordings.announce(home, id,
+    (path, options) => callService(pairing.site, path, { credential: pairing.credential, ...options }))
+}
+
 const waits = () => runningPid(home)
   ? 'It is transcribed on this computer'
   : 'It waits: start the executor to transcribe it'
@@ -202,6 +208,7 @@ const commands = {
     }
     if (action === 'stop') {
       const record = await recordings.stopCapture(home)
+      await announce(record.id)
       return console.log(record.state === 'queued' ? `Stopped. ${waits()}` : record.note)
     }
     if (action === 'retry') {
@@ -214,7 +221,8 @@ const commands = {
     const title = option(args, '--title')
     if (action === 'add') {
       if (!args[0]) throw new Error(USAGE)
-      await recordings.addFile(home, args[0], await findSpace(space), title)
+      const added = await recordings.addFile(home, args[0], await findSpace(space), title)
+      await announce(added.id)
       return console.log(`Copied into NightShift. ${waits()}. Your own file stays where it is`)
     }
     if (action !== 'start') throw new Error(USAGE)

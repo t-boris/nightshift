@@ -298,6 +298,12 @@ export async function processRecordings (home, call, { log = () => {} } = {}) {
   }
 }
 
+/** Tell the site at once that a recording waits, so it shows there even while the executor is stopped. */
+export async function announce (home, id, call) {
+  const record = list(home).find(r => r.id === id)
+  if (record) await report(home, record, call)
+}
+
 /** Tell the service what changed. */
 async function report (home, record, call, { strict = false } = {}) {
   const body = {

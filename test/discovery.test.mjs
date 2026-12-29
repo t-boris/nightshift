@@ -63,6 +63,7 @@ test('a file waits for the computer, is transcribed there, removed and only its 
   const [waiting] = await recordings()
   assert.equal(waiting.state, 'queued')
   assert.ok(existsSync(media(waiting.id)))
+  assert.equal((await space(id)).recordings[0].state, 'queued', 'the site shows that it waits')
 
   executor.start()
   const done = await until(async () => {
@@ -84,7 +85,7 @@ test('a reading proposes cited lines once, and a corrected passage marks them st
   const first = await post(`sources/${sourceId}/analyses`, { agent: 'claude', deviceId })
   found = await until(async () => {
     const s = await space(id)
-    return s.analyses[0].state === 'done' && s
+    return s.analyses[0].state === 'done' && s.candidates.length > 0 && s
   }, 'the reading')
   assert.deepEqual(found.candidates.map(c => c.kind), ['requirement', 'requirement', 'contradiction'])
   assert.equal(found.candidates[2].citations.length, 2)
