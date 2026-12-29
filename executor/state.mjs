@@ -60,6 +60,8 @@ export class Journal {
 
   get commandsThrough () { return this.#data.commandsThrough }
   get pending () { return this.#data.outbox }
+  /** The oldest event this computer can still send. Anything before it was acknowledged and dropped. */
+  get eventsFrom () { return this.#data.outbox[0]?.seq ?? this.#data.nextSeq }
   invocation (attempt) { return this.#data.invocations[attempt] }
   invocations () { return Object.values(this.#data.invocations) }
 

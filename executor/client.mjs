@@ -220,6 +220,7 @@ export class ExecutorClient {
         this.#accepting = !this.#paused()
         this.#send({
           type: 'hello', version: PROTOCOL_VERSION, commandsThrough: this.journal.commandsThrough,
+          eventsFrom: this.journal.eventsFrom,
           accepting: this.#accepting
         })
       })
@@ -290,7 +291,10 @@ export class ExecutorClient {
       credential: this.pairing.credential,
       signal,
       timeoutMs: ((extra.wait ?? 0) + 15) * 1000,
-      body: { version: PROTOCOL_VERSION, commandsThrough: this.journal.commandsThrough, ...extra, frames }
+      body: {
+        version: PROTOCOL_VERSION, commandsThrough: this.journal.commandsThrough, eventsFrom: this.journal.eventsFrom,
+        ...extra, frames
+      }
     })
     for (const frame of reply.frames ?? []) this.#receive(frame)
   }

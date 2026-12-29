@@ -84,6 +84,15 @@ node scripts/release.mjs rollback          # return to that image; records stay,
 
 `--check "<command>"` adds a check of the feature itself against the candidate at `NIGHTSHIFT_URL`. A candidate that serves another revision than asked, misses a file of the page or fails the check is not promoted.
 
+## Backup and restore
+
+```sh
+node scripts/backup.mjs save ~/nightshift.dump       # DATABASE_URL set: that database instead of the Compose one
+node scripts/backup.mjs restore ~/nightshift.dump    # only into an empty database
+```
+
+The file holds password hashes and private records, so keep it private. A restore signs everyone out, marks unfinished attempts interrupted and pauses every computer: check each branch, then resume. Nothing is run again by itself. After restoring a Neon branch by other means, run `DATABASE_URL=… node scripts/backup.mjs reconcile` before the service takes work. Git holds code, checkpoints and published decisions; restoring Git alone does not bring back tasks, history or usage.
+
 ## Provisioned resources
 
 - [Vercel project nightshift](https://vercel.com/tboris-7928s-projects/nightshift) in the existing team. The local checkout is linked through ignored CLI metadata. Automatic Git deployment and a public launch are outside this setup.

@@ -362,12 +362,17 @@ export function createChannel ({ pool, leaseSeconds, tickMs = 1000, isReady, web
       return null
     }
     const through = Number(frame.commandsThrough) || 0
+    const eventsFrom = Number(frame.eventsFrom) || 1
+    // A database restored from a backup may be behind what the computer has already seen. New commands are
+    // numbered after that, and events the computer no longer holds are not waited for.
     const { rows: [device] } = await pool.query(
       `UPDATE device SET commands_through = greatest(commands_through, $2), last_seen_at = now(), transport = $3,
+         next_command_seq = greatest(next_command_seq, $2 + 1), events_through = greatest(events_through, $6 - 1),
          connected_until = greatest(connected_until, now() + make_interval(secs => $4)),
          accepting_work = coalesce($5, accepting_work)
        WHERE id = $1 AND revoked_at IS NULL RETURNING events_through`,
-      [deviceId, through, transport, presenceSeconds, typeof frame.accepting === 'boolean' ? frame.accepting : null])
+      [deviceId, through, transport, presenceSeconds, typeof frame.accepting === 'boolean' ? frame.accepting : null,
+        eventsFrom])
     if (!device) {
       session.close(CLOSE_REVOKED, 'revoked')
       return null

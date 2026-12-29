@@ -4,6 +4,7 @@
 !scripts/local.mjs
 !scripts/setup-secret.mjs
 !scripts/migrate.mjs
+!scripts/backup.mjs
 !server/*.mjs
 !shared/*.mjs
 !db/migrations/*.sql
