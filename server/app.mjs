@@ -8,6 +8,7 @@ import { rejectUpgrade } from '../shared/websocket.mjs'
 import * as accounts from './accounts.mjs'
 import * as delivery from './delivery.mjs'
 import { diagnostics } from './diagnostics.mjs'
+import * as expenses from './expenses.mjs'
 import * as budgets from './budget.mjs'
 import { addRate, listRates } from './pricing.mjs'
 import { applyPrices, checkPrices } from './price-sources.mjs'
@@ -427,7 +428,15 @@ export async function createApp ({
     }
     if (path === '/api/statement' && method === 'GET') {
       const search = new URL(request.url, 'http://localhost').searchParams
-      return json(response, 200, await subscriptions.statement(pool, account, search.get('period')))
+      const statement = await subscriptions.statement(pool, account, search.get('period'))
+      return json(response, 200, { ...statement, ...await expenses.projectCosts(pool, account, statement) })
+    }
+    if (path === '/api/expenses' && method === 'POST') {
+      return json(response, 201, await expenses.addExpense(pool, account,
+        request.headers['idempotency-key'], await readBody(request)))
+    }
+    if ((match = path.match(/^\/api\/expenses\/([\w-]+)$/)) && method === 'PATCH') {
+      return json(response, 200, await expenses.changeExpense(pool, account, match[1], await readBody(request)))
     }
     if (path === '/api/subscriptions' && method === 'POST') {
       return json(response, 201, await subscriptions.addSubscription(pool, account, await readBody(request)))

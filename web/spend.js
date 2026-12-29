@@ -122,11 +122,42 @@ function subscriptionsView (statement) {
     ], values => send('/api/subscriptions', values)))
 }
 
+/** One input per project; an empty one takes no share. */
+function shareFields (current = []) {
+  const { el } = ui
+  const projects = [...new Set([...ui.overview().repositories.map(r => r.name), ...current.map(s => s.project)])]
+  return projects.map(project => field(`Share of ${project}, USD`, el('input', {
+    name: `share:${project}`, type: 'number', min: 0, step: '0.01', value: current.find(s => s.project === project)?.usd ?? ''
+  })))
+}
+const shares = values => Object.entries(values).filter(([k, v]) => k.startsWith('share:') && v !== '')
+  .map(([k, v]) => ({ project: k.slice(6), usd: Number(v) }))
+
+function costsView (statement) {
+  const { el, act } = ui
+  return el('section', {}, el('h2', {}, 'Cost per project'),
+    el('p', { class: 'hint' }, `${statement.period}. Three separate figures: the API price of the AI work and the subscription share are estimates, infrastructure is what you entered. They are not added up.`),
+    statement.projects.length ? table(['Project', 'AI (API equivalent)', 'Subscriptions', 'Infrastructure'],
+      statement.projects.map(p => [p.project, `${dollars(p.ai)}${p.unpriced ? ` (${p.unpriced} unpriced)` : ''}`, dollars(p.subscriptions), dollars(p.infrastructure)]))
+      : el('p', {}, 'Nothing recorded for this month.'),
+    el('h3', {}, 'Operating expenses'),
+    statement.expenses.map(x => el('div', { class: 'review' },
+      el('p', {}, el('strong', {}, `${x.name} · ${dollars(x.usd)}`), ` · unallocated ${dollars(x.unallocated)}`),
+      el('details', {}, el('summary', {}, 'Change shares'),
+        form(`shares-${x.id}`, 'Save shares', shareFields(x.shares), values => send(`/api/expenses/${x.id}`, { shares: shares(values) }, 'PATCH'))),
+      el('button', { class: 'plain danger', onclick: () => act(() => send(`/api/expenses/${x.id}`, { remove: true }, 'PATCH')) }, 'Remove'))),
+    form(`new-expense-${statement.period}`, 'Add expense', [
+      field('What was paid for', el('input', { name: 'name', required: true, placeholder: 'Vercel and Neon' })),
+      field('Amount, USD', el('input', { name: 'usd', type: 'number', min: 0, step: '0.01', required: true })),
+      ...shareFields()
+    ], (values, key) => send('/api/expenses', { name: values.name, usd: values.usd, period: statement.period, shares: shares(values) }, 'POST', key)))
+}
+
 export async function renderSpending () {
   const { api, draw } = ui
   const [{ budgets }, rates, statement] = await Promise.all(
     [api('/api/budgets'), api('/api/rates'), api(`/api/statement?period=${month}`)])
   draw('spending', [budgets, rates, statement, proposal, ui.overview().repositories.map(r => r.id)], () => {
-    $('spending').replaceChildren(budgetsView(budgets), ratesView(rates), subscriptionsView(statement))
+    $('spending').replaceChildren(budgetsView(budgets), ratesView(rates), subscriptionsView(statement), costsView(statement))
   })
 }

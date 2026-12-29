@@ -136,3 +136,12 @@ change and a resumed follow-up earlier the same day. Not yet verified: the flow 
 
 Review: `npm test` 66/66, `cargo check` of the menu app passes. Walked through in a browser with stand-in
 agents; the price refresh read the live pages. Not verified: workflows with real agents, production.
+
+## P1.23-P1.28 cloud
+
+- [x] F03 one Vercel function, migration job, preview branch, production
+- [x] F64 required CI checks through the computer's `gh`, separate grant to restart runs
+- [x] F65 verify an exact build, promote, roll back (also fixed: the Docker image lacked three web modules)
+- [x] F10 backup, restore into an empty database, reconciliation
+- [x] F77 health view, correlation ids
+- [x] F31 operating expenses and cost per project

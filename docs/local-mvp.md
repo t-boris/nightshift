@@ -233,3 +233,7 @@ Task branches, checkpoints, merges and decisions then go there, and each push is
 ## Health
 
 The **Health** view lists what is stuck: a computer that is offline or paused with work waiting, a lost lease, an unconfirmed command, missing or conflicting reports, a failed push and usage still held on a limit. Each entry has a reference to search for and the step that recovers it. A request that fails unexpectedly answers with a `correlationId`, and the service log has one line with it. Logs carry error messages only, never bodies, headers or instructions. There are no external alerts yet.
+
+## Operating expenses
+
+Under **Limits and costs**, enter what hosting or other services cost in a month and share it between projects. **Cost per project** shows the API equivalent of the AI work, the subscription share and the infrastructure share side by side. They are not added up: the first two are estimates. What is not shared stays unallocated, and sharing changes no AI figure. Human time and client invoicing are not recorded.
