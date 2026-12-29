@@ -237,3 +237,23 @@ The **Health** view lists what is stuck: a computer that is offline or paused wi
 ## Operating expenses
 
 Under **Limits and costs**, enter what hosting or other services cost in a month and share it between projects. **Cost per project** shows the API equivalent of the AI work, the subscription share and the infrastructure share side by side. They are not added up: the first two are estimates. What is not shared stays unallocated, and sharing changes no AI figure. Human time and client invoicing are not recorded.
+
+## Discovery and recordings
+
+**Discovery** on the site holds notes, transcripts and candidate requirements before a project exists. Approve the lines you want and promote them into a work item of one folder; each keeps the passages it came from. Rejected, deferred and unexplored lines and the sources stay in the space.
+
+Recordings are made or added on the computer, from the menu under **Recordings** or with:
+
+```sh
+npm run executor -- record model <path to a ggml whisper model> [--vad <silero model>]
+npm run executor -- record start --space <title>                    # dictate
+npm run executor -- record start --space <title> --call --consent   # your voice and the computer's sound
+npm run executor -- record stop
+npm run executor -- record add <audio or video file> --space <title>
+```
+
+Needs on the computer: `ffmpeg`, whisper.cpp (`whisper-cli`) and a ggml model; on macOS the Xcode command line tools, which build the capture program on first use. A call needs **Screen & System Audio Recording** and **Microphone** permission for the app that starts NightShift. It captures the sound of the whole computer, so close what should not be heard. The two sides become the speakers "Me" and "Others".
+
+A recording and every converted copy stay in one directory under the NightShift state directory, excluded from Time Machine. It is removed as soon as its transcript is stored on the site, or at the deadline of its space if that never happens. Removal counts only after the directory is found gone; a failure stays visible and is retried. The running executor enforces this: while it is stopped, nothing is transcribed and nothing is removed until it starts again. A file you add is copied; your own file is not touched.
+
+**Propose requirements** has an agent on a computer read a transcript or note. The text is sent to that agent's provider. One revision of a source is read once; asking again returns the same result. A corrected passage marks what cited it as stale, and a withdrawn source is not sent. The usage appears under **Usage** as "Discovery: <space>". Spending limits of tasks do not cover these readings.

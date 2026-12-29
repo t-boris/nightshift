@@ -127,6 +127,12 @@ function itemView (item) {
         })),
         field('Extra instruction (optional)', el('textarea', { name: 'instruction', rows: 2 }))
       ], async (values, key) => ui.openTask((await post(`/api/items/${item.id}/implement`, values, key)).id))),
+    item.origin?.length > 0 && el('h3', {}, 'Where it came from'),
+    item.origin?.length > 0 && el('ul', {}, item.origin.map(line => el('li', {},
+      el('strong', {}, line.body), el('small', {}, ` · ${line.kind} from discovery "${line.space}"`),
+      el('ul', { class: 'citations' }, line.citations.map(c => el('li', {},
+        el('small', {}, [c.startMs === null ? `§${c.position}` : `${Math.floor(c.startMs / 60000)}:${String(Math.floor(c.startMs / 1000) % 60).padStart(2, '0')}`, c.speaker].filter(Boolean).join(' · ')),
+        ' ', el('q', {}, c.quote))))))),
     el('h3', {}, 'Tasks'),
     el('ul', {}, item.tasks.map(t => el('li', {},
       el('button', { class: 'plain', onclick: () => ui.openTask(t.id) }, `#${t.number} ${t.mode}: ${t.instruction.split('\n')[0].slice(0, 80)}`),
@@ -279,7 +285,7 @@ export async function renderUsage () {
         el('table', {},
           el('tr', {}, ['Task', 'Attempt', 'Agent', 'Computer', 'Outcome', 'API equivalent', 'Tokens', 'Requests', 'Time'].map(h => el('th', {}, h))),
           report.attempts.map(a => el('tr', {},
-            el('td', {}, el('button', { class: 'plain', onclick: () => ui.openTask(a.task_id) }, `#${a.task_number}`)),
+            el('td', {}, a.task_id ? el('button', { class: 'plain', onclick: () => ui.openTask(a.task_id) }, `#${a.task_number}`) : 'Transcript reading'),
             [a.generation, a.agent, a.computer, a.outcome].map(v => el('td', {}, String(v))),
             el('td', {}, a.cost ? costView(a.cost) : '—'),
             [count(a.usage?.totalTokens), count(a.usage?.requests), duration(a.seconds)].map(v => el('td', {}, v))))))

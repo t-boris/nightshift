@@ -7,6 +7,7 @@ import { isLoopbackHost, CHANNEL_PATH } from '../shared/protocol.mjs'
 import { rejectUpgrade } from '../shared/websocket.mjs'
 import * as accounts from './accounts.mjs'
 import * as delivery from './delivery.mjs'
+import * as discovery from './discovery.mjs'
 import { diagnostics } from './diagnostics.mjs'
 import * as expenses from './expenses.mjs'
 import * as budgets from './budget.mjs'
@@ -35,6 +36,7 @@ const COCKPIT = {
   '/flow.js': ['web/flow.js', 'text/javascript; charset=utf-8'],
   '/spend.js': ['web/spend.js', 'text/javascript; charset=utf-8'],
   '/health.js': ['web/health.js', 'text/javascript; charset=utf-8'],
+  '/discovery.js': ['web/discovery.js', 'text/javascript; charset=utf-8'],
   '/style.css': ['web/style.css', 'text/css; charset=utf-8']
 }
 
@@ -252,7 +254,24 @@ export async function createApp ({
       }
       // The credential is checked before the larger exchange body is read.
       const deviceId = await auth.requireDevice(pool, request)
-      const body = await readBody(request, exchange ? EXCHANGE_BODY_LIMIT : BODY_LIMIT)
+      const transcript = path.match(/^\/api\/executor\/recordings\/([\w-]+)\/transcript$/)
+      const body = await readBody(request, exchange || transcript ? EXCHANGE_BODY_LIMIT : BODY_LIMIT)
+      if (path === '/api/executor/discoveries' && method === 'GET') {
+        return json(response, 200, await discovery.deviceSpaces(pool, deviceId))
+      }
+      if (path === '/api/executor/recordings' && method === 'PUT') {
+        return json(response, 200, await discovery.reportRecording(pool, deviceId, body))
+      }
+      if (transcript && method === 'POST') {
+        return json(response, 200, await discovery.storeTranscript(pool, deviceId, transcript[1], body))
+      }
+      if (path === '/api/executor/analyses/claim' && method === 'POST') {
+        return json(response, 200, await discovery.claimAnalysis(pool, deviceId))
+      }
+      const reading = path.match(/^\/api\/executor\/analyses\/([\w-]+)$/)
+      if (reading && method === 'POST') {
+        return json(response, 200, await discovery.finishAnalysis(pool, deviceId, reading[1], body))
+      }
       if (path === '/api/executor/token' && method === 'POST') {
         return json(response, 200, { token: await auth.issueAccessToken(pool, deviceId) })
       }
@@ -371,8 +390,33 @@ export async function createApp ({
     if (path === '/api/items' && method === 'POST') {
       return json(response, 201, await work.createItem(pool, account, await readBody(request)))
     }
+    if (path === '/api/discoveries' && method === 'GET') return json(response, 200, await discovery.listSpaces(pool, account))
+    if (path === '/api/discoveries' && method === 'POST') {
+      return json(response, 201, await discovery.createSpace(pool, account, await readBody(request)))
+    }
+    if ((match = path.match(/^\/api\/discoveries\/([\w-]+)$/)) && method === 'GET') {
+      return json(response, 200, await discovery.detail(pool, account, match[1]))
+    }
+    if ((match = path.match(/^\/api\/discoveries\/([\w-]+)\/(notes|candidates|promote)$/)) && method === 'POST') {
+      const action = { notes: discovery.addNote, candidates: discovery.addCandidate, promote: discovery.promote }[match[2]]
+      return json(response, 201, await action(pool, account, match[1], await readBody(request, EXCHANGE_BODY_LIMIT)))
+    }
+    if ((match = path.match(/^\/api\/candidates\/([\w-]+)$/)) && method === 'PATCH') {
+      return json(response, 200, await discovery.decide(pool, account, match[1], await readBody(request)))
+    }
+    if ((match = path.match(/^\/api\/passages\/([\w-]+)$/)) && method === 'PATCH') {
+      return json(response, 200, await discovery.correct(pool, account, match[1], await readBody(request)))
+    }
+    if ((match = path.match(/^\/api\/sources\/([\w-]+)\/(analyses|revoke)$/)) && method === 'POST') {
+      return json(response, 200, match[2] === 'revoke'
+        ? await discovery.revoke(pool, account, match[1])
+        : await discovery.requestAnalysis(pool, account, match[1], await readBody(request)))
+    }
     if ((match = path.match(/^\/api\/items\/([\w-]+)$/))) {
-      if (method === 'GET') return json(response, 200, await work.itemDetail(pool, account, match[1]))
+      if (method === 'GET') {
+        const item = await work.itemDetail(pool, account, match[1])
+        return json(response, 200, { ...item, origin: await discovery.originOf(pool, item.id) })
+      }
       if (method === 'PATCH') return json(response, 200, await work.editItem(pool, account, match[1], await readBody(request)))
     }
     if ((match = path.match(/^\/api\/items\/([\w-]+)\/(state|implement|checks|notes|tasks)$/)) && method === 'POST') {

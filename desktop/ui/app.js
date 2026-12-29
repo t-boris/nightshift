@@ -100,6 +100,32 @@ function render () {
     : [el('li', { class: 'hint' }, 'Nothing is kept.')]))
   $('clean').disabled = !kept.some(w => w.state === 'finished')
   $('home').textContent = `State: ${s.home}`
+  renderRecordings(s, usable)
+}
+
+function renderRecordings (s, usable) {
+  $('recordings-section').hidden = !usable
+  $('record-stop').disabled = !s.recording
+  $('dictate').disabled = $('record-call').disabled = Boolean(s.recording) || !$('space').value
+  $('add-recording').disabled = !$('space').value
+  $('model').textContent = s.speechModel ?? 'not set'
+  $('recordings').replaceChildren(...s.recordings.map(r => el('li', {},
+    el('div', {}, el('strong', {}, r.title), ` ${r.state === 'recording' ? '● recording' : r.state}`,
+      el('small', {}, `${r.erasure === 'verified' ? 'Recording removed' : r.erasure === 'failed' ? 'Removal failed, tried again' : 'Recording kept until transcribed'}${r.note ? ` · ${r.note}` : ''}`)),
+    r.state === 'failed' && r.erasure !== 'verified' &&
+      el('button', { class: 'plain', onclick: () => run(['record', 'retry', r.id]) }, 'Retry'))))
+}
+
+/** The spaces come from the site, so they are asked for less often than the local state. */
+async function loadSpaces () {
+  if (!status?.paired || status.paired.revoked) return
+  const result = await cli('record', 'spaces', '--json')
+  if (result.code) return
+  const spaces = JSON.parse(result.stdout)
+  const chosen = $('space').value
+  $('space').replaceChildren(...spaces.map(s => el('option', { value: s.id }, s.title)))
+  if (spaces.some(s => s.id === chosen)) $('space').value = chosen
+  render()
 }
 
 const DESTINATIONS = {
@@ -245,8 +271,25 @@ $('add-folder').addEventListener('click', async () => {
   const folder = await invoke('pick_folder')
   if (folder) run(['repo', 'add', folder])
 })
+$('dictate').addEventListener('click', () => run(['record', 'start', '--space', $('space').value]))
+$('record-call').addEventListener('click', async () => {
+  if (!$('consent').checked) return say('Tell everyone in the call that it is recorded. When they agree, tick the box')
+  await run(['record', 'start', '--space', $('space').value, '--call', '--consent'])
+  // Consent is given for one call.
+  $('consent').checked = false
+})
+$('record-stop').addEventListener('click', () => run(['record', 'stop']))
+$('add-recording').addEventListener('click', async () => {
+  const file = await invoke('pick_file')
+  if (file) run(['record', 'add', file, '--space', $('space').value])
+})
+$('choose-model').addEventListener('click', async () => {
+  const file = await invoke('pick_file')
+  if (file) run(['record', 'model', file])
+})
 $('probe').addEventListener('click', () => refresh(true))
 $('clean').addEventListener('click', () => run(['worktree', 'remove', '--finished']))
 
-refresh(true)
+refresh(true).then(loadSpaces)
 setInterval(() => { if (!busy) refresh() }, REFRESH_MS)
+setInterval(() => { if (!busy) loadSpaces() }, 15000)

@@ -35,6 +35,18 @@ createInterface({ input: process.stdin }).on('line', line => {
     const text = message.message.content
     send({ type: 'system', subtype: 'init', session_id: session })
     counted = Number(/\[usage (\d+)\]/.exec(text)?.[1]) || null
+    // A transcript reading: passages are `[n] ...` lines between the conversation tags.
+    if (text.includes('<conversation>')) {
+      const passages = [...text.split('<conversation>')[1].matchAll(/^\[(\d+)\] (.*)$/gm)].map(([, n, line]) => ({ n: Number(n), line }))
+      const list = passages.filter(p => /need|must/.test(p.line)).map(p => ({ kind: 'requirement', text: p.line.replace(/^.*?: /, ''), passages: [p.n] }))
+      const yes = passages.find(p => p.line.includes('must include emails'))
+      const no = passages.find(p => p.line.includes('must not include emails'))
+      if (yes && no) list.push({ kind: 'contradiction', text: 'Emails are both required and forbidden', passages: [yes.n, no.n] })
+      list.push({ kind: 'requirement', text: 'Invented without a source', passages: [999] })
+      const reply = JSON.stringify(list)
+      say(reply)
+      return result('success', reply)
+    }
     const answer = text.startsWith('[plan]') ? 'Plan: make sum add.'
       : text.startsWith('[review]') ? 'It adds now.\nVERDICT: approve' : null
     if (answer) {

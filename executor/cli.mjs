@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 // Native headless executor (F11). Runs on the owner's computer with the owner's installed tools.
 import { hostname } from 'node:os'
-import { basename, join } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 import { execFile } from 'node:child_process'
 import { existsSync, rmSync, writeFileSync } from 'node:fs'
 import { assertSafeSite } from '../shared/protocol.mjs'
 import { DEFAULT_DESTINATIONS } from '../shared/agents.mjs'
 import { AGENTS } from './agents/index.mjs'
 import { capabilities, probe } from './capabilities.mjs'
+import * as recordings from './recordings.mjs'
 import { callService, ExecutorClient, pauseFile, repositoryId } from './client.mjs'
 import { serveMcp } from './mcp.mjs'
 import { git, inspectRepository, removeWorktree } from './git.mjs'
@@ -33,6 +34,12 @@ const USAGE = `Usage: npm run executor -- <command>
   mcp                                         Serve the local MCP server for an IDE on stdio
   pause | resume                              Stop or allow new work. Running work continues
   stop                                        Stop the running executor
+  record add <file> --space <title>           Transcribe an audio or video file into a discovery space
+  record start --space <title> [--call]       Dictate, or with --call record a Zoom or Meet call too
+      [--title <name>] [--consent]            A call needs --consent: everyone agreed to be recorded
+  record stop | list [--json] | retry <id>    Stop recording, show what is kept, try again
+  record spaces [--json]                      Show the discovery spaces
+  record model <ggml file> [--vad <file>]     The local speech model to transcribe with
   worktree list                               Show task worktrees kept on this computer
   limits [--slots <1-8>] [--hours <HH:MM-HH:MM>|always] [--agents <id,...>|any]
                                               What this computer may run, shown on the site too
@@ -84,6 +91,10 @@ async function readStatus (withTools) {
     transport: pid ? status.transport ?? null : null,
     paused: existsSync(pauseFile(home)),
     active: pid ? status.active ?? null : null,
+    recording: recordings.recording(home)?.title ?? null,
+    recordings: recordings.list(home).slice(-20).reverse()
+      .map(({ id, title, state, erasure, note }) => ({ id, title, state, erasure, note })),
+    speechModel: recordings.modelPath(home),
     repositories: readJson(files.repositories, []),
     worktrees: worktrees().map(({ worktree, ...rest }) => rest),
     ...(withTools ? { tools: await capabilities(home) } : {})
@@ -142,7 +153,78 @@ function openBrowser (url) {
   execFile(command, [...args, url], () => {})
 }
 
+const spacesFile = join(home, 'spaces.json')
+
+/** A discovery space by its title or id. The last list is kept, so that recording works without the site. */
+async function findSpace (wanted) {
+  const pairing = requirePairing()
+  let spaces
+  try {
+    ({ spaces } = await callService(pairing.site, '/api/executor/discoveries', { method: 'GET', credential: pairing.credential }))
+    writeJson(spacesFile, spaces)
+  } catch (error) {
+    if (error.status) throw error
+    spaces = readJson(spacesFile, [])
+  }
+  const found = spaces.filter(s => s.id === wanted || s.title.toLowerCase() === String(wanted ?? '').toLowerCase())
+  if (found.length === 1) return found[0]
+  const known = spaces.map(s => `"${s.title}"`).join(', ') || 'none yet. Create one on the site under Discovery'
+  throw new Error(`${found.length ? 'Several spaces have this title, use its id' : 'Name a discovery space with --space'}. Spaces: ${known}`)
+}
+
+const waits = () => runningPid(home)
+  ? 'It is transcribed on this computer'
+  : 'It waits: start the executor to transcribe it'
+
 const commands = {
+  async record ([action, ...args]) {
+    const flag = text => { const at = args.indexOf(text); if (at >= 0) args.splice(at, 1); return at >= 0 }
+    if (action === 'model') {
+      const vad = option(args, '--vad')
+      if (!args[0] || !existsSync(args[0])) throw new Error('Give the path of a ggml model file')
+      recordings.saveSettings(home, { model: resolve(args[0]), ...(vad ? { vad: resolve(vad) } : {}) })
+      return console.log('Saved')
+    }
+    if (action === 'spaces') {
+      const pairing = requirePairing()
+      const { spaces } = await callService(pairing.site, '/api/executor/discoveries', { method: 'GET', credential: pairing.credential })
+      writeJson(spacesFile, spaces)
+      if (flag('--json')) return console.log(JSON.stringify(spaces))
+      for (const s of spaces) console.log(`${s.id}\t${s.title}`)
+      return
+    }
+    if (action === 'list') {
+      const list = recordings.list(home).map(({ reported, ...r }) => r)
+      if (flag('--json')) return console.log(JSON.stringify(list))
+      if (!list.length) return console.log('No recordings')
+      for (const r of list) console.log(`${r.id}\t${r.state}\tremoval ${r.erasure}\t${r.title}${r.note ? `\t${r.note}` : ''}`)
+      return
+    }
+    if (action === 'stop') {
+      const record = await recordings.stopCapture(home)
+      return console.log(record.state === 'queued' ? `Stopped. ${waits()}` : record.note)
+    }
+    if (action === 'retry') {
+      recordings.retry(home, args[0])
+      return console.log(`Queued again. ${waits()}`)
+    }
+    const call = flag('--call')
+    const consent = flag('--consent')
+    const space = option(args, '--space')
+    const title = option(args, '--title')
+    if (action === 'add') {
+      if (!args[0]) throw new Error(USAGE)
+      await recordings.addFile(home, args[0], await findSpace(space), title)
+      return console.log(`Copied into NightShift. ${waits()}. Your own file stays where it is`)
+    }
+    if (action !== 'start') throw new Error(USAGE)
+    if (call && !consent) {
+      throw new Error('Tell everyone in the call that it is recorded and transcribed. When they agree, add --consent')
+    }
+    await recordings.startCapture(home, await findSpace(space), { call, title })
+    console.log(`Recording${call ? ' your microphone and the sound of this computer' : ''}. Stop with: record stop`)
+  },
+
   async pair (args) {
     const name = option(args, '--name') ?? hostname()
     const flag = text => { const at = args.indexOf(text); if (at >= 0) args.splice(at, 1); return at >= 0 }
