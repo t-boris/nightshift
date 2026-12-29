@@ -388,7 +388,7 @@ export async function createApp ({
     if ((match = path.match(/^\/api\/evidence\/([\w-]+)\/bug$/)) && method === 'POST') {
       return json(response, 200, await work.bugFromEvidence(pool, account, match[1]))
     }
-    if ((match = path.match(/^\/api\/tasks\/([\w-]+)\/(review|refresh|merge)$/)) && method === 'POST') {
+    if ((match = path.match(/^\/api\/tasks\/([\w-]+)\/(review|refresh|merge|ci)$/)) && method === 'POST') {
       const result = await delivery[match[2]](pool, account, match[1], await readBody(request))
       channel.tick()
       return json(response, 200, result)

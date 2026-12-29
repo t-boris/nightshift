@@ -17,7 +17,7 @@ export async function usage (pool, accountId, { group = 'project', key } = {}) {
      JOIN repository r ON r.id = t.repository_id LEFT JOIN work_item w ON w.id = t.work_item_id
      WHERE t.account_id = $1 ORDER BY a.created_at DESC`, [accountId])
 
-  const agentless = new Set(['check', 'refresh', 'merge', 'decision'])
+  const agentless = new Set(['check', 'refresh', 'merge', 'decision', 'ci'])
   const attempts = rows.filter(row => !agentless.has(row.mode)).map(row => ({
     ...row,
     keys: {

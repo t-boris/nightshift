@@ -3,12 +3,12 @@ import { newId } from '../shared/protocol.mjs'
 import { transaction } from './db.mjs'
 import { HttpError } from './errors.mjs'
 import { assessRisk } from './risk.mjs'
-import { FINISHED, queueAttempt } from './tasks.mjs'
+import { FINISHED, latestCi, queueAttempt } from './tasks.mjs'
 
 /** The task with its newest changed revision, locked, when nothing is running for it. */
 async function change (db, accountId, taskId) {
   const { rows: [task] } = await db.query(
-    `SELECT t.*, r.head_commit, r.default_branch, r.removed_at, d.revoked_at FROM task t
+    `SELECT t.*, r.head_commit, r.default_branch, r.ci, r.removed_at, d.revoked_at FROM task t
      JOIN repository r ON r.id = t.repository_id JOIN device d ON d.id = r.device_id
      WHERE t.id = $1 AND t.account_id = $2 FOR UPDATE OF t`, [taskId, accountId])
   if (!task) throw new HttpError(404, 'Unknown task')
@@ -66,6 +66,25 @@ export async function refresh (pool, accountId, taskId) {
   })
 }
 
+/** Ask the computer what CI says about the reviewed revision, or to start its failed runs again. */
+export async function ci (pool, accountId, taskId, input) {
+  const rerun = input?.rerun === true
+  return transaction(pool, async db => {
+    const { task, head } = await change(db, accountId, taskId)
+    if (!task.ci) throw new HttpError(409, 'No CI checks are required for this folder')
+    if (rerun && !task.ci.rerun) throw new HttpError(403, 'The computer only allows CI to be read')
+    // Reading CI must not turn a failed task into a successful one.
+    if (task.status !== 'succeeded') throw new HttpError(409, 'CI is read for a task that succeeded')
+    await queueAttempt(db, task, {
+      requestKey: `ci-${head.slice(0, 20)}-${task.generation}`,
+      body: rerun ? 'Start the failed CI runs again' : 'Read the CI checks',
+      mode: 'ci',
+      data: { head, ...(rerun ? { rerun } : {}) }
+    })
+    return {}
+  })
+}
+
 /** Squash the approved revision onto the reviewed base. The computer checks both again before writing. */
 export async function merge (pool, accountId, taskId) {
   return transaction(pool, async db => {
@@ -77,6 +96,10 @@ export async function merge (pool, accountId, taskId) {
       throw new HttpError(409, 'This revision has no approved review')
     }
     requireCurrentBase(task, base)
+    if (task.ci) {
+      const { rows } = await db.query(`SELECT mode, result FROM attempt WHERE task_id = $1 ORDER BY generation`, [taskId])
+      if (!latestCi(rows, head)?.ok) throw new HttpError(409, 'The required CI checks have not passed on this revision')
+    }
     if (!attempt.result.files?.length) throw new HttpError(409, 'There is nothing to merge')
     const subject = task.instruction.split('\n')[0].slice(0, 70)
     await queueAttempt(db, task, {

@@ -189,12 +189,24 @@ export function changeSection (task) {
   const current = latest && latest.head_commit === change.head && latest.base_commit === change.base
   const verdict = (value, note) => post(`/api/tasks/${task.id}/review`, { verdict: value, note, headCommit: change.head })
   const note = el('textarea', { rows: 2, maxlength: 4000, 'data-keep': `review.${task.id}` })
+  const ci = task.ci
+  const said = change.ci
   return el('section', { class: 'review' },
     el('h3', {}, 'Review and merge'),
     el('p', {}, 'Revision ', el('code', {}, short(change.head)), ' on base ', el('code', {}, short(change.base)), ' · ',
       el('span', { class: `badge ${change.risk.level === 'low' ? 'succeeded' : change.risk.level === 'high' ? 'failed' : 'waiting'}` },
         `${change.risk.level} risk`)),
     el('ul', {}, change.risk.reasons.map(r => el('li', {}, r))),
+    ci && el('div', {},
+      el('p', {}, `Required CI checks on ${ci.repository}: ` + (said
+        ? said.checks.map(c => `${c.name} ${c.state}`).join(', ')
+        : `${ci.required.join(', ')} — not read for this revision`)),
+      said?.error && el('p', { class: 'note' }, `CI could not be read: ${said.error}`),
+      idle && task.status === 'succeeded' && el('div', { class: 'actions' },
+        el('button', { class: 'plain', onclick: () => act(() => post(`/api/tasks/${task.id}/ci`)) }, 'Read CI checks'),
+        ci.rerun && said?.checks.some(c => c.state === 'failed') && el('button', {
+          class: 'plain', onclick: () => act(() => post(`/api/tasks/${task.id}/ci`, { rerun: true }))
+        }, 'Start failed runs again'))),
     change.baseMoved && el('p', { class: 'note' }, `${task.default_branch} has moved. Refresh the task, then review it again.`),
     latest && el('p', {}, current ? `Your verdict on this revision: ${latest.verdict}. ${latest.note}`
       : `An earlier ${latest.verdict} verdict no longer applies: the revision or its base changed.`),
@@ -206,7 +218,7 @@ export function changeSection (task) {
         change.baseMoved && el('button', {
           class: 'plain', onclick: () => act(() => post(`/api/tasks/${task.id}/refresh`))
         }, 'Refresh from the base'),
-        current && latest.verdict === 'approved' && !change.baseMoved && el('button', {
+        current && latest.verdict === 'approved' && !change.baseMoved && (!ci || said?.ok) && el('button', {
           onclick: () => act(() => post(`/api/tasks/${task.id}/merge`))
         }, `Squash and merge into ${task.default_branch}`))
     ])

@@ -11,6 +11,7 @@ import { capabilities, probe } from './capabilities.mjs'
 import { callService, ExecutorClient, pauseFile, repositoryId } from './client.mjs'
 import { serveMcp } from './mcp.mjs'
 import { git, inspectRepository, removeWorktree } from './git.mjs'
+import { githubRepository } from './ci.mjs'
 import { acquireLock, ensureHome, readJson, runningPid, writeJson } from './state.mjs'
 
 const USAGE = `Usage: npm run executor -- <command>
@@ -21,6 +22,8 @@ const USAGE = `Usage: npm run executor -- <command>
            [--allow <destination,...>]        Where its material may be sent (default: openai)
   repo allow <path> <destination,...>         Change that: openai, anthropic, github, google, local
   repo push <path> <remote> | off             Push task checkpoints and merges to this remote
+  repo ci <path> <check,...> | off            Require these CI checks before a merge, read with your gh sign-in
+      [--repo owner/name] [--allow-rerun]     The repository on GitHub, and leave to start failed runs again
   repo list                                   Show permitted repositories
   repo remove <path>                          Withdraw permission
   start                                       Run the executor in this terminal
@@ -189,6 +192,36 @@ const commands = {
       writeJson(files.repositories, repositories)
       return console.log(known.push ? `Pushes to ${remote} (${known.push.url})` : 'Nothing is pushed')
     }
+    if (action === 'ci') {
+      const rerun = args.includes('--allow-rerun')
+      const rest = args.filter(a => a !== '--allow-rerun')
+      const slug = option(rest, '--repo')
+      const [path, list] = rest
+      if (!path || !list) throw new Error(USAGE)
+      const pairing = requirePairing()
+      const found = await inspectRepository(path)
+      const known = repositories.find(r => r.path === found.path)
+      if (!known) throw new Error('This folder is not permitted. Add it first')
+      const required = list === 'off' ? [] : list.split(',').map(n => n.trim()).filter(Boolean)
+      if (!required.length) delete known.ci
+      else {
+        const repository = slug ?? githubRepository(known.push?.url)
+        if (!known.push) throw new Error('CI sees only pushed commits. Turn on `repo push` for this folder first')
+        if (!/^[\w.-]+\/[\w.-]+$/.test(repository ?? '')) throw new Error('Name the repository with --repo owner/name')
+        known.ci = { repository, required, rerun }
+      }
+      await callService(pairing.site, '/api/executor/repositories', {
+        credential: pairing.credential,
+        body: {
+          id: repositoryId(pairing.deviceId, found.path), name: known.name, path: known.path, defaultBranch: known.branch,
+          destinations: known.destinations ?? DEFAULT_DESTINATIONS, ci: known.ci ?? null
+        }
+      })
+      writeJson(files.repositories, repositories)
+      return console.log(known.ci
+        ? `A merge needs ${known.ci.required.join(', ')} on ${known.ci.repository}. The site may ${rerun ? 'read CI and start failed runs again' : 'only read CI'}`
+        : 'No CI checks are required')
+    }
     const name = option(args, '--name')
     const allow = option(args, '--allow') ?? (action === 'allow' ? args.splice(1, 1)[0] : undefined)
     if (!args[0] || !['add', 'remove', 'allow'].includes(action) || (action === 'allow' && allow === undefined)) {
@@ -210,7 +243,8 @@ const commands = {
         path: found.path,
         branch: found.branch,
         destinations: destinations ?? known?.destinations ?? DEFAULT_DESTINATIONS,
-        ...(known?.push ? { push: known.push } : {})
+        ...(known?.push ? { push: known.push } : {}),
+        ...(known?.ci ? { ci: known.ci } : {})
       }
       // Permit locally only what the service accepted.
       await callService(pairing.site, '/api/executor/repositories', {

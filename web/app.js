@@ -529,7 +529,7 @@ function historyView (task) {
   const sections = []
   let generation = 0
   const instructions = [{ body: task.instruction, after_generation: 0, created_at: task.created_at }, ...task.messages]
-  const LABELS = { refresh: 'Refresh from the base', merge: 'Merge' }
+  const LABELS = { refresh: 'Refresh from the base', merge: 'Merge', ci: 'CI' }
   for (const [index, instruction] of instructions.entries()) {
     const until = instructions[index + 1]?.after_generation ?? Infinity
     const attempts = task.attempts.filter(a => a.generation > instruction.after_generation && a.generation <= until)

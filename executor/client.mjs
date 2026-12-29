@@ -332,6 +332,7 @@ export class ExecutorClient {
             path: repository.path,
             defaultBranch: repository.branch,
             destinations: repository.destinations ?? DEFAULT_DESTINATIONS,
+            ci: repository.ci ?? null,
             headCommit: await branchHead(repository.path, repository.branch).catch(() => null)
           }
         })

@@ -293,13 +293,20 @@ export async function addRepository (pool, deviceId, input) {
       !destinations.every(d => typeof d === 'string' && /^[a-z][a-z0-9-]{0,39}$/.test(d) && d !== 'unknown')) {
     throw new HttpError(400, 'Destinations must be a list of names')
   }
+  const ci = input?.ci ?? null
+  if (ci && !(Array.isArray(ci.required) && ci.required.length && ci.required.length <= 30 &&
+      ci.required.every(n => typeof n === 'string' && n.length <= 200))) {
+    throw new HttpError(400, 'Required checks must be a list of names')
+  }
   const result = await pool.query(
-    `INSERT INTO repository (id, device_id, name, path, default_branch, destinations, head_commit)
-     VALUES ($1,$2,$3,$4,$5,$6,$7)
+    `INSERT INTO repository (id, device_id, name, path, default_branch, destinations, head_commit, ci)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
      ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, default_branch = EXCLUDED.default_branch,
-       destinations = EXCLUDED.destinations, head_commit = EXCLUDED.head_commit, removed_at = NULL
+       destinations = EXCLUDED.destinations, head_commit = coalesce(EXCLUDED.head_commit, repository.head_commit),
+       ci = EXCLUDED.ci, removed_at = NULL
      WHERE repository.device_id = EXCLUDED.device_id AND repository.path = EXCLUDED.path`,
-    [id, deviceId, name, path, branch, destinations, head])
+    [id, deviceId, name, path, branch, destinations, head,
+      ci && { repository: String(ci.repository).slice(0, 200), required: ci.required, rerun: ci.rerun === true }])
   if (!result.rowCount) throw new HttpError(409, 'Repository id is already in use')
 }
 
@@ -348,12 +355,16 @@ export async function overview (pool, accountId) {
   return { devices: devices.rows, repositories: repositories.rows, tasks: tasks.rows, active: active.rows }
 }
 
+/** What CI last said about exactly this revision, or null when it was not asked. */
+export const latestCi = (attempts, head) =>
+  attempts.findLast(a => a.mode === 'ci' && a.result?.ci?.commit === head)?.result.ci ?? null
+
 export async function taskDetail (pool, accountId, taskId) {
   const { rows: [task] } = await pool.query(
     `SELECT t.id, t.number, t.request_key, t.instruction, t.test_command, t.base_ref, t.status, t.status_reason,
             t.created_at, t.updated_at, t.cancel_requested_at, t.repository_id, t.agent, t.mode, t.work_item_id,
             t.criteria, t.priority, t.fallback_agents, t.integrated_commit, t.integrated_at, r.name AS repository, r.path, r.default_branch,
-            r.head_commit
+            r.head_commit, r.ci
      FROM task t JOIN repository r ON r.id = t.repository_id WHERE t.id = $1 AND t.account_id = $2`,
     [taskId, accountId])
   if (!task) throw new HttpError(404, 'Unknown task')
@@ -391,7 +402,8 @@ export async function taskDetail (pool, accountId, taskId) {
           head: change.result.headCommit,
           base: change.base_commit,
           baseMoved: !task.integrated_commit && task.head_commit !== null && task.head_commit !== change.base_commit,
-          risk: assessRisk(change.result)
+          risk: assessRisk(change.result),
+          ci: latestCi(attempts.rows, change.result.headCommit)
         }
       : null
   }
