@@ -47,7 +47,8 @@ export async function createApp ({
   databaseUrl, leaseSeconds = 60, tickMs = 1000, log = console.log, webSocket = true,
   publicUrl = defaultPublicUrl(), providers = oauth.providersFromEnvironment(),
   // Where an instance lives only as long as its requests, it cannot migrate, print secrets or rely on its timer.
-  serverless = Boolean(process.env.VERCEL), revision = process.env.NIGHTSHIFT_REVISION || null
+  serverless = Boolean(process.env.VERCEL), revision = process.env.NIGHTSHIFT_REVISION || null,
+  allowNewerSchema = serverless || process.env.NIGHTSHIFT_ALLOW_NEWER_SCHEMA === '1'
 }) {
   const publicOrigin = publicUrl ? new URL(publicUrl).origin : null
   const pool = createPool(databaseUrl)
@@ -58,7 +59,7 @@ export async function createApp ({
 
   async function prepare () {
     try {
-      if (!serverless) await migrate(pool, migrations)
+      if (!serverless) await migrate(pool, migrations, { allowNewer: allowNewerSchema })
       else if (!(await schemaIsCurrent(pool, migrations, { allowNewer: true }))) {
         throw new Error('The database is behind this build. Run the migration job')
       }
@@ -176,7 +177,7 @@ export async function createApp ({
       response.setHeader('Allow', 'GET')
       return json(response, 405, {})
     }
-    const current = ready && await schemaIsCurrent(pool, migrations, { allowNewer: serverless }).catch(() => false)
+    const current = ready && await schemaIsCurrent(pool, migrations, { allowNewer: allowNewerSchema }).catch(() => false)
     json(response, current ? 200 : 503, { ready: current })
   }
 

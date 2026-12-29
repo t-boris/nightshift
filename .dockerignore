@@ -3,12 +3,13 @@
 !package-lock.json
 !scripts/local.mjs
 !scripts/setup-secret.mjs
+!scripts/migrate.mjs
 !server/*.mjs
 !shared/*.mjs
 !db/migrations/*.sql
-!web/index.html
-!web/app.js
-!web/style.css
+!web/*.html
+!web/*.js
+!web/*.css
 !docs/gallery.html
 !docs/atlas/figures/*.en.svg
 !docs/features/*/preview/index.html

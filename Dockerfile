@@ -8,5 +8,7 @@ COPY shared/ shared/
 COPY db/ db/
 COPY web/ web/
 COPY docs/ docs/
+ARG NIGHTSHIFT_REVISION
+ENV NIGHTSHIFT_REVISION=$NIGHTSHIFT_REVISION
 USER node
 CMD ["node","scripts/local.mjs"]

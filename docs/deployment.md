@@ -74,6 +74,16 @@ The local password in Compose is for an isolated, disposable development databas
 
 `docker compose down` stops the containers and retains the named volume. Run the start command again to resume. A stopped database returns HTTP 503 with `ready:false`. A working query returns HTTP 200 with `ready:true`. Locally the service also requires the schema revision of its build. It applies the migrations in `db/migrations/` at startup.
 
+## Updating the local installation
+
+```sh
+node scripts/release.mjs verify            # build the committed HEAD beside the installation and check what it serves
+node scripts/release.mjs promote           # verify, then replace the installation; keeps the image that served before
+node scripts/release.mjs rollback          # return to that image; records stay, also after a new migration
+```
+
+`--check "<command>"` adds a check of the feature itself against the candidate at `NIGHTSHIFT_URL`. A candidate that serves another revision than asked, misses a file of the page or fails the check is not promoted.
+
 ## Provisioned resources
 
 - [Vercel project nightshift](https://vercel.com/tboris-7928s-projects/nightshift) in the existing team. The local checkout is linked through ignored CLI metadata. Automatic Git deployment and a public launch are outside this setup.
