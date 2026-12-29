@@ -10,7 +10,7 @@ export async function renderHealth () {
   const { el, api, draw } = ui
   const health = await api('/api/diagnostics')
   const { queue, computers, stalled } = health
-  draw('health', JSON.stringify({ ...health, checkedAt: null }), () => [
+  draw('health', { ...health, checkedAt: null }, () => $('health').replaceChildren(
     el('section', {}, el('h2', {}, 'Health'),
       el('p', {}, `${queue.waiting} waiting, ${queue.active} active` +
         (queue.waiting ? `, the oldest for ${Math.round(queue.oldestWaitingSeconds / 60)} min` : '')),
@@ -25,5 +25,5 @@ export async function renderHealth () {
         el('strong', {}, c.name), ` · ${c.online ? 'online' : 'offline'}${c.paused ? ' · paused' : ''}`,
         el('small', { class: 'block' },
           `Commands ${c.commandsConfirmed} of ${c.commandsSent} confirmed · events applied through ${c.eventsApplied} · ${c.open} unfinished, ${c.waiting} waiting`)))))
-  ])
+  ))
 }
