@@ -4,7 +4,9 @@
   "version": "0.1.0",
   "identifier": "dev.nightshift.menu",
   "build": {
-    "frontendDist": "../ui"
+    "frontendDist": "../ui",
+    "beforeBuildCommand": "node share.mjs",
+    "beforeDevCommand": "node share.mjs"
   },
   "app": {
     "withGlobalTauri": true,
@@ -12,10 +14,10 @@
       {
         "label": "settings",
         "title": "NightShift",
-        "width": 600,
-        "height": 720,
-        "minWidth": 480,
-        "minHeight": 480,
+        "width": 920,
+        "height": 680,
+        "minWidth": 820,
+        "minHeight": 520,
         "visible": false
       }
     ],
