@@ -57,7 +57,7 @@ export async function listWorkflows (pool, accountId) {
     pool.query(`SELECT w.id, w.name, (SELECT max(number) FROM workflow_version v WHERE v.workflow_id = w.id) AS version
                 FROM workflow w WHERE w.account_id = $1 ORDER BY w.created_at`, [accountId]),
     pool.query(`SELECT r.id, r.number, r.status, r.reason, r.created_at, w.name, v.number AS version,
-                  i.title AS item,
+                  i.title AS item, r.repository_id,
                   EXISTS (SELECT 1 FROM run_step s WHERE s.run_id = r.id AND s.current AND s.status = 'waiting') AS awaits_owner
                 FROM run r JOIN workflow_version v ON v.id = r.version_id JOIN workflow w ON w.id = v.workflow_id
                 JOIN work_item i ON i.id = r.work_item_id

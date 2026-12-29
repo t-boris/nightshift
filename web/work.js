@@ -7,6 +7,9 @@ let usageKey = null
 
 export function setup (helpers) { ui = helpers }
 
+/** Forget what was selected, when another project is chosen. */
+export function reset () { selectedItem = null; usageKey = null }
+
 const newKey = () => crypto.randomUUID()
 const post = (path, body = {}, key) => ui.api(path,
   { method: 'POST', body, headers: key ? { 'Idempotency-Key': key } : {} })
@@ -151,8 +154,9 @@ function itemView (item) {
 
 export async function renderItems () {
   const { el, api, draw } = ui
-  const { items } = await api('/api/items')
-  const repositories = ui.overview().repositories
+  const overview = ui.overview()
+  const items = overview.within((await api('/api/items')).items)
+  const repositories = overview.repositories
   draw('item-list', [items, selectedItem, repositories.map(r => r.id)], () => {
     $('item-list').replaceChildren(
       el('h2', {}, 'Work items'),
@@ -264,10 +268,11 @@ const duration = seconds => seconds === null || seconds === undefined ? '—'
 
 export async function renderUsage () {
   const { el, api, draw } = ui
-  const query = new URLSearchParams({ group: usageGroup, ...(usageKey === null ? {} : { key: usageKey }) })
+  const { project } = ui.overview()
+  const query = new URLSearchParams({ group: usageGroup, ...(usageKey === null ? {} : { key: usageKey }), ...(project ? { project } : {}) })
   const report = await api(`/api/usage?${query}`)
   draw('usage', [report, usageKey], () => {
-    const select = el('select', {}, ['project', 'item', 'task', 'agent', 'computer'].map(g => el('option', {}, g)))
+    const select = el('select', {}, ['project', 'item', 'task', 'agent', 'computer'].map(g => el('option', { value: g }, g === 'project' ? 'repository' : g)))
     select.value = usageGroup
     select.addEventListener('change', () => { usageGroup = select.value; usageKey = null; ui.refresh() })
     $('usage').replaceChildren(...[

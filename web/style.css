@@ -26,7 +26,7 @@ a { color: var(--blue); }
 header {
   display: flex; align-items: center; gap: 6px; height: 47px; flex: none; padding: 0 12px;
   background: color-mix(in srgb, var(--bg-side) var(--solid), transparent);
-  border-bottom: 3px solid var(--accent); box-shadow: 0 1px 0 var(--line);
+  border-bottom: 3px solid var(--project, var(--accent)); box-shadow: 0 1px 0 var(--line);
 }
 header .spacer, #status-bar .spacer { flex: 1; }
 .brand { display: flex; align-items: center; gap: 7px; height: 28px; margin: 0 6px 0 0; padding: 0 10px; border-radius: 7px; background: var(--bg-active); color: var(--bright); font-size: 12px; font-weight: 600; white-space: nowrap; }
@@ -171,6 +171,19 @@ strong.code { font: 600 1.3rem var(--mono); letter-spacing: .15em; color: var(--
 /* Pages of one column */
 #usage > *, #spending > *, #health > * { max-width: 70rem; margin-left: auto; margin-right: auto; }
 #usage, #spending, #health { overflow: auto; }
+
+/* Projects */
+#project { width: auto; max-width: 14rem; height: 28px; margin: 0 4px 0 0; padding: 0 8px; border: 0; border-left: 3px solid var(--project, var(--accent)); border-radius: 7px; background: var(--bg-active); font-size: 12px; font-weight: 600; }
+#projects > * { max-width: 70rem; margin-left: auto; margin-right: auto; }
+#projects > section { padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: color-mix(in srgb, var(--bg-side) 92%, transparent); }
+#projects > section.project-card { border-left: 3px solid var(--project); }
+#projects input { max-width: 30rem; }
+.project-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 8px; }
+.project-head input { width: 16rem; margin: 0; font-size: 13px; font-weight: 600; }
+.project-head .swatches { margin: 0; flex: 1; }
+.swatch { background: var(--project, var(--accent)); }
+.item-list li > div { flex: 1; min-width: 0; }
+.item-list li select { width: auto; margin: 0; }
 #usage > table { width: 100%; }
 #usage > section, #spending > section, #health > section, #account > section, #pair-approval > section, #login > * {
   padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: color-mix(in srgb, var(--bg-side) 92%, transparent); overflow-x: auto;

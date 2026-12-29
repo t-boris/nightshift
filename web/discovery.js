@@ -170,7 +170,8 @@ function spaceView (space) {
 
 export async function renderDiscovery () {
   const { el, api, draw } = ui
-  const { spaces } = await api('/api/discoveries')
+  const { project } = ui.overview()
+  const spaces = (await api('/api/discoveries')).spaces.filter(s => !project || s.project_id === project)
   if (!spaces.some(s => s.id === selected)) selected = spaces[0]?.id ?? null
   draw('discovery-list', [spaces, selected], () => $('discovery-list').replaceChildren(
     el('h2', {}, 'Discovery'),
@@ -180,7 +181,7 @@ export async function renderDiscovery () {
     form('new-space', 'Start a space', [
       field('Title', el('input', { name: 'title', required: true, maxlength: 200 })),
       field('Keep an untranscribed recording at most, hours', el('input', { name: 'retentionHours', type: 'number', min: 1, max: 720, value: 72, required: true }))
-    ], async values => { selected = (await send('/api/discoveries', { title: values.title, retentionHours: Number(values.retentionHours) })).id })))
+    ], async values => { selected = (await send('/api/discoveries', { title: values.title, retentionHours: Number(values.retentionHours), projectId: project })).id })))
   if (!selected) return draw('discovery-detail', null, () => $('discovery-detail').replaceChildren())
   const space = await api(`/api/discoveries/${selected}`)
   const devices = ui.overview().devices.map(d => [d.id, d.online, d.agents?.map(a => a.available)])

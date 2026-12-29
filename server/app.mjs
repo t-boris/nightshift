@@ -20,6 +20,7 @@ import { createChannel } from './channel.mjs'
 import { createPool, loadMigrations, migrate, schemaIsCurrent } from './db.mjs'
 import { HttpError } from './errors.mjs'
 import * as oauth from './oauth.mjs'
+import * as projects from './projects.mjs'
 import * as tasks from './tasks.mjs'
 import { usage } from './usage.mjs'
 import * as work from './work.mjs'
@@ -38,6 +39,7 @@ const COCKPIT = {
   '/health.js': ['web/health.js', 'text/javascript; charset=utf-8'],
   '/discovery.js': ['web/discovery.js', 'text/javascript; charset=utf-8'],
   '/style.css': ['web/style.css', 'text/css; charset=utf-8'],
+  '/projects.js': ['web/projects.js', 'text/javascript; charset=utf-8'],
   ...Object.fromEntries(['appearance', 'themes', 'icons', 'backdrops/host', 'backdrops/signal', 'backdrops/dev',
     'backdrops/nature', 'backdrops/science'].map(name => [`/${name}.js`, [`web/${name}.js`, 'text/javascript; charset=utf-8']])),
   '/manifest.webmanifest': ['web/manifest.webmanifest', 'application/manifest+json'],
@@ -262,6 +264,11 @@ export async function createApp ({
       const deviceId = await auth.requireDevice(pool, request)
       const transcript = path.match(/^\/api\/executor\/recordings\/([\w-]+)\/transcript$/)
       const body = await readBody(request, exchange || transcript ? EXCHANGE_BODY_LIMIT : BODY_LIMIT)
+      if (path === '/api/executor/repository-requests' && method === 'GET') {
+        return json(response, 200, await projects.pending(pool, deviceId))
+      }
+      const asked = path.match(/^\/api\/executor\/repository-requests\/([\w-]+)$/)
+      if (asked && method === 'POST') return json(response, 200, await projects.finish(pool, deviceId, asked[1], body))
       if (path === '/api/executor/discoveries' && method === 'GET') {
         return json(response, 200, await discovery.deviceSpaces(pool, deviceId))
       }
@@ -365,7 +372,22 @@ export async function createApp ({
     if (path === '/api/invitations' && method === 'POST') {
       return json(response, 201, await accounts.createInvitation(pool, account))
     }
-    if (path === '/api/overview' && method === 'GET') return json(response, 200, await tasks.overview(pool, account))
+    if (path === '/api/overview' && method === 'GET') {
+      return json(response, 200, { ...await tasks.overview(pool, account), ...await projects.list(pool, account) })
+    }
+    if (path === '/api/projects' && method === 'POST') {
+      return json(response, 201, await projects.create(pool, account, await readBody(request)))
+    }
+    if ((match = path.match(/^\/api\/projects\/([\w-]+)$/))) {
+      if (method === 'PATCH') return json(response, 200, await projects.change(pool, account, match[1], await readBody(request)))
+      if (method === 'DELETE') return json(response, 200, await projects.remove(pool, account, match[1]))
+    }
+    if ((match = path.match(/^\/api\/repositories\/([\w-]+)\/project$/)) && method === 'PUT') {
+      return json(response, 200, await projects.assign(pool, account, match[1], await readBody(request)))
+    }
+    if (path === '/api/repository-requests' && method === 'POST') {
+      return json(response, 201, await projects.request(pool, account, await readBody(request)))
+    }
     if (path === '/api/pairing-codes' && method === 'POST') {
       return json(response, 201, await auth.createPairingCode(pool, account))
     }
@@ -533,7 +555,7 @@ export async function createApp ({
     if (path === '/api/diagnostics' && method === 'GET') return json(response, 200, await diagnostics(pool, account))
     if (path === '/api/usage' && method === 'GET') {
       const search = new URL(request.url, 'http://localhost').searchParams
-      return json(response, 200, await usage(pool, account, { group: search.get('group'), key: search.get('key') }))
+      return json(response, 200, await usage(pool, account, { group: search.get('group'), key: search.get('key'), project: search.get('project') }))
     }
     if (path === '/api/export' && method === 'GET') {
       response.setHeader('Content-Disposition', 'attachment; filename="nightshift-history.json"')

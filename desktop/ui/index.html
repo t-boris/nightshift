@@ -22,7 +22,7 @@
   <div id="shell">
     <nav aria-label="Sections">
       <button type="button" data-show="computer" data-icon="monitor" aria-current="page">This computer</button>
-      <button type="button" data-show="folders" data-icon="folder" aria-current="false">Folders</button>
+      <button type="button" data-show="folders" data-icon="folder" aria-current="false">Repositories</button>
       <button type="button" data-show="agents" data-icon="bot" aria-current="false">Agents</button>
       <button type="button" data-show="limits" data-icon="sliders-horizontal" aria-current="false">Limits</button>
       <button type="button" data-show="recordings" data-icon="mic" aria-current="false">Recordings</button>
@@ -60,10 +60,12 @@
       </div>
       <div class="page" data-page="folders" hidden>
   <section>
-    <h2>Folders NightShift may work in</h2>
-    <p class="hint">Each folder is a Git repository. Tasks run in separate worktrees, never in the folder itself.</p>
+    <h2>Working folder</h2>
+    <p class="hint">Every Git repository in this folder is a project repository on the site. New ones are cloned or
+      created here. Tasks run in separate worktrees, never in the repository folder itself.</p>
+    <p><strong id="workspace-path">Not chosen</strong></p>
+    <div class="actions"><button id="choose-workspace" class="plain">Choose…</button></div>
     <ul id="folders"></ul>
-    <button id="add-folder" class="plain">Add folder…</button>
   </section>
       </div>
       <div class="page" data-page="agents" hidden>

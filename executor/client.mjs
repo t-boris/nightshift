@@ -3,13 +3,14 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { EXCHANGE_FRAMES_MAX, CHANNEL_PATH, CLOSE_REVOKED, PROTOCOL_VERSION, assertSafeSite, sha256 } from '../shared/protocol.mjs'
-import { blockReason, DEFAULT_DESTINATIONS } from '../shared/agents.mjs'
+import { blockReason } from '../shared/agents.mjs'
 import { processAnalysis } from './analysis.mjs'
 import { capabilities } from './capabilities.mjs'
 import { branchHead } from './git.mjs'
 import { processRecordings } from './recordings.mjs'
 import { recoverInvocation, Runner } from './runner.mjs'
 import { Journal, readJson, writeJson } from './state.mjs'
+import { addToWorkspace, destinationsOf, reconcile } from './workspace.mjs'
 
 const BATCH_EVENTS = 20
 const BATCH_BYTES = 1024 * 1024
@@ -21,6 +22,7 @@ const HOUSEKEEPING_MS = 5000
 // Installed tools change under a running executor, so what it offers is looked at again.
 const CAPABILITY_MS = 60000
 const BRANCH_MS = Number(process.env.NIGHTSHIFT_BRANCH_MS) || 15000
+const REQUEST_MS = Number(process.env.NIGHTSHIFT_REQUEST_MS) || 10000
 const RECORDING_MS = Number(process.env.NIGHTSHIFT_RECORDING_MS) || 3000
 
 /** The owner's pause switch: a file, so the menu app and the command line share it with a running executor. */
@@ -64,6 +66,7 @@ export class ExecutorClient {
   #leaseRequests = new Map()
   #leaseRequestId = 0
   #timers = []
+  #asking = false
   #failures = 0
   #wakeReconnect = null
   // HTTPS fallback state
@@ -145,6 +148,7 @@ export class ExecutorClient {
     this.#timers.push(setInterval(() => this.#reportAgents().catch(() => {}), CAPABILITY_MS))
     // Branches move under the executor's feet; the site decides about stale work from what is reported here.
     this.#timers.push(setInterval(() => { if (this.#welcomed) this.#syncRepositories().catch(() => {}) }, BRANCH_MS))
+    this.#timers.push(setInterval(() => { if (this.#welcomed) this.#requests().catch(() => {}) }, REQUEST_MS))
     // Recordings are expired and erased whether or not the service can be reached.
     this.#timers.push(setInterval(() => this.#recordings(), RECORDING_MS))
     while (!this.#stopped) {
@@ -351,7 +355,39 @@ export class ExecutorClient {
     }
   }
 
+  /** Repositories the owner asked for on the site, cloned or created one at a time. */
+  async #requests () {
+    if (this.#asking) return
+    this.#asking = true
+    const service = { credential: this.pairing.credential }
+    try {
+      const { requests } = await callService(this.pairing.site, '/api/executor/repository-requests',
+        { ...service, method: 'GET' })
+      for (const request of requests) {
+        let answer
+        try {
+          const path = await addToWorkspace(this.home, request)
+          await this.#syncRepositories()
+          answer = { repositoryId: repositoryId(this.pairing.deviceId, path) }
+          this.log(`Added ${path}`)
+        } catch (error) {
+          answer = { error: error.message }
+          this.log(`Could not add ${request.name}: ${error.message}`)
+        }
+        await callService(this.pairing.site, `/api/executor/repository-requests/${request.id}`, { ...service, body: answer })
+      }
+    } finally {
+      this.#asking = false
+    }
+  }
+
   async #syncRepositories () {
+    if (!this.#agents.length) await this.#reportAgents().catch(() => {})
+    // What disappeared from the working folder is withdrawn.
+    for (const gone of await reconcile(this.home)) {
+      await callService(this.pairing.site, `/api/executor/repositories/${repositoryId(this.pairing.deviceId, gone.path)}`,
+        { method: 'DELETE', credential: this.pairing.credential }).catch(() => {})
+    }
     for (const repository of this.#repositories()) {
       try {
         await callService(this.pairing.site, '/api/executor/repositories', {
@@ -361,7 +397,7 @@ export class ExecutorClient {
             name: repository.name,
             path: repository.path,
             defaultBranch: repository.branch,
-            destinations: repository.destinations ?? DEFAULT_DESTINATIONS,
+            destinations: destinationsOf(repository, this.#agents),
             ci: repository.ci ?? null,
             headCommit: await branchHead(repository.path, repository.branch).catch(() => null)
           }
@@ -563,7 +599,7 @@ export class ExecutorClient {
     await this.#reportAgents().catch(() => {})
     // Only work done by an agent needs one.
     if (['change', 'investigate'].includes(invocation.command.mode ?? 'change')) {
-      const blocked = blockReason(this.#agents, agentId, repository.destinations ?? DEFAULT_DESTINATIONS, this.pairing.name)
+      const blocked = blockReason(this.#agents, agentId, destinationsOf(repository, this.#agents), this.pairing.name)
       if (blocked) return this.#decline(invocation, 'failed', blocked)
     }
     // A cancellation may have arrived while the agent was looked at.

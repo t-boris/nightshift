@@ -21,7 +21,7 @@ function budgetsView (budgets) {
     el('p', { class: 'hint' }, 'Before a step starts, its share is held against every limit that applies. If it does not fit, the step does not start and names the limit.'),
     el('ul', {}, budgets.map(b => el('li', {},
       el('strong', {}, `Per ${b.scope}: ${b.amount} ${UNITS[b.metric]}`),
-      b.scope_key && ` · ${repositories.find(r => r.id === b.scope_key)?.name ?? b.scope_key}`,
+      b.scope_key && ` · ${ui.overview().everything.find(r => r.id === b.scope_key)?.name ?? b.scope_key}`,
       b.metric !== 'repairs' && el('small', {}, ` · holds ${b.per_step} per step`),
       b.buckets.map(bucket => el('small', { class: 'block' },
         `${bucket.bucket}: ${Number(bucket.used.toFixed(6))} used, ${Number(bucket.held.toFixed(6))} held, ${Number((b.amount - bucket.used - bucket.held).toFixed(6))} left` +

@@ -3,6 +3,7 @@ import * as discovery from './discovery.js'
 import * as flow from './flow.js'
 import * as spend from './spend.js'
 import * as health from './health.js'
+import * as projects from './projects.js'
 import * as work from './work.js'
 import { setupAppearance } from './appearance.js'
 import { icon } from './icons.js'
@@ -13,12 +14,15 @@ const POLL_MS = 1500
 const ACTIVE = ['waiting', 'assigned', 'running']
 const TABS = 'nightshift.tabs'
 const MAX_TABS = 8
+const PROJECT = 'nightshift.project'
 
 let selected = location.hash.slice(1) || null
 let overview = null
 let timer = null
 let view = 'work'
 let pairRequest = null
+// The project whose work is shown, or '' for all of it. Remembered in this browser.
+let project = localStorage.getItem(PROJECT) ?? ''
 const rendered = {}
 
 // Values that arrive in the address are read once and removed, so they are not kept in history.
@@ -69,6 +73,26 @@ function draw (key, data, build) {
   rendered[key] = signature
 }
 
+/** What the service said, narrowed to the chosen project. Every repository stays reachable as \`everything\`. */
+function narrow (result) {
+  if (project && !result.projects.some(p => p.id === project)) project = ''
+  const repositories = result.repositories.filter(r => !project || r.project_id === project)
+  const ids = new Set(repositories.map(r => r.id))
+  const within = list => project ? list.filter(entry => ids.has(entry.repository_id)) : list
+  return { ...result, everything: result.repositories, repositories, tasks: within(result.tasks), active: within(result.active), project, within }
+}
+
+function renderProjectSwitch () {
+  draw('project-switch', [overview.projects, project], () => {
+    $('project').replaceChildren(el('option', { value: '' }, 'All projects'),
+      ...overview.projects.map(p => el('option', { value: p.id }, p.name)))
+    $('project').value = project
+    const color = overview.projects.find(p => p.id === project)?.color
+    if (color) document.documentElement.style.setProperty('--project', color)
+    else document.documentElement.style.removeProperty('--project')
+  })
+}
+
 function show (signedIn) {
   $('login').hidden = signedIn
   $('app').hidden = !signedIn || view !== 'work'
@@ -79,6 +103,8 @@ function show (signedIn) {
   $('items').hidden = !signedIn || view !== 'items'
   $('usage').hidden = !signedIn || view !== 'usage'
   $('views').hidden = !signedIn
+  $('project').hidden = !signedIn
+  $('projects').hidden = !signedIn || view !== 'projects'
   $('flows').hidden = !signedIn || view !== 'flows'
   $('discovery').hidden = !signedIn || view !== 'discovery'
   $('spending').hidden = !signedIn || view !== 'spending'
@@ -96,6 +122,7 @@ let tabs = JSON.parse(sessionStorage.getItem(TABS) ?? '[]')
 function renderTabs () {
   if (selected && !tabs.includes(selected)) tabs = [...tabs, selected].slice(-MAX_TABS)
   sessionStorage.setItem(TABS, JSON.stringify(tabs))
+  // A tab of another project keeps its title.
   const listed = overview.tasks
   const title = id => {
     const task = listed.find(t => t.id === id)
@@ -141,10 +168,12 @@ function pageError (text) {
 async function refresh () {
   clearTimeout(timer)
   try {
-    overview = await api('/api/overview')
+    overview = narrow(await api('/api/overview'))
     if (arrived && view !== 'pair') await showPairing(arrived)
     show(true)
+    renderProjectSwitch()
     renderOverview()
+    if (view === 'projects') await projects.renderProjects()
     if (view === 'items') await work.renderItems()
     if (view === 'usage') await work.renderUsage()
     if (view === 'flows') await flow.renderFlows()
@@ -248,6 +277,8 @@ function renderOverview () {
       ...(active.length ? active.map(activityCard) : [el('p', { class: 'hint' }, 'No agent is working.')]))
   })
   draw('devices', [paired, repositories], () => {
+    // A computer's folders are listed whatever project is chosen.
+    const folders = overview.everything
     $('devices').replaceChildren(...(paired.length
       ? paired.map(device => el('div', { class: 'device' },
           el('strong', {}, device.name),
@@ -255,7 +286,7 @@ function renderOverview () {
           device.online && !device.accepting && el('span', { class: 'badge waiting' }, 'paused'),
           el('small', {}, `${device.platform}${device.online && device.transport === 'https' ? ' · HTTPS requests' : ''} · ${device.load} of ${device.slots} slots busy` +
             (device.hours_from ? ` · works ${device.hours_from.slice(0, 5)}–${device.hours_to.slice(0, 5)} ${device.hours_zone}` : '')),
-          el('small', {}, `Folders: ${repositories.filter(r => r.device_id === device.id).map(r => r.name).join(', ') || 'none'}`),
+          el('small', {}, `Repositories: ${folders.filter(r => r.device_id === device.id).map(r => r.name).join(', ') || 'none'}`),
           device.paused && el('span', { class: 'badge waiting' }, 'paused here'),
           el('button', { class: 'plain danger', onclick: () => revoke(device) }, 'Revoke'),
           device.agents && el('details', {}, el('summary', {}, `Agents: ${device.agents.filter(a => a.available).length} ready`),
@@ -280,7 +311,7 @@ function renderOverview () {
   renderTabs()
   renderStatus()
 
-  const listed = found ?? tasks
+  const listed = found ? overview.within(found) : tasks
   draw('tasks', [listed, selected], () => {
     $('tasks').replaceChildren(...listed.map(t => el('li', { class: t.id === selected ? 'selected' : '' },
       el('button', { class: 'plain', onclick: () => select(t.id) },
@@ -811,7 +842,7 @@ $('investigate').addEventListener('change', () => {
 function open (next) {
   view = next
   // Each view redraws when it is shown again.
-  for (const key of ['item-list', 'item-detail', 'usage', 'detail', 'flow-list', 'flow-detail', 'spending', 'health', 'discovery-list', 'discovery-detail']) delete rendered[key]
+  for (const key of ['projects', 'item-list', 'item-detail', 'usage', 'detail', 'flow-list', 'flow-detail', 'spending', 'health', 'discovery-list', 'discovery-detail']) delete rendered[key]
   refresh()
 }
 for (const button of $('views').querySelectorAll('button')) button.addEventListener('click', () => open(button.dataset.view))
@@ -821,7 +852,17 @@ const helpers = {
   overview: () => overview,
   openTask: id => { view = 'work'; delete rendered.detail; select(id) }
 }
-for (const module of [work, flow, spend, health, discovery]) module.setup(helpers)
+for (const module of [work, flow, spend, health, discovery, projects]) module.setup(helpers)
+
+$('project').addEventListener('change', () => {
+  project = $('project').value
+  localStorage.setItem(PROJECT, project)
+  // Lists built for the earlier project are rebuilt, and nothing of it stays selected.
+  for (const key of Object.keys(rendered)) delete rendered[key]
+  work.reset()
+  flow.reset()
+  refresh()
+})
 
 $('repository').addEventListener('change', renderAgents)
 $('agent').addEventListener('change', agentNote)

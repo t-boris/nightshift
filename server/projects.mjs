@@ -1,0 +1,110 @@
+// Projects group repositories. New repositories are cloned or created by the owner's computer on request.
+import { folderNameOf, isFolderName, isRepositoryAddress } from '../shared/address.mjs'
+import { newId } from '../shared/protocol.mjs'
+import { HttpError } from './errors.mjs'
+
+// The colour bands of MarkView, given to new projects in turn.
+export const COLORS = ['#E5484D', '#F76B15', '#F5C518', '#30A46C', '#12A594', '#3E63DD', '#8E4EC6', '#D6409F']
+
+const nameOf = value => {
+  const name = typeof value === 'string' ? value.trim() : ''
+  if (!name || name.length > 80) throw new HttpError(400, 'A project name of 1 to 80 characters is required')
+  return name
+}
+
+/** The project id when it is the caller's, or null when none was chosen. */
+export async function ownedProject (pool, accountId, id) {
+  if (id === undefined || id === null || id === '') return null
+  const { rowCount } = await pool.query('SELECT 1 FROM project WHERE id = $1 AND account_id = $2', [String(id), accountId])
+  if (!rowCount) throw new HttpError(404, 'Unknown project')
+  return String(id)
+}
+
+export async function list (pool, accountId) {
+  const [projects, requests] = await Promise.all([
+    pool.query('SELECT id, name, color FROM project WHERE account_id = $1 ORDER BY name, created_at', [accountId]),
+    pool.query(`SELECT q.id, q.kind, q.url, q.name, q.status, q.error, q.project_id, q.created_at, d.name AS device
+                FROM repository_request q JOIN device d ON d.id = q.device_id
+                WHERE q.account_id = $1 ORDER BY q.created_at DESC LIMIT 20`, [accountId])
+  ])
+  return { projects: projects.rows, requests: requests.rows }
+}
+
+export async function create (pool, accountId, input) {
+  const id = newId('prj')
+  const { rows: [{ count }] } = await pool.query('SELECT count(*)::int AS count FROM project WHERE account_id = $1', [accountId])
+  await pool.query('INSERT INTO project (id, account_id, name, color) VALUES ($1,$2,$3,$4)',
+    [id, accountId, nameOf(input?.name), COLORS[count % COLORS.length]])
+  return { id }
+}
+
+export async function change (pool, accountId, id, input) {
+  const name = input?.name === undefined ? null : nameOf(input.name)
+  if (input?.color !== undefined && !COLORS.includes(input.color)) throw new HttpError(400, 'Unknown colour')
+  const done = await pool.query(
+    'UPDATE project SET name = coalesce($3, name), color = coalesce($4, color) WHERE id = $1 AND account_id = $2',
+    [id, accountId, name, input?.color ?? null])
+  if (!done.rowCount) throw new HttpError(404, 'Unknown project')
+  return { id }
+}
+
+/** Its repositories and records stay. They only stop belonging to a project. */
+export async function remove (pool, accountId, id) {
+  const done = await pool.query('DELETE FROM project WHERE id = $1 AND account_id = $2', [id, accountId])
+  if (!done.rowCount) throw new HttpError(404, 'Unknown project')
+  return { id }
+}
+
+export async function assign (pool, accountId, repositoryId, input) {
+  const projectId = await ownedProject(pool, accountId, input?.projectId)
+  const done = await pool.query(
+    `UPDATE repository r SET project_id = $3 FROM device d
+     WHERE r.id = $1 AND d.id = r.device_id AND d.account_id = $2`, [repositoryId, accountId, projectId])
+  if (!done.rowCount) throw new HttpError(404, 'Unknown repository')
+  return { projectId }
+}
+
+/** Ask one of the owner's computers to add a repository to its working folder. */
+export async function request (pool, accountId, input) {
+  const { rows: [device] } = await pool.query(
+    'SELECT id FROM device WHERE id = $1 AND account_id = $2 AND revoked_at IS NULL', [String(input?.deviceId ?? ''), accountId])
+  if (!device) throw new HttpError(404, 'Choose a paired computer')
+  const projectId = await ownedProject(pool, accountId, input?.projectId)
+  const kind = input?.kind === 'create' ? 'create' : 'clone'
+  const url = kind === 'clone' ? String(input?.url ?? '').trim() : null
+  if (kind === 'clone' && !isRepositoryAddress(url)) {
+    throw new HttpError(400, 'Use an https or ssh Git address without a password in it')
+  }
+  const name = String(input?.name ?? '').trim() || (url ? folderNameOf(url) : '')
+  if (!isFolderName(name)) throw new HttpError(400, 'The folder name may hold letters, digits, dot, dash and underscore')
+  const id = newId('repreq')
+  await pool.query(
+    'INSERT INTO repository_request (id, account_id, device_id, project_id, kind, url, name) VALUES ($1,$2,$3,$4,$5,$6,$7)',
+    [id, accountId, device.id, projectId, kind, url, name])
+  return { id }
+}
+
+export async function pending (pool, deviceId) {
+  const { rows } = await pool.query(
+    `SELECT id, kind, url, name FROM repository_request
+     WHERE device_id = $1 AND status = 'pending' ORDER BY created_at LIMIT 5`, [deviceId])
+  return { requests: rows }
+}
+
+/** The computer reports once. A repository it added joins the project that asked for it. */
+export async function finish (pool, deviceId, id, input) {
+  const error = input?.error ? String(input.error).slice(0, 1000) : null
+  const repositoryId = error ? null : String(input?.repositoryId ?? '')
+  if (!error) {
+    const { rowCount } = await pool.query('SELECT 1 FROM repository WHERE id = $1 AND device_id = $2', [repositoryId, deviceId])
+    if (!rowCount) throw new HttpError(400, 'This computer has not added that repository')
+  }
+  const { rows: [done] } = await pool.query(
+    `UPDATE repository_request SET status = $3, error = $4, repository_id = $5, finished_at = now()
+     WHERE id = $1 AND device_id = $2 AND status = 'pending' RETURNING project_id`,
+    [id, deviceId, error ? 'failed' : 'done', error, repositoryId])
+  if (done?.project_id && repositoryId) {
+    await pool.query('UPDATE repository SET project_id = $2 WHERE id = $1', [repositoryId, done.project_id])
+  }
+  return {}
+}

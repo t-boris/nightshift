@@ -81,14 +81,15 @@ function render () {
   $('unpair').disabled = Boolean(s.running)
 
   // Redrawn only on a change, so that a checkbox is not replaced under the pointer.
-  const folders = JSON.stringify([s.repositories, usable])
+  $('workspace-path').textContent = s.workspace ?? 'Not chosen'
+  const folders = JSON.stringify([s.repositories, usable, tools?.map(t => t.available)])
   if (folders !== drawnFolders) {
     drawnFolders = folders
     $('folders').replaceChildren(...(s.repositories.length
       ? s.repositories.map(folderRow)
-      : [el('li', { class: 'hint' }, 'No folder is permitted yet.')]))
+      : [el('li', { class: 'hint' }, s.workspace ? 'No Git repository in this folder yet.' : 'Choose a working folder.')]))
   }
-  $('add-folder').disabled = !usable
+  $('choose-workspace').disabled = !usable
 
   const kept = s.worktrees.filter(w => w.exists)
   $('worktrees').replaceChildren(...(kept.length
@@ -135,7 +136,8 @@ let drawnFolders = ''
 
 /** A folder with the places its material may be sent. An agent sending elsewhere is not started in it. */
 function folderRow (r) {
-  const allowed = r.destinations ?? ['openai']
+  const ready = (tools ?? []).filter(t => t.available).map(t => t.destination)
+  const allowed = r.destinations ?? (r.auto ? [...new Set(ready)] : ['openai'])
   const boxes = [...new Set([...Object.keys(DESTINATIONS), ...allowed])].map(name => {
     const box = el('input', { type: 'checkbox', checked: allowed.includes(name) })
     box.addEventListener('change', () => {
@@ -267,9 +269,9 @@ $('pair-with-code').addEventListener('click', async () => {
   // A revoked pairing is replaced by the new one for the same site.
   if (await run(['pair', $('pair-site').value.trim(), code])) $('pair-code').value = ''
 })
-$('add-folder').addEventListener('click', async () => {
+$('choose-workspace').addEventListener('click', async () => {
   const folder = await invoke('pick_folder')
-  if (folder) run(['repo', 'add', folder])
+  if (folder) run(['workspace', 'set', folder])
 })
 $('dictate').addEventListener('click', () => run(['record', 'start', '--space', $('space').value]))
 $('record-call').addEventListener('click', async () => {

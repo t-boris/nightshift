@@ -7,6 +7,7 @@ let selected = { workflow: null, run: null }
 let editing = null
 
 export function setup (helpers) { ui = helpers }
+export function reset () { selected = { workflow: null, run: null }; editing = null }
 
 const newKey = () => crypto.randomUUID()
 const send = (path, body = {}, method = 'POST', key) => ui.api(path,
@@ -192,14 +193,17 @@ function runView (run) {
 
 export async function renderFlows () {
   const { el, api, draw } = ui
-  const [{ workflows, runs }, { items }] = await Promise.all([api('/api/workflows'), api('/api/items')])
-  draw('flow-list', [workflows, runs, selected], () => {
+  const [{ workflows, runs }, listed] = await Promise.all([api('/api/workflows'), api('/api/items')])
+  const items = ui.overview().within(listed.items)
+  // Workflow definitions are shared. Runs and the items they can start on follow the project.
+  const shown = ui.overview().within(runs)
+  draw('flow-list', [workflows, shown, selected], () => {
     const row = (kind, id, text, badge) => el('li', { class: selected[kind] === id ? 'selected' : '' },
       el('button', { class: 'plain', onclick: () => { selected = { workflow: null, run: null, [kind]: id }; editing = null; ui.refresh() } }, text),
       badge && el('span', { class: 'badge' }, badge))
     $('flow-list').replaceChildren(
       el('h2', {}, 'Runs'),
-      el('ul', { class: 'item-list' }, runs.map(r => row('run', r.id, `${r.number}: ${r.item}`, r.awaits_owner ? 'needs you' : r.status))),
+      el('ul', { class: 'item-list' }, shown.map(r => row('run', r.id, `${r.number}: ${r.item}`, r.awaits_owner ? 'needs you' : r.status))),
       el('h2', {}, 'Workflows'),
       el('ul', { class: 'item-list' }, workflows.map(w => row('workflow', w.id, w.name, w.version ? `v${w.version}` : 'draft'))),
       form('new-workflow', 'Create', [

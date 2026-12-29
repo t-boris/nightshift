@@ -3,8 +3,9 @@
 const GROUPS = { task: 'task', agent: 'agent', computer: 'computer', project: 'project', item: 'item' }
 const COUNTERS = ['totalTokens', 'input', 'cacheRead', 'cacheWrite', 'output', 'reasoning', 'requests']
 
-export async function usage (pool, accountId, { group = 'project', key } = {}) {
+export async function usage (pool, accountId, { group = 'project', key, project } = {}) {
   const column = GROUPS[group] ?? 'project'
+  const scope = project || null
   const { rows } = await pool.query(
     `SELECT a.id AS attempt_id, a.generation, a.mode, a.agent, a.state, a.reason, a.cost, coalesce(a.result->>'status', a.state) AS outcome,
        a.result->'usage' AS usage, a.created_at,
@@ -15,7 +16,7 @@ export async function usage (pool, accountId, { group = 'project', key } = {}) {
        w.id AS item_id, w.title AS item_title
      FROM attempt a JOIN task t ON t.id = a.task_id JOIN device d ON d.id = a.device_id
      JOIN repository r ON r.id = t.repository_id LEFT JOIN work_item w ON w.id = t.work_item_id
-     WHERE t.account_id = $1 ORDER BY a.created_at DESC`, [accountId])
+     WHERE t.account_id = $1 AND ($2::text IS NULL OR r.project_id = $2) ORDER BY a.created_at DESC`, [accountId, scope])
 
   // Readings of transcripts use an agent too (F42).
   const { rows: readings } = await pool.query(
@@ -25,7 +26,7 @@ export async function usage (pool, accountId, { group = 'project', key } = {}) {
        d.name AS computer, 'Discovery: ' || v.title AS project, NULL AS item_id, NULL AS item_title
      FROM analysis a JOIN source s ON s.id = a.source_id JOIN discovery v ON v.id = s.discovery_id
      LEFT JOIN device d ON d.id = a.device_id
-     WHERE v.account_id = $1 AND a.usage IS NOT NULL`, [accountId])
+     WHERE v.account_id = $1 AND a.usage IS NOT NULL AND ($2::text IS NULL OR v.project_id = $2)`, [accountId, scope])
   rows.push(...readings)
   rows.sort((a, b) => b.created_at - a.created_at)
 
