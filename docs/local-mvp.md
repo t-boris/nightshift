@@ -184,3 +184,31 @@ What the check proves is limited: the agent asks before shell commands and obeys
 ```json
 { "mcpServers": { "nightshift": { "command": "node", "args": ["/path/to/nightshift/executor/cli.mjs", "mcp"] } } }
 ```
+
+## From a work item to a merged change
+
+1. **Work items** → create a feature or bug with acceptance criteria. A criterion may declare a check command. **Mark ready**.
+2. **Start an implementation task**. Answer the agent's questions. The result of the test command becomes evidence for every criterion of the item.
+3. If the check fails, write a follow-up in the task. The first failure stays in the item.
+4. In the task, **Review and merge** shows the exact revision, its base and a risk level with reasons. Approving needs a passing check and an unmoved base. A high risk change needs a note.
+5. **Squash and merge** writes one commit with exactly the reviewed files onto your default branch. NightShift fast-forwards your checkout and refuses when that would overwrite uncommitted work.
+6. Move the item through **checking**, **review** and **done**. Each step says what is still missing. A finished command never moves an item by itself.
+
+If the base moved, **Refresh from the base** merges it into the task branch, runs the check again and requires a new review. A conflict is reported and changes nothing.
+
+Other operations:
+
+- **Run check** runs a criterion's command on an exact revision without an agent. A command that cannot start or times out is recorded as blocked, not failed. **Make a bug** turns a failed check into a bug whose criterion is that check.
+- **Investigate only** in the launch form asks a question without a test. Link the task to a work item later.
+- An accepted **decision** is committed to `docs/decisions/` by the computer, at once or when it next connects. It is shown as saved until the commit exists. Different content already at that path is never overwritten.
+- **Usage** shows tokens, run time and time waiting for you per project, work item, task, agent or computer, down to single attempts. A missing reading is shown as unknown, never as zero.
+
+## Checkpoints and pushing
+
+The task branch is committed after the agent's edit and at the end. During a long edit the files are also saved every five minutes (`NIGHTSHIFT_CHECKPOINT_SECONDS`) under `refs/nightshift/checkpoints/<attempt>`. Nothing is pushed unless you authorize one remote for the folder:
+
+```sh
+npm run executor -- repo push /path/to/repository origin
+```
+
+Task branches, checkpoints, merges and decisions then go there, and each push is confirmed by reading the remote. A remote of that name that later points elsewhere is not written to. `worktree discard <attempt> --yes` is the only command that deletes a task branch.

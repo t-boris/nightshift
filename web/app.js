@@ -1,4 +1,6 @@
 // Cockpit (F55): one screen to launch, answer approvals, cancel and inspect. State lives in the service.
+import * as work from './work.js'
+
 const $ = id => document.getElementById(id)
 const DRAFT = 'nightshift.draft'
 const POLL_MS = 1500
@@ -45,7 +47,16 @@ async function api (path, { method = 'GET', body, headers = {} } = {}) {
 function draw (key, data, build) {
   const signature = JSON.stringify(data)
   if (rendered[key] === signature) return
+  // What the owner is typing survives a redraw.
+  const kept = [...document.querySelectorAll('[data-keep]')]
+    .map(node => ({ name: node.dataset.keep, value: node.value, focused: node === document.activeElement }))
   build()
+  for (const { name, value, focused } of kept) {
+    const node = document.querySelector(`[data-keep="${CSS.escape(name)}"]`)
+    if (!node || !value) continue
+    node.value = value
+    if (focused) node.focus()
+  }
   // Remembered only after it succeeded, so that a failed redraw is tried again.
   rendered[key] = signature
 }
@@ -57,6 +68,9 @@ function show (signedIn) {
   $('pair-approval').hidden = !signedIn || view !== 'pair'
   $('sign-out').hidden = !signedIn
   $('open-account').hidden = !signedIn
+  $('items').hidden = !signedIn || view !== 'items'
+  $('usage').hidden = !signedIn || view !== 'usage'
+  $('views').hidden = !signedIn
   $('open-account').textContent = view === 'account' ? 'Back to work' : 'Account'
 }
 
@@ -72,7 +86,12 @@ async function refresh () {
     if (arrived && view !== 'pair') await showPairing(arrived)
     show(true)
     renderOverview()
-    if (selected) renderTask(await api(`/api/tasks/${selected}`))
+    if (view === 'items') await work.renderItems()
+    if (view === 'usage') await work.renderUsage()
+    if (view === 'work' && selected) {
+      const [task, { items }] = await Promise.all([api(`/api/tasks/${selected}`), api('/api/items')])
+      renderTask(task, items)
+    }
     $('connection').textContent = ''
   } catch (error) {
     if (error.status === 401) return showLogin()
@@ -261,6 +280,7 @@ function resend (task) {
       body: {
         repositoryId: task.repository_id, instruction: task.instruction,
         testCommand: task.test_command, baseRef: task.base_ref,
+        ...(task.mode === 'investigate' ? { mode: 'investigate' } : {}),
         ...(task.agent === 'codex' ? {} : { agent: task.agent })
       }
     })
@@ -278,6 +298,7 @@ function eventLine ({ kind, body, disposition }) {
     approval_requested: 'Approval requested',
     approval_resolved: d.applied ? 'Decision delivered to the agent' : 'Decision or question was no longer valid',
     test_started: `Running: ${d.command}`,
+    checkpoint: `Checkpoint ${d.commit?.slice(0, 10)}${d.pushed ? d.pushed.ok ? `, pushed to ${d.pushed.remote}` : `, push failed: ${d.pushed.error}` : ''}`,
     test_finished: `Test exited with code ${d.exitCode}`,
     worktree_removed: 'The worktree was removed from the computer. The task branch is kept'
   }[kind] ?? kind
@@ -315,17 +336,16 @@ function resultView (attempt) {
     result.diffTruncated && el('p', { class: 'note' }, 'The diff is truncated. Inspect the branch for the rest.'))
 }
 
-function renderTask (task) {
-  draw('detail', [task, overview.devices.map(d => [d.online, d.accepting])], () => {
-    // A follow-up being typed survives the redraw.
-    const draft = $('follow-up-text')?.value ?? ''
-    const draftFor = $('follow-up')?.dataset.task
+function renderTask (task, items) {
+  draw('detail', [task, items, overview.devices.map(d => [d.online, d.accepting])], () => {
     const attempt = task.attempts.at(-1)
     const pending = task.approvals.filter(a => a.status === 'pending')
     $('detail').replaceChildren(
       el('h2', {}, `Task #${task.number} `, el('span', { class: `badge ${task.status}` }, task.status)),
       el('p', { class: 'instruction' }, task.instruction),
-      el('p', {}, `${task.repository} · test: `, el('code', {}, task.test_command)),
+      el('p', {}, `${task.repository} · `, task.test_command
+        ? ['test: ', el('code', {}, task.test_command)]
+        : task.mode === 'investigate' ? 'investigation' : 'publishes a decision'),
       el('p', {}, el('small', {}, `Request ID ${task.request_key} · ${new Date(task.created_at).toLocaleString()}`)),
       ...[
         task.status_reason && el('p', { class: 'note' }, task.status_reason),
@@ -339,7 +359,9 @@ function renderTask (task) {
             class: 'danger', onclick: () => act(() => api(`/api/tasks/${task.id}/cancel`, { method: 'POST' }))
           }, 'Cancel task'),
           el('button', { class: 'plain', onclick: () => resend(task) }, 'Resend same request')),
-        followUpForm(task, draftFor === task.id ? draft : ''),
+        work.linkSection(task, items),
+        work.changeSection(task),
+        followUpForm(task),
         resultView(attempt),
         task.events.length > 0 && historyView(task)
       ].filter(Boolean))
@@ -432,11 +454,12 @@ $('have-invitation').addEventListener('click', () => {
   renderLogin()
 })
 
-function followUpForm (task, draft) {
+function followUpForm (task) {
   if (ACTIVE.includes(task.status) || task.status === 'cancelling' || !task.attempts.length) return null
+  if (task.integrated_commit || (task.mode !== 'change' && task.mode !== 'investigate')) return null
   const input = el('textarea', { id: 'follow-up-text', rows: 3, required: true, maxlength: 20000,
+    'data-keep': `follow-up.${task.id}`,
     placeholder: task.status === 'succeeded' ? 'Ask for a change to this result' : 'Say what to correct' })
-  input.value = draft
   const choices = agentChoices(task.repository_id)
   const agent = el('select', { id: 'follow-up-agent' }, choices.map(a =>
     el('option', { value: a.id }, a.blocked ? `${a.name} (blocked)` : a.name)))
@@ -467,11 +490,12 @@ function historyView (task) {
   const sections = []
   let generation = 0
   const instructions = [{ body: task.instruction, after_generation: 0, created_at: task.created_at }, ...task.messages]
+  const LABELS = { refresh: 'Refresh from the base', merge: 'Merge' }
   for (const [index, instruction] of instructions.entries()) {
     const until = instructions[index + 1]?.after_generation ?? Infinity
     const attempts = task.attempts.filter(a => a.generation > instruction.after_generation && a.generation <= until)
     sections.push(el('li', { class: 'instruction-entry' },
-      el('strong', {}, index ? 'Follow-up' : 'Instruction'),
+      el('strong', {}, index ? LABELS[instruction.mode] ?? 'Follow-up' : 'Instruction'),
       el('small', {}, new Date(instruction.created_at).toLocaleString()),
       el('p', { class: 'instruction' }, instruction.body),
       attempts.map(attempt => {
@@ -651,7 +675,8 @@ $('task-form').addEventListener('submit', async event => {
     instruction: $('instruction').value.trim(),
     testCommand: $('test-command').value.trim(),
     baseRef: $('base-ref').value.trim() || null,
-    agent: $('agent').value
+    agent: $('agent').value,
+    ...($('investigate').checked ? { mode: 'investigate', testCommand: null } : {})
   }
   const signature = JSON.stringify(body)
   let draft = JSON.parse(localStorage.getItem(DRAFT) ?? 'null')
@@ -667,6 +692,25 @@ $('task-form').addEventListener('submit', async event => {
       ? error.message
       : 'Not confirmed. Submit again: the same request ID is reused'
   }
+})
+
+$('investigate').addEventListener('change', () => {
+  $('test-label').hidden = $('investigate').checked
+  $('test-command').required = !$('investigate').checked
+})
+
+function open (next) {
+  view = next
+  // Each view redraws when it is shown again.
+  for (const key of ['item-list', 'item-detail', 'usage', 'detail']) delete rendered[key]
+  refresh()
+}
+for (const button of $('views').querySelectorAll('button')) button.addEventListener('click', () => open(button.dataset.view))
+
+work.setup({
+  el, api, act, draw, refresh, open, agentChoices,
+  overview: () => overview,
+  openTask: id => { view = 'work'; delete rendered.detail; select(id) }
 })
 
 $('repository').addEventListener('change', renderAgents)

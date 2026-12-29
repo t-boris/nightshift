@@ -1,0 +1,95 @@
+// Review of an exact revision, refresh after a moved base and integration (F36, F60, F61).
+import { newId } from '../shared/protocol.mjs'
+import { transaction } from './db.mjs'
+import { HttpError } from './errors.mjs'
+import { assessRisk } from './risk.mjs'
+import { FINISHED, queueAttempt } from './tasks.mjs'
+
+/** The task with its newest changed revision, locked, when nothing is running for it. */
+async function change (db, accountId, taskId) {
+  const { rows: [task] } = await db.query(
+    `SELECT t.*, r.head_commit, r.default_branch, r.removed_at, d.revoked_at FROM task t
+     JOIN repository r ON r.id = t.repository_id JOIN device d ON d.id = r.device_id
+     WHERE t.id = $1 AND t.account_id = $2 FOR UPDATE OF t`, [taskId, accountId])
+  if (!task) throw new HttpError(404, 'Unknown task')
+  if (task.mode !== 'change') throw new HttpError(409, 'Only a change can be reviewed and merged')
+  if (!FINISHED.includes(task.status)) throw new HttpError(409, 'The task has not ended yet')
+  if (task.revoked_at || task.removed_at) throw new HttpError(409, 'The computer or folder is no longer permitted')
+  const { rows: [attempt] } = await db.query(
+    `SELECT * FROM attempt WHERE task_id = $1 AND mode IN ('change','refresh') AND result->>'headCommit' IS NOT NULL
+     ORDER BY generation DESC LIMIT 1`, [taskId])
+  if (!attempt) throw new HttpError(409, 'There is no result to review')
+  return { task, attempt, head: attempt.result.headCommit, base: attempt.base_commit }
+}
+
+const requireCurrentBase = (task, base) => {
+  if (task.head_commit !== base) {
+    throw new HttpError(409, `${task.default_branch} has moved since this change was made. Refresh it first`)
+  }
+}
+
+export async function review (pool, accountId, taskId, input) {
+  const verdict = input?.verdict
+  if (verdict !== 'approved' && verdict !== 'changes_requested') throw new HttpError(400, 'A verdict is required')
+  const note = String(input?.note ?? '').trim().slice(0, 4000)
+  return transaction(pool, async db => {
+    const { task, attempt, head, base } = await change(db, accountId, taskId)
+    // The verdict is about what the reviewer saw, not about whatever is newest now.
+    if (input?.headCommit !== head) throw new HttpError(409, 'The change was amended. Reload and review it again')
+    if (task.integrated_commit) throw new HttpError(409, 'This change is already integrated')
+    const risk = assessRisk(attempt.result)
+    if (verdict === 'approved') {
+      if (attempt.result.test?.exitCode !== 0) throw new HttpError(409, 'The check did not pass on this revision')
+      requireCurrentBase(task, base)
+      if (risk.level === 'high' && !note) throw new HttpError(400, 'A high risk change needs a note on what you checked')
+    }
+    await db.query(
+      `INSERT INTO review (id, task_id, attempt_id, head_commit, base_commit, verdict, note, risk)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, [newId('rev'), taskId, attempt.id, head, base, verdict, note, risk])
+    return { verdict, risk }
+  })
+}
+
+/** Bring the moved base into the task branch and run the check again. The old review no longer applies. */
+export async function refresh (pool, accountId, taskId) {
+  return transaction(pool, async db => {
+    const { task, head, base } = await change(db, accountId, taskId)
+    if (task.integrated_commit) throw new HttpError(409, 'This change is already integrated')
+    if (task.head_commit === base) throw new HttpError(409, 'The base has not moved')
+    await queueAttempt(db, task, {
+      requestKey: `refresh-${head.slice(0, 20)}-${task.generation}`,
+      body: `Bring ${task.default_branch} into the task branch`,
+      mode: 'refresh',
+      data: {}
+    })
+    return {}
+  })
+}
+
+/** Squash the approved revision onto the reviewed base. The computer checks both again before writing. */
+export async function merge (pool, accountId, taskId) {
+  return transaction(pool, async db => {
+    const { task, head, base, attempt } = await change(db, accountId, taskId)
+    if (task.integrated_commit) return { integratedCommit: task.integrated_commit }
+    const { rows: [latest] } = await db.query(
+      'SELECT verdict, head_commit, base_commit FROM review WHERE task_id = $1 ORDER BY created_at DESC LIMIT 1', [taskId])
+    if (!latest || latest.verdict !== 'approved' || latest.head_commit !== head || latest.base_commit !== base) {
+      throw new HttpError(409, 'This revision has no approved review')
+    }
+    requireCurrentBase(task, base)
+    if (!attempt.result.files?.length) throw new HttpError(409, 'There is nothing to merge')
+    const subject = task.instruction.split('\n')[0].slice(0, 70)
+    await queueAttempt(db, task, {
+      requestKey: `merge-${head.slice(0, 20)}-${task.generation}`,
+      body: `Merge into ${task.default_branch}`,
+      mode: 'merge',
+      data: {
+        head,
+        base,
+        branch: attempt.branch,
+        message: `${subject}\n\nNightShift task ${task.number}, reviewed at ${head}.\n`
+      }
+    })
+    return {}
+  })
+}

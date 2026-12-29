@@ -11,6 +11,11 @@
     <h1>NightShift</h1>
     <span id="connection" role="status"></span>
     <span id="notice" role="status"></span>
+    <nav id="views" hidden>
+      <button class="plain" data-view="work">Tasks</button>
+      <button class="plain" data-view="items">Work items</button>
+      <button class="plain" data-view="usage">Usage</button>
+    </nav>
     <a href="/gallery.html">Design gallery</a>
     <button id="open-account" class="plain" hidden>Account</button>
     <button id="sign-out" class="plain" hidden>Sign out</button>
@@ -53,6 +58,13 @@
 
   <main id="account" hidden></main>
 
+  <main id="items" hidden>
+    <aside id="item-list"></aside>
+    <article id="item-detail"></article>
+  </main>
+
+  <main id="usage" hidden></main>
+
   <main id="app" hidden>
     <aside>
       <section>
@@ -70,7 +82,8 @@
           <label>Agent <select id="agent" required></select></label>
           <p id="agent-note" class="note" hidden></p>
           <label>Task <textarea id="instruction" rows="4" required maxlength="20000"></textarea></label>
-          <label>Test command <input id="test-command" required maxlength="2000" placeholder="npm test"></label>
+          <label class="check"><input id="investigate" type="checkbox"> Investigate only: answer a question, no test</label>
+          <label id="test-label">Test command <input id="test-command" required maxlength="2000" placeholder="npm test"></label>
           <label>Base ref <input id="base-ref" maxlength="200" placeholder="current HEAD"></label>
           <button>Launch</button>
           <p id="task-error" class="error" role="alert"></p>

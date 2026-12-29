@@ -2,7 +2,7 @@
 type: feature
 id: f59-automatic-checkpoints-cancellation-and-handoff
 title: P1.10 · F59 Automatic checkpoints, cancellation and handoff
-status: backlog
+status: in-progress
 owner: Boris Tsekinovsky
 created: 2026-12-29
 provenance: Created by an AI agent through MarkView from NS-17B · NS-17C · NS-17D · V19 · V22 · docs/architecture/workflows.md

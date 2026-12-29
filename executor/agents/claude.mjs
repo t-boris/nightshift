@@ -15,6 +15,7 @@ const usageOf = result => result?.usage && {
   cacheWrite: result.usage.cache_creation_input_tokens ?? 0,
   output: result.usage.output_tokens ?? 0,
   reasoning: result.usage.output_tokens_details?.thinking_tokens ?? 0,
+  ...(typeof result.num_turns === 'number' ? { requests: result.num_turns } : {}),
   totalTokens: (result.usage.input_tokens ?? 0) + (result.usage.cache_read_input_tokens ?? 0) +
     (result.usage.cache_creation_input_tokens ?? 0) + (result.usage.output_tokens ?? 0),
   ...(typeof result.total_cost_usd === 'number' ? { reportedCostUsd: result.total_cost_usd } : {}),

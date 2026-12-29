@@ -20,6 +20,9 @@ export function createSession ({ cwd, resume, hooks }) {
   let threadId
   let turnId
   let usage = null
+  // A resumed thread reports totals that include earlier attempts, so they are measured from where this one began.
+  let before = null
+  let requests = 0
   let summary = ''
   let settled = false
   let resolveTurn
@@ -56,7 +59,11 @@ export function createSession ({ cwd, resume, hooks }) {
         hooks.progress({ type: 'file_change', status: item.status, text: (item.changes ?? []).map(c => c.path).join('\n') })
       }
     } else if (method === 'thread/tokenUsage/updated') {
-      usage = params.tokenUsage?.total ?? null
+      const { total, last } = params.tokenUsage ?? {}
+      if (!total || total.totalTokens === usage?.totalTokens) return
+      before ??= Object.fromEntries(Object.entries(total).map(([key, value]) => [key, value - (last?.[key] ?? value)]))
+      usage = total
+      requests += 1
     }
   }
 
@@ -111,7 +118,8 @@ export function createSession ({ cwd, resume, hooks }) {
       if (early?.id === turnId) settle(early.outcome)
       if (cancelled) codex.request('turn/interrupt', { threadId, turnId }).catch(() => {})
       const outcome = await completed
-      return { ...outcome, session: threadId, usage: usageOf(usage), summary }
+      const own = usage && Object.fromEntries(Object.entries(usage).map(([key, value]) => [key, value - (before[key] ?? 0)]))
+      return { ...outcome, session: threadId, usage: own && { ...usageOf(own), requests }, summary }
     },
     cancel () {
       cancelled = true

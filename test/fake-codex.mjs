@@ -27,6 +27,11 @@ function turn (turnId, text) {
     return
   }
   if (text.startsWith('crash')) return process.exit(7)
+  // A further change with no question, so that a reviewed revision can be amended.
+  if (text.startsWith('amend')) {
+    writeFileSync(join(cwd, 'notes.txt'), `${text.split('\n')[0]}\n`)
+    return complete(turnId, 'completed')
+  }
   approvalHandler = decision => {
     if (decision === 'accept') fix()
     notify('item/completed', { threadId, item: { id: 'i2', type: 'agentMessage', text: `Decision was ${decision}` } })

@@ -2,7 +2,7 @@
 type: feature
 id: f18-persistent-sessions-and-investigation-handoff
 title: P1.06 · F18 Persistent sessions and investigation handoff
-status: backlog
+status: in-progress
 owner: Boris Tsekinovsky
 created: 2026-12-29
 provenance: Created by an AI agent through MarkView from NS-06B · V26 · docs/architecture/exploration.md
