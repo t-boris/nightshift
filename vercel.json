@@ -1,6 +1,8 @@
 {
-  "regions": [
-    "iad1"
-  ],
-  "outputDirectory": "public"
+  "regions": ["iad1"],
+  "outputDirectory": "public",
+  "functions": {
+    "api/server.js": { "maxDuration": 300, "includeFiles": "{web/**,db/migrations/**}" }
+  },
+  "rewrites": [{ "source": "/(.*)", "destination": "/api/server" }]
 }

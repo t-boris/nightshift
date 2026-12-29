@@ -1,7 +1,6 @@
 **
 !package.json
 !package-lock.json
-!api/health.js
 !scripts/local.mjs
 !scripts/setup-secret.mjs
 !server/*.mjs

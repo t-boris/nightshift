@@ -2,7 +2,37 @@
 
 [Implementation plan](backlog.md) · [Design gallery](gallery.html) · [Executor transport](executor-protocol.md) · [Протокол на русском](executor-protocol.ru.md)
 
-**Current state.** The repository runs the [local MVP](local-mvp.md) and the design gallery. For Vercel it contains only a minimal entry page and the database readiness handler. Account creation, production workflows, remote agent execution, recording and the full F17 exercise are backlog items. The cloud resources have been provisioned. No product release has been published.
+**Current state.** The repository runs the [local MVP](local-mvp.md) and the same service on Vercel with Neon at [nightshift-wheat-theta.vercel.app](https://nightshift-wheat-theta.vercel.app). The design gallery is local only.
+
+## Releasing to Vercel
+
+The whole service is one function (`api/server.js`, 300 s, iad1). `.vercelignore` is an allowlist. The function never migrates: it stays unready until the database has its revision, and it accepts later revisions so a rolled back release keeps working.
+
+```sh
+# 1. Preview: its own Neon branch `preview` and a Preview-only DATABASE_URL, synthetic data only.
+MIGRATION_DATABASE_URL="$(neonctl connection-string preview --project-id <id> --role-name neondb_owner --database-name neondb)" \
+  node scripts/migrate.mjs nightshift_runtime
+vercel deploy --target=preview --env NIGHTSHIFT_REVISION="$(git rev-parse --short HEAD)"
+vercel curl /api/health --deployment <url>
+
+# 2. Production: migrate with the owner role, deploy, compare the served revision.
+MIGRATION_DATABASE_URL="$(neonctl connection-string main --project-id <id> --role-name neondb_owner --database-name neondb)" \
+  node scripts/migrate.mjs nightshift_runtime
+vercel deploy --prod --env NIGHTSHIFT_REVISION="$(git rev-parse --short HEAD)"
+curl https://<domain>/api/version
+
+# Back to the previous release, and forward again.
+vercel rollback <previous deployment url>
+vercel promote <newer deployment url>
+
+# The first account: a one-time secret, printed to your terminal and not to the host logs.
+DATABASE_URL="$(neonctl connection-string main --project-id <id> --role-name nightshift_runtime --database-name neondb --pooled)" \
+  node scripts/setup-secret.mjs
+```
+
+Migrations must only add, so that the previous release keeps serving after them.
+
+A connected computer holds its WebSocket in one function instance and reconnects when the instance reaches its time limit. That instance checks the database every second, so **Neon does not suspend while a computer is connected**. Watch the compute hours of the plan, or pause the computer when you do not need it.
 
 ## Local Docker Compose
 
