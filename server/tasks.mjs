@@ -64,6 +64,44 @@ export async function submitTask (pool, accountId, requestKey, input) {
   })
 }
 
+const FINISHED = ['succeeded', 'failed', 'cancelled', 'interrupted']
+
+/**
+ * Add an instruction to a task that has ended. It runs as a new attempt on the same branch,
+ * so the earlier result and the correction stay in one history.
+ */
+export async function followUp (pool, accountId, taskId, requestKey, input) {
+  if (typeof requestKey !== 'string' || !/^[A-Za-z0-9_-]{8,100}$/.test(requestKey)) {
+    throw new HttpError(400, 'An Idempotency-Key header of 8 to 100 characters is required')
+  }
+  const body = text(input?.instruction, 'Instruction', 20000)
+  const hash = sha256(body)
+  return transaction(pool, async db => {
+    const { rows: [task] } = await db.query(
+      `SELECT t.status, t.generation, r.removed_at, d.revoked_at FROM task t
+       JOIN repository r ON r.id = t.repository_id JOIN device d ON d.id = r.device_id
+       WHERE t.id = $1 AND t.account_id = $2 FOR UPDATE OF t`, [taskId, accountId])
+    if (!task) throw new HttpError(404, 'Unknown task')
+    const { rows: [known] } = await db.query(
+      'SELECT request_hash FROM task_message WHERE task_id = $1 AND request_key = $2', [taskId, requestKey])
+    if (known) {
+      if (known.request_hash !== hash) throw new HttpError(409, 'This request key was already used with different content')
+      return { existing: true }
+    }
+    if (!FINISHED.includes(task.status)) throw new HttpError(409, 'The task has not ended yet')
+    if (task.revoked_at || task.removed_at) {
+      throw new HttpError(409, 'The computer or folder of this task is no longer permitted')
+    }
+    await db.query(
+      `INSERT INTO task_message (id, task_id, account_id, request_key, request_hash, body, after_generation)
+       VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+      [newId('msg'), taskId, accountId, requestKey, hash, body, task.generation])
+    await db.query(`UPDATE task SET status = 'waiting', status_reason = NULL, cancel_requested_at = NULL,
+      updated_at = now() WHERE id = $1`, [taskId])
+    return { existing: false }
+  })
+}
+
 export async function cancelTask (pool, accountId, taskId) {
   return transaction(pool, async db => {
     const { rows: [task] } = await db.query('SELECT status FROM task WHERE id = $1 AND account_id = $2 FOR UPDATE',
@@ -210,7 +248,7 @@ export async function taskDetail (pool, accountId, taskId) {
      FROM task t JOIN repository r ON r.id = t.repository_id WHERE t.id = $1 AND t.account_id = $2`,
     [taskId, accountId])
   if (!task) throw new HttpError(404, 'Unknown task')
-  const [attempts, approvals, events] = await Promise.all([
+  const [attempts, approvals, events, messages] = await Promise.all([
     pool.query(`SELECT id, generation, state, invocation_id, thread_id, turn_id, branch, base_commit, worktree,
                   result, created_at, finished_at FROM attempt WHERE task_id = $1 ORDER BY generation`, [taskId]),
     pool.query(`SELECT a.id, a.question, a.revision, a.kind, a.detail, a.status, a.decision, a.applied, a.created_at
@@ -218,7 +256,38 @@ export async function taskDetail (pool, accountId, taskId) {
     pool.query(`SELECT e.seq, e.kind, e.body, e.disposition, e.received_at FROM event e
                 JOIN attempt p ON p.id = e.attempt_id AND p.device_id = e.device_id
                 JOIN device d ON d.id = e.device_id
-                WHERE p.task_id = $1 AND e.seq <= d.events_through AND e.kind <> 'finished' ORDER BY e.seq`, [taskId])
+                WHERE p.task_id = $1 AND e.seq <= d.events_through AND e.kind <> 'finished' ORDER BY e.seq`, [taskId]),
+    pool.query('SELECT id, body, after_generation, created_at FROM task_message WHERE task_id = $1 ORDER BY created_at, id',
+      [taskId])
   ])
-  return { ...task, attempts: attempts.rows, approvals: approvals.rows, events: events.rows }
+  // Whether the computer that holds the task can be heard now. Without it, a status is only the last one confirmed.
+  const { rows: [computer] } = await pool.query(
+    `SELECT d.name, coalesce(d.connected_until > now(), false) AND d.revoked_at IS NULL AS online, d.last_seen_at
+     FROM repository r JOIN device d ON d.id = r.device_id WHERE r.id = $1`, [task.repository_id])
+  return {
+    ...task, computer, attempts: attempts.rows, approvals: approvals.rows, events: events.rows, messages: messages.rows
+  }
+}
+
+/** Older tasks, newest first, optionally matching words in an instruction. */
+export async function searchTasks (pool, accountId, { before, query } = {}) {
+  const words = String(query ?? '').trim().slice(0, 200)
+  const pattern = `%${words.replace(/[\\%_]/g, '\\$&')}%`
+  const { rows } = await pool.query(
+    `SELECT t.id, t.number, t.instruction, t.status, t.created_at, r.name AS repository, 0 AS pending_approvals
+     FROM task t JOIN repository r ON r.id = t.repository_id
+     WHERE t.account_id = $1 AND ($2::bigint IS NULL OR t.number < $2)
+       AND ($3 = '' OR t.instruction ILIKE $4
+         OR EXISTS (SELECT 1 FROM task_message m WHERE m.task_id = t.id AND m.body ILIKE $4))
+     ORDER BY t.number DESC LIMIT 100`,
+    [accountId, /^\d+$/.test(before ?? '') ? before : null, words, pattern])
+  return { tasks: rows }
+}
+
+/** Everything the account's tasks recorded, for its owner to keep. */
+export async function exportHistory (pool, accountId) {
+  const { rows } = await pool.query('SELECT id FROM task WHERE account_id = $1 ORDER BY number', [accountId])
+  const tasks = []
+  for (const { id } of rows) tasks.push(await taskDetail(pool, accountId, id))
+  return { exportedAt: new Date().toISOString(), tasks }
 }

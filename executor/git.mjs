@@ -31,6 +31,25 @@ export async function createWorktree ({ repository, directory, branch, baseRef }
 
 const readLink = directory => readFileSync(join(directory, '.git'), 'utf8')
 
+/**
+ * The worktree for a follow-up: the earlier one when it is still intact, otherwise a new one on the same branch.
+ * Only NightShift's own task branches are continued.
+ */
+export async function continueWorktree ({ repository, directory, branch, baseCommit, previous }) {
+  if (!/^nightshift\/task-[a-z0-9-]+$/.test(branch) || !/^[0-9a-f]{40,64}$/.test(baseCommit)) {
+    throw new Error('The earlier task branch is not one NightShift created')
+  }
+  if (previous && previous.branch === branch && existsSync(previous.directory)) {
+    assertIntact(previous)
+    const current = await git(previous.directory, ['rev-parse', '--abbrev-ref', 'HEAD'])
+    if (current !== branch) throw new Error(`The earlier worktree is no longer on ${branch}`)
+    return previous
+  }
+  await git(repository, ['rev-parse', '--verify', '--end-of-options', `refs/heads/${branch}`])
+  await git(repository, ['worktree', 'add', directory, branch])
+  return { directory: realpathSync(directory), branch, baseCommit, link: readLink(directory) }
+}
+
 /** The worktree link decides which Git configuration applies. Refuse to use it if the task changed it. */
 function assertIntact (worktree) {
   if (!existsSync(worktree.directory) || readLink(worktree.directory) !== worktree.link) {

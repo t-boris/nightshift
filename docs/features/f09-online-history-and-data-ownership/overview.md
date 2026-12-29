@@ -2,7 +2,7 @@
 type: feature
 id: f09-online-history-and-data-ownership
 title: P1.02 · F09 Online history and data ownership
-status: backlog
+status: in-progress
 owner: Boris Tsekinovsky
 created: 2026-12-29
 provenance: Created by an AI agent through MarkView from NS-08A · NS-08C · V26 · docs/architecture/storage.md

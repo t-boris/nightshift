@@ -57,3 +57,6 @@ strong.code { font: 600 1.2rem ui-monospace, monospace; letter-spacing: .15em; }
 #account ul { padding-left: 1.2rem; }
 #account li { margin-bottom: .4rem; }
 .device { margin-bottom: .8rem; }
+.history { list-style: none; padding: 0; }
+.instruction-entry { border-left: 3px solid var(--line); padding-left: .8rem; margin-bottom: 1rem; }
+.instruction-entry small { display: block; }

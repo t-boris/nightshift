@@ -263,6 +263,21 @@ export async function createApp ({
       channel.tick()
       return json(response, result.existing ? 200 : 201, result)
     }
+    if (path === '/api/tasks' && method === 'GET') {
+      const search = new URL(request.url, 'http://localhost').searchParams
+      return json(response, 200, await tasks.searchTasks(pool, account,
+        { before: search.get('before'), query: search.get('q') }))
+    }
+    if (path === '/api/export' && method === 'GET') {
+      response.setHeader('Content-Disposition', 'attachment; filename="nightshift-history.json"')
+      return json(response, 200, await tasks.exportHistory(pool, account))
+    }
+    if ((match = path.match(/^\/api\/tasks\/([\w-]+)\/follow-ups$/)) && method === 'POST') {
+      const result = await tasks.followUp(pool, account, match[1], request.headers['idempotency-key'],
+        await readBody(request))
+      channel.tick()
+      return json(response, result.existing ? 200 : 201, result)
+    }
     if ((match = path.match(/^\/api\/tasks\/([\w-]+)$/)) && method === 'GET') {
       return json(response, 200, await tasks.taskDetail(pool, account, match[1]))
     }

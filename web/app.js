@@ -45,8 +45,9 @@ async function api (path, { method = 'GET', body, headers = {} } = {}) {
 function draw (key, data, build) {
   const signature = JSON.stringify(data)
   if (rendered[key] === signature) return
-  rendered[key] = signature
   build()
+  // Remembered only after it succeeded, so that a failed redraw is tried again.
+  rendered[key] = signature
 }
 
 function show (signedIn) {
@@ -75,6 +76,7 @@ async function refresh () {
     $('connection').textContent = ''
   } catch (error) {
     if (error.status === 401) return showLogin()
+    if (!error.status) console.error(`${error.name}: ${error.message}\n${error.stack}`)
     // Keep the last confirmed view and say that it may be stale.
     $('connection').textContent = error.status === 404 ? error.message : 'Service unreachable. Showing the last saved view'
     if (error.status === 404) selected = null
@@ -143,8 +145,9 @@ function renderOverview () {
     $('no-repositories').hidden = repositories.length > 0
   })
 
-  draw('tasks', [tasks, selected], () => {
-    $('tasks').replaceChildren(...tasks.map(t => el('li', { class: t.id === selected ? 'selected' : '' },
+  const listed = found ?? tasks
+  draw('tasks', [listed, selected], () => {
+    $('tasks').replaceChildren(...listed.map(t => el('li', { class: t.id === selected ? 'selected' : '' },
       el('button', { class: 'plain', onclick: () => select(t.id) },
         `#${t.number} ${t.instruction.slice(0, 70)}`),
       el('span', { class: `badge ${t.status}` }, t.pending_approvals ? 'needs approval' : t.status))))
@@ -268,6 +271,9 @@ function resultView (attempt) {
 
 function renderTask (task) {
   draw('detail', [task, overview.devices.map(d => [d.online, d.accepting])], () => {
+    // A follow-up being typed survives the redraw.
+    const draft = $('follow-up-text')?.value ?? ''
+    const draftFor = $('follow-up')?.dataset.task
     const attempt = task.attempts.at(-1)
     const pending = task.approvals.filter(a => a.status === 'pending')
     $('detail').replaceChildren(
@@ -277,6 +283,9 @@ function renderTask (task) {
       el('p', {}, el('small', {}, `Request ID ${task.request_key} · ${new Date(task.created_at).toLocaleString()}`)),
       ...[
         task.status_reason && el('p', { class: 'note' }, task.status_reason),
+        !task.computer.online && ['assigned', 'running', 'cancelling'].includes(task.status) &&
+          el('p', { class: 'note' }, `${task.computer.name} is offline. This is the last status it confirmed` +
+            `${task.computer.last_seen_at ? `, ${new Date(task.computer.last_seen_at).toLocaleString()}` : ''}. It may be out of date.`),
         waitingNote(task),
         ...pending.map(a => approvalCard(task, a)),
         el('div', { class: 'actions' },
@@ -284,8 +293,9 @@ function renderTask (task) {
             class: 'danger', onclick: () => act(() => api(`/api/tasks/${task.id}/cancel`, { method: 'POST' }))
           }, 'Cancel task'),
           el('button', { class: 'plain', onclick: () => resend(task) }, 'Resend same request')),
+        followUpForm(task, draftFor === task.id ? draft : ''),
         resultView(attempt),
-        task.events.length && el('section', {}, el('h3', {}, 'Timeline'), el('ol', {}, task.events.map(eventLine)))
+        task.events.length > 0 && historyView(task)
       ].filter(Boolean))
   })
 }
@@ -374,6 +384,70 @@ $('have-invitation').addEventListener('click', () => {
   loginMode = loginMode === 'signin' ? 'invitation' : 'signin'
   $('login-error').textContent = ''
   renderLogin()
+})
+
+function followUpForm (task, draft) {
+  if (ACTIVE.includes(task.status) || task.status === 'cancelling' || !task.attempts.length) return null
+  const input = el('textarea', { id: 'follow-up-text', rows: 3, required: true, maxlength: 20000,
+    placeholder: task.status === 'succeeded' ? 'Ask for a change to this result' : 'Say what to correct' })
+  input.value = draft
+  const form = el('form', { id: 'follow-up', 'data-task': task.id },
+    el('label', {}, 'Follow-up on the same branch', input), el('button', {}, 'Continue task'))
+  let key = null
+  form.addEventListener('submit', event => {
+    event.preventDefault()
+    key ??= crypto.randomUUID()
+    act(async () => {
+      await api(`/api/tasks/${task.id}/follow-ups`,
+        { method: 'POST', body: { instruction: input.value.trim() }, headers: { 'Idempotency-Key': key } })
+      input.value = ''
+    })
+  })
+  return form
+}
+
+/** The whole story in order: each instruction, what happened in its attempt and how the check ended. */
+function historyView (task) {
+  const sections = []
+  let generation = 0
+  const instructions = [{ body: task.instruction, after_generation: 0, created_at: task.created_at }, ...task.messages]
+  for (const [index, instruction] of instructions.entries()) {
+    const until = instructions[index + 1]?.after_generation ?? Infinity
+    const attempts = task.attempts.filter(a => a.generation > instruction.after_generation && a.generation <= until)
+    sections.push(el('li', { class: 'instruction-entry' },
+      el('strong', {}, index ? 'Follow-up' : 'Instruction'),
+      el('small', {}, new Date(instruction.created_at).toLocaleString()),
+      el('p', { class: 'instruction' }, instruction.body),
+      attempts.map(attempt => {
+        generation += 1
+        const events = task.events.filter(e => e.body.attempt === attempt.id)
+        const answered = task.approvals.filter(a => a.status === 'answered' && events.some(e => e.body.data?.question === a.question))
+        const test = attempt.result?.test
+        const open = attempt === task.attempts.at(-1)
+        return el('details', { open },
+          el('summary', {}, `Attempt ${generation}: ${attempt.result?.status ?? attempt.state}` +
+            (test ? ` · check exited ${test.exitCode}` : '')),
+          el('ol', {}, events.map(eventLine)),
+          answered.length > 0 && el('p', {}, el('small', {}, `Your answers: ${answered.map(a => a.decision).join(', ')}`)),
+          !open && test && el('pre', {}, test.output || '(no output)'))
+      })))
+  }
+  return el('section', {}, el('h3', {}, 'History'), el('ol', { class: 'history' }, sections))
+}
+
+let found = null
+let searching = null
+$('task-search').addEventListener('input', () => {
+  clearTimeout(searching)
+  searching = setTimeout(async () => {
+    const words = $('task-search').value.trim()
+    try {
+      found = words ? (await api(`/api/tasks?q=${encodeURIComponent(words)}`)).tasks : null
+      renderOverview()
+    } catch (error) {
+      pageError(error.message)
+    }
+  }, 300)
 })
 
 $('sign-out').addEventListener('click', () => {
