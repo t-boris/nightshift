@@ -29,3 +29,4 @@ node_modules/
 # Menu bar app build output
 desktop/src-tauri/target/
 desktop/src-tauri/gen/
+desktop/ui/shared/

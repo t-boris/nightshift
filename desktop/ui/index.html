@@ -3,16 +3,33 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#252526">
   <title>NightShift</title>
+  <!-- shared/ is copied from the site before every build (desktop/share.mjs). -->
+  <link rel="stylesheet" href="shared/style.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <canvas id="backdrop" aria-hidden="true"></canvas>
   <header>
-    <h1>NightShift</h1>
+    <h1 class="brand"><img src="shared/icons/app-192.png" alt="" width="18" height="18"> NightShift</h1>
     <span id="state" class="badge" role="status">Checking…</span>
+    <div class="spacer"></div>
+    <button id="open-appearance" class="tool" data-icon="palette" title="Theme and background" aria-expanded="false" aria-controls="appearance"><span>Theme and background</span></button>
   </header>
+  <div id="appearance" class="popover" role="dialog" aria-label="Theme and background" hidden></div>
   <p id="message" role="alert" hidden></p>
-
+  <div id="shell">
+    <nav aria-label="Sections">
+      <button type="button" data-show="computer" data-icon="monitor" aria-current="page">This computer</button>
+      <button type="button" data-show="folders" data-icon="folder" aria-current="false">Folders</button>
+      <button type="button" data-show="agents" data-icon="bot" aria-current="false">Agents</button>
+      <button type="button" data-show="limits" data-icon="sliders-horizontal" aria-current="false">Limits</button>
+      <button type="button" data-show="recordings" data-icon="mic" aria-current="false">Recordings</button>
+      <button type="button" data-show="worktrees" data-icon="git-branch" aria-current="false">Worktrees</button>
+    </nav>
+    <main>
+      <div class="page" data-page="computer">
   <section>
     <h2>This computer</h2>
     <p id="summary" class="hint"></p>
@@ -22,7 +39,6 @@
       <button id="cockpit" class="plain">Open Cockpit</button>
     </div>
   </section>
-
   <section>
     <h2>Site</h2>
     <div id="paired" hidden>
@@ -41,7 +57,24 @@
       </details>
     </form>
   </section>
-
+      </div>
+      <div class="page" data-page="folders" hidden>
+  <section>
+    <h2>Folders NightShift may work in</h2>
+    <p class="hint">Each folder is a Git repository. Tasks run in separate worktrees, never in the folder itself.</p>
+    <ul id="folders"></ul>
+    <button id="add-folder" class="plain">Add folder…</button>
+  </section>
+      </div>
+      <div class="page" data-page="agents" hidden>
+  <section>
+    <h2>Agents</h2>
+    <p class="hint">An agent is used after a check on this computer showed that it asks before acting and can be stopped.</p>
+    <ul id="tools"></ul>
+    <button id="probe" class="plain">Refresh list</button>
+  </section>
+      </div>
+      <div class="page" data-page="limits" hidden>
   <section id="limits-section" hidden>
     <h2>Limits</h2>
     <p class="hint">How much this computer may run. The same settings are on the site.</p>
@@ -53,21 +86,9 @@
       <button class="plain">Save limits</button>
     </form>
   </section>
-
-  <section>
-    <h2>Folders NightShift may work in</h2>
-    <p class="hint">Each folder is a Git repository. Tasks run in separate worktrees, never in the folder itself.</p>
-    <ul id="folders"></ul>
-    <button id="add-folder" class="plain">Add folder…</button>
-  </section>
-
-  <section>
-    <h2>Agents</h2>
-    <p class="hint">An agent is used after a check on this computer showed that it asks before acting and can be stopped.</p>
-    <ul id="tools"></ul>
-    <button id="probe" class="plain">Refresh list</button>
-  </section>
-
+  <p class="hint empty">Pair this computer first.</p>
+      </div>
+      <div class="page" data-page="recordings" hidden>
   <section id="recordings-section" hidden>
     <h2>Recordings</h2>
     <p class="hint">A recording stays on this computer. It is transcribed here and removed; only the text is sent to your site.</p>
@@ -82,15 +103,20 @@
     <p class="hint">Speech model: <span id="model"></span> <button id="choose-model" class="plain">Choose…</button></p>
     <ul id="recordings"></ul>
   </section>
-
+  <p class="hint empty">Pair this computer first.</p>
+      </div>
+      <div class="page" data-page="worktrees" hidden>
   <section>
     <h2>Task worktrees kept on this computer</h2>
     <p class="hint">Removing a finished worktree frees disk space. Its change stays on the task branch in your repository. Ignored files in it, such as build output, are deleted.</p>
     <ul id="worktrees"></ul>
     <button id="clean" class="plain">Remove all finished</button>
   </section>
-
-  <footer><small id="home"></small></footer>
+      </div>
+    </main>
+  </div>
+  <footer id="status-bar"><small id="home"></small></footer>
   <script src="app.js"></script>
+  <script type="module" src="shell.js"></script>
 </body>
 </html>

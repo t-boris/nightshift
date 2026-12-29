@@ -196,3 +196,22 @@ Vanilla HTML, CSS and JS stay; no new packages; no API changes. The only server 
 - A test walks every file the page asks for, so a file missing from the served list fails the build.
 - Checked in headless Chrome: every view, every scene, tabs, theme picker, pane resizing, reload, 390 px width; no console errors.
 - Not checked: installing the app window by hand, and the processor cost of the heavier scenes on a large display.
+
+## Working folder instead of single repositories (awaiting approval)
+
+Owner's decisions: the program on the Mac clones; on the site a repository is added by pasting a Git address or
+by creating a new project; code may be sent to every agent configured on the computer.
+
+- [ ] Executor: one working folder per computer (`workspace set <path>`); every direct child that is a Git
+      repository with a commit is offered to the site, rescanned while the executor runs; `repo remove` excludes one
+- [ ] Default destinations: the providers of the agents that are ready on this computer, so a newly configured
+      agent is included; `repo allow` still narrows one repository
+- [ ] Service: migration 013 `repository_request` (clone or create, pending, done, failed with the reason);
+      the computer receives pending requests when it syncs and reports the result. Task commands are unchanged
+- [ ] Executor clones into the working folder with the owner's own Git access: https and ssh addresses only,
+      no hooks, no submodules, the folder name cannot leave the working folder, an existing folder is never overwritten
+- [ ] New project: `git init` with a README and a first commit
+- [ ] Cockpit: "Add repository" next to the repository list (paste address or new project) with progress and errors
+- [ ] Menu app: "Working folder" with Choose, the list of repositories found; "Add folder" is removed
+- [ ] Repositories already permitted outside the working folder keep working
+- [ ] Verify: tests for the scan, the address checks and both requests; full suite; production; rebuild the app

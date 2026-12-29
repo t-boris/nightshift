@@ -187,6 +187,8 @@ export function setupAppearance () {
   for (const node of document.querySelectorAll('[data-icon]')) node.prepend(icon(node.dataset.icon, Number(node.dataset.iconSize) || 14))
   for (const id of ['app', 'items', 'flows', 'discovery']) {
     const grid = $(id)
+    // The menu bar app uses this file too and has no such panes.
+    if (!grid) continue
     grid.firstElementChild.after(resizer(grid, 'left', [200, 520]))
     if (id === 'app') grid.lastElementChild.before(resizer(grid, 'right', [260, 640]))
   }
