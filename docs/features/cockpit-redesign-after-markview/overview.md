@@ -2,7 +2,7 @@
 type: feature
 id: cockpit-redesign-after-markview
 title: Cockpit redesign after MarkView
-status: in-progress
+status: done
 owner: Boris Tsekinovsky
 created: 2026-12-29
 provenance: Created by an AI agent through MarkView from owner feedback after the first production sign-in, 2026-12-29

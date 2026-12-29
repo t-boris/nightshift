@@ -188,7 +188,7 @@ Vanilla HTML, CSS and JS stay; no new packages; no API changes. The only server 
 - [x] Every view restyled: Tasks, Work items, Discovery, Workflows, Usage, Limits and costs, Health, Account, sign-in
 - [x] Run as an app: web app manifest and icon (installable window)
 - [x] Phone width (390px) still works
-- [ ] Verify: tests, screenshots of every view in a dark and a light theme, then production
+- [x] Verify: tests, screenshots of every view in a dark and a light theme, then production (b7185ce; signed-in views checked on a local stand, sign-in page checked on production)
 
 ### Review
 
