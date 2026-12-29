@@ -172,5 +172,5 @@ Left for the owner's testing:
 
 - [ ] A real Zoom and Meet call with another participant
 - [ ] GitHub or Google sign-in (needs OAuth apps)
-- [ ] Pairing and recording from the menu app by hand
+- [x] Menu app buttons, driven through accessibility on a local stand: pairing, Add folder, Start and Stop executor, Dictate, Record call with consent, Stop recording, Add file; a folder without Git is now refused in plain words
 - [ ] Watch both agents in the browser during a run
