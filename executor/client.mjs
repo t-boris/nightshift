@@ -560,9 +560,10 @@ export class ExecutorClient {
 
   /** What the owner said to an agent from this computer, left as files for the running executor. */
   #hear () {
-    for (const [name, { attempt, text }] of takeSaid(this.home)) {
+    for (const [name, { attempt, text, stop }] of takeSaid(this.home)) {
       const runner = this.#running.get(attempt)?.runner
-      if (runner) runner.say(text)
+      if (runner && stop) runner.stop('cancel')
+      else if (runner) runner.say(text)
       else this.log(`No agent is working on ${attempt}. Message ${name} was not delivered`)
     }
   }

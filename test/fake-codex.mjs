@@ -61,6 +61,9 @@ function turn (turnId, text) {
   }
   approvalHandler = decision => {
     if (decision === 'accept') fix()
+    if (text.startsWith('check')) {
+      notify('item/completed', { threadId, item: { id: 'i5', type: 'commandExecution', command: 'node --test', exitCode: 0, status: 'completed', aggregatedOutput: 'printed by the command' } })
+    }
     notify('item/completed', { threadId, item: { id: 'i2', type: 'agentMessage', text: `Decision was ${decision}` } })
     complete(turnId, 'completed')
   }

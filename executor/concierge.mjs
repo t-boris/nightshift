@@ -1,12 +1,12 @@
-// The concierge looks after this computer on the owner's behalf. It is off until turned on here, on the
-// computer itself, and works in a directory of its own.
+// The concierge looks after this computer on the owner's behalf. A paired computer offers it unless it was
+// forbidden here, on the computer itself. It works in a directory of its own.
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { readJson, writeJson } from './state.mjs'
 
 const settingsFile = home => join(home, 'concierge.json')
 
-export const conciergeOn = home => readJson(settingsFile(home), { on: false }).on === true
+export const conciergeOn = home => readJson(settingsFile(home), { on: true }).on !== false
 export const setConcierge = (home, on) => writeJson(settingsFile(home), { on })
 
 /** What it is given in place of a repository. */

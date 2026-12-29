@@ -13,14 +13,23 @@ export function record (home, attempt, kind, data) {
   appendFileSync(transcript(home, attempt), JSON.stringify({ at: new Date().toISOString(), kind, data }) + '\n', { mode: 0o600 })
 }
 
-export function read (home, attempt, last = 80) {
+const READ_BYTES = 512 * 1024
+
+/** The latest steps of an attempt, as many as fit in one reading. */
+export function read (home, attempt) {
   if (!/^att_[A-Za-z0-9_-]+$/.test(attempt) || !existsSync(transcript(home, attempt))) return []
-  return readFileSync(transcript(home, attempt), 'utf8').trim().split('\n').slice(-last).map(line => JSON.parse(line))
+  const lines = readFileSync(transcript(home, attempt), 'utf8').trim().split('\n')
+  let from = lines.length
+  for (let bytes = 0; from > 0 && (from === lines.length || bytes + lines[from - 1].length < READ_BYTES); from--) {
+    bytes += lines[from - 1].length
+  }
+  return lines.slice(from).map(line => JSON.parse(line))
 }
 
-export function leave (home, attempt, text) {
+/** Something for the running executor to pass on: words for an agent, or the order to stop it. */
+export function leave (home, attempt, message) {
   mkdirSync(inbox(home), { recursive: true, mode: 0o700 })
-  writeJson(join(inbox(home), `${Date.now()}-${randomUUID().slice(0, 8)}.json`), { attempt, text })
+  writeJson(join(inbox(home), `${Date.now()}-${randomUUID().slice(0, 8)}.json`), { attempt, ...message })
 }
 
 export function takeSaid (home) {

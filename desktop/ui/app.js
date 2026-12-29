@@ -113,16 +113,19 @@ let chosen = null
 const NAMES = { codex: 'Codex', claude: 'Claude Code', copilot: 'GitHub Copilot', cline: 'Cline', gemini: 'Gemini' }
 const titleOf = a => `${a.concierge ? 'Concierge' : `Task ${a.task}`} · ${NAMES[a.agent] ?? a.agent}`
 
-/** One line of what an agent did, in words. */
-function line ({ kind, data }) {
-  if (kind === 'progress') return data.text
-  if (kind === 'said') return `You: ${data.text}`
-  if (kind === 'approval_requested') {
-    return data.kind === 'question'
-      ? `Asks: ${data.detail.questions.map(q => q.question).join(' ')} (answer on the site)`
-      : `Waits for permission: ${data.detail.command ?? data.detail.files?.join(', ') ?? data.kind} (answer on the site)`
+/** One step of an agent, as it would read in a terminal. */
+function step ({ kind, data }) {
+  const line = (mark, text, output) => el('div', { class: `step ${mark}` }, el('span', {}, text), output && el('pre', {}, output))
+  if (kind === 'progress') {
+    return line(data.type, data.type === 'command' ? `$ ${data.text}` : data.type === 'file_change' ? `± ${data.text}` : data.text, data.output)
   }
-  return kind === 'finished' ? `Finished: ${data.status}` : null
+  if (kind === 'said') return line('mine', `› ${data.text}`)
+  if (kind === 'approval_requested') {
+    return line('asks', data.kind === 'question'
+      ? `? ${data.detail.questions.map(q => q.question).join(' ')} (answer on the site)`
+      : `? Waits for permission: ${data.detail.command ?? data.detail.files?.join(', ') ?? data.kind} (answer on the site)`)
+  }
+  return kind === 'finished' ? line('asks', `Finished: ${data.status}${data.reason ? `. ${data.reason}` : ''}`) : null
 }
 
 function renderLive (agents) {
@@ -143,10 +146,14 @@ async function refreshLive () {
     $('live-talk').hidden = false
     $('live-title').textContent = `${titleOf(chosen)}${working ? '' : ' (finished)'}`
     $('live-say').hidden = !working
-    const lines = JSON.parse(log.stdout).map(line).filter(Boolean)
-    if ($('live-log').childElementCount !== lines.length) {
-      $('live-log').replaceChildren(...lines.map(text => el('li', {}, text)))
-      $('live-log').lastElementChild?.scrollIntoView({ block: 'nearest' })
+    const screen = $('live-log')
+    const signature = `${chosen.attempt}:${log.stdout.length}`
+    if (screen.dataset.shown !== signature) {
+      // Someone reading further up is left where they are.
+      const following = screen.scrollHeight - screen.scrollTop - screen.clientHeight < 40
+      screen.replaceChildren(...JSON.parse(log.stdout).map(step).filter(Boolean))
+      if (following || !screen.dataset.shown?.startsWith(chosen.attempt)) screen.scrollTop = screen.scrollHeight
+      screen.dataset.shown = signature
     }
   }
 }
@@ -332,6 +339,7 @@ $('live-say').addEventListener('submit', async event => {
   event.preventDefault()
   if (await run(['live', 'say', chosen.attempt, $('live-text').value])) $('live-text').value = ''
 })
+$('live-stop').addEventListener('click', () => run(['live', 'stop', chosen.attempt]))
 $('choose-workspace').addEventListener('click', async () => {
   const folder = await invoke('pick_folder')
   if (folder) run(['workspace', 'set', folder])

@@ -263,20 +263,25 @@ A recording and every converted copy stay in one directory under the NightShift 
 
 ## Computers, the concierge and speaking to agents
 
-**Computers** on the site lists your computers and, for each, the agents on it. Open one to read what it says and does,
-answer its questions and write to it. A message to a working agent reaches it during the run (Codex and Claude Code;
-agents connected over ACP cannot be spoken to while they work).
+**Computers** on the site lists your computers. Choose one to see its agents and what can be done to it: start or write
+to its concierge, stop one agent or all of them, pause the computer. Open an agent to read it as a terminal (commands,
+their output, its answers, your messages) and write to it. A message to a working agent reaches it during the run
+(Codex and Claude Code; agents connected over ACP cannot be spoken to while they work).
 
 The **concierge** is an agent that looks after one computer: it reports resources, checks what is installed and signed
-in, and installs or changes things when you agree. It is off until you allow it on that computer:
+in, and installs or changes things when you agree. A paired computer offers it, and it starts when you press **Start
+concierge** or write to it. To forbid it on a computer:
 
 ```sh
-npm run executor -- concierge on    # or the checkbox under "This computer" in the menu bar app
+npm run executor -- concierge off   # or the checkbox under "This computer" in the menu bar app
 ```
 
 It works in `~/.nightshift/concierge`, takes no task slot and answers outside working hours; pausing the computer stops
 it. Commands and file changes that need permission are shown on the site first. Like any agent task, it can read files
-on the computer, and what it reads goes to the model provider you chose.
+on the computer.
 
-On the computer itself, the app's **Working now** page (or `npm run executor -- live list | log | say`) follows the
-agents at work and speaks to them without the site.
+**What leaves the computer:** everything an agent says and does, including what its commands print and the files it
+reads (up to 64 KB for each step), goes to the site and is kept there. It can contain secrets.
+
+On the computer itself, the app's **Working now** page (or `npm run executor -- live list | log | say | stop`) follows
+the agents at work, speaks to them and stops them without the site.
