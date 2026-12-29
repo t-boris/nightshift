@@ -19,7 +19,18 @@ const usageOf = result => result?.usage && {
   totalTokens: (result.usage.input_tokens ?? 0) + (result.usage.cache_read_input_tokens ?? 0) +
     (result.usage.cache_creation_input_tokens ?? 0) + (result.usage.output_tokens ?? 0),
   ...(typeof result.total_cost_usd === 'number' ? { reportedCostUsd: result.total_cost_usd } : {}),
-  ...(result.modelUsage ? { models: Object.keys(result.modelUsage) } : {})
+  // Priced per model: one session may use a smaller model for side work.
+  ...(result.modelUsage
+    ? {
+        models: Object.keys(result.modelUsage),
+        byModel: Object.fromEntries(Object.entries(result.modelUsage).map(([model, use]) => [model, {
+          input: use.inputTokens ?? 0,
+          cacheRead: use.cacheReadInputTokens ?? 0,
+          cacheWrite: use.cacheCreationInputTokens ?? 0,
+          output: use.outputTokens ?? 0
+        }]))
+      }
+    : {})
 }
 
 export function createSession ({ cwd, resume, hooks }) {

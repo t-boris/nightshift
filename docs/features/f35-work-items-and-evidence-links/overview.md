@@ -2,7 +2,7 @@
 type: feature
 id: f35-work-items-and-evidence-links
 title: P1.08 · F35 Work items and evidence links
-status: in-progress
+status: done
 owner: Boris Tsekinovsky
 created: 2026-12-29
 provenance: Created by an AI agent through MarkView from NS-04B · V18 · docs/architecture/orders.md

@@ -2,7 +2,7 @@
 type: feature
 id: f36-project-repository-and-multi-repository-map
 title: P1.07 · F36 Project Repository and multi-repository map
-status: in-progress
+status: done
 owner: Boris Tsekinovsky
 created: 2026-12-29
 provenance: Created by an AI agent through MarkView from NS-07A · V19 · docs/architecture/orders.md

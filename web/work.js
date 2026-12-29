@@ -11,10 +11,10 @@ const newKey = () => crypto.randomUUID()
 const post = (path, body = {}, key) => ui.api(path,
   { method: 'POST', body, headers: key ? { 'Idempotency-Key': key } : {} })
 const short = commit => commit?.slice(0, 10) ?? '—'
-const field = (label, control) => ui.el('label', {}, label, control)
+export const field = (label, control) => ui.el('label', {}, label, control)
 
 /** A form whose values survive redraws, sent once per click. */
-function form (name, label, fields, send) {
+export function form (name, label, fields, send) {
   const { el, act } = ui
   const button = el('button', {}, label)
   const node = el('form', {}, fields, button)
@@ -228,6 +228,18 @@ export function linkSection (task, items) {
   ({ itemId }) => post(`/api/items/${itemId}/tasks`, { taskId: task.id }))
 }
 
+export const dollars = value => value === null || value === undefined ? 'no estimate' : `$${Number(value).toFixed(value && value < 1 ? 4 : 2)}`
+
+/** An estimate with the rates and sources it was computed from. */
+function costView (cost) {
+  const { el } = ui
+  return el('details', {}, el('summary', {}, dollars(cost.usd)),
+    cost.missing.map(text => el('small', { class: 'block' }, text)),
+    cost.lines.map(line => el('small', { class: 'block' },
+      `${line.model}: ${count(line.units.input)} in × $${line.rate.input}, ${count(line.units.cacheRead)} cached × $${line.rate.cache_read}, ` +
+      `${count(line.units.output)} out × $${line.rate.output} per 1M. Rate of ${line.rate.effective_from}, ${line.rate.source}`)))
+}
+
 const count = value => value === null || value === undefined ? 'unknown' : value.toLocaleString()
 const duration = seconds => seconds === null || seconds === undefined ? '—'
   : seconds < 90 ? `${Math.round(seconds)} s` : `${Math.round(seconds / 60)} min`
@@ -244,20 +256,21 @@ export async function renderUsage () {
       el('h2', {}, 'Usage'),
       field('Totals by', select),
       el('table', {},
-        el('tr', {}, ['', 'Attempts', 'Tokens', 'Input', 'Cached', 'Output', 'Run time', 'Waited for you', 'Unknown'].map(h => el('th', {}, h))),
+        el('tr', {}, ['', 'Attempts', 'API equivalent (estimate)', 'Tokens', 'Input', 'Cached', 'Output', 'Run time', 'Waited for you', 'Unknown'].map(h => el('th', {}, h))),
         report.totals.map(t => el('tr', {},
           el('td', {}, el('button', { class: 'plain', onclick: () => { usageKey = t.key; ui.refresh() } }, t.key)),
-          [t.attempts, count(t.totalTokens), count(t.input), count(t.cacheRead), count(t.output),
+          [t.attempts, `${dollars(t.usd)}${t.unpriced ? ` (${t.unpriced} unpriced)` : ''}`, count(t.totalTokens), count(t.input), count(t.cacheRead), count(t.output),
             duration(t.seconds), duration(t.waitingSeconds), t.unknown].map(v => el('td', {}, String(v)))))),
       el('p', { class: 'hint' }, 'A total counts only attempts that reported a reading. "Unknown" says how many did not.'),
       usageKey !== null && el('section', {},
         el('h3', {}, `Attempts: ${usageKey}`),
         el('table', {},
-          el('tr', {}, ['Task', 'Attempt', 'Agent', 'Computer', 'Outcome', 'Tokens', 'Requests', 'Time'].map(h => el('th', {}, h))),
+          el('tr', {}, ['Task', 'Attempt', 'Agent', 'Computer', 'Outcome', 'API equivalent', 'Tokens', 'Requests', 'Time'].map(h => el('th', {}, h))),
           report.attempts.map(a => el('tr', {},
             el('td', {}, el('button', { class: 'plain', onclick: () => ui.openTask(a.task_id) }, `#${a.task_number}`)),
-            [a.generation, a.agent, a.computer, a.outcome, count(a.usage?.totalTokens), count(a.usage?.requests),
-              duration(a.seconds)].map(v => el('td', {}, String(v)))))))
+            [a.generation, a.agent, a.computer, a.outcome].map(v => el('td', {}, String(v))),
+            el('td', {}, a.cost ? costView(a.cost) : '—'),
+            [count(a.usage?.totalTokens), count(a.usage?.requests), duration(a.seconds)].map(v => el('td', {}, v))))))
     ].filter(Boolean))
   })
 }

@@ -55,9 +55,8 @@ export class ExecutorClient {
   #welcomed = false
   #sentThrough = 0
   #stopped = false
-  #runner = null
-  #working = null
-  #deadline = 0
+  // Attempts in progress, by id. The service decides how many there are (F19).
+  #running = new Map()
   #leaseSeconds = 60
   #leaseRequests = new Map()
   #leaseRequestId = 0
@@ -103,7 +102,8 @@ export class ExecutorClient {
       connected: this.#welcomed,
       transport: this.#welcomed ? this.#transport : null,
       paused: this.#paused(),
-      active: this.#runner ? { attempt: this.#runner.attempt, task: this.#runner.invocation.command.number } : null,
+      active: this.#tasksRunning()[0] ?? null,
+      running: this.#tasksRunning(),
       updatedAt: new Date().toISOString(),
       ...changes
     })
@@ -138,8 +138,8 @@ export class ExecutorClient {
         this.#wakeReconnect = () => { clearTimeout(timer); resolve() }
       })
     }
-    this.#runner?.stop('shutdown')
-    await this.#working
+    this.#stopAll('shutdown')
+    await this.#allDone()
     this.#timers.forEach(clearInterval)
     this.#disconnect()
     this.#welcomed = false
@@ -154,10 +154,10 @@ export class ExecutorClient {
       this.#accepting = false
       this.#send({ type: 'availability', accepting: false })
     }
-    this.#runner?.stop('shutdown')
+    this.#stopAll('shutdown')
     // Give the last events a chance to reach the service before closing.
     const close = () => { this.#disconnect(); this.#wakeReconnect?.() }
-    Promise.resolve(this.#working).then(() => setTimeout(close, 500))
+    this.#allDone().then(() => setTimeout(close, 500))
   }
 
   #isRevoked = false
@@ -167,7 +167,7 @@ export class ExecutorClient {
     this.#isRevoked = true
     this.log('This device has been revoked. Stopping')
     writeJson(join(this.home, 'pairing.json'), { ...this.pairing, revoked: true })
-    this.#runner?.stop('revoked')
+    this.#stopAll('revoked')
     this.#stopped = true
     this.#disconnect()
     this.#wakeReconnect?.()
@@ -382,7 +382,7 @@ export class ExecutorClient {
         this.log(`Connected to ${this.pairing.site}${this.#transport === 'https' ? ' over HTTPS requests' : ''}`)
         this.#flush()
         this.#status()
-        if (this.#runner) this.#renew()
+        for (const slot of this.#running.values()) this.#renew(slot)
         this.#next()
         break
       case 'command': {
@@ -416,7 +416,7 @@ export class ExecutorClient {
   #command (command) {
     const invocation = this.journal.invocation(command.attempt)
     if (!invocation) return
-    const current = this.#runner?.attempt === command.attempt ? this.#runner : null
+    const current = this.#running.get(command.attempt)?.runner
     if (command.op === 'start') {
       this.#next()
     } else if (command.generation !== invocation.generation) {
@@ -449,19 +449,17 @@ export class ExecutorClient {
     return reply && { ok: reply.ok, deadline: sentAt + reply.ttlSeconds * 1000 }
   }
 
-  async #renew () {
-    const runner = this.#runner
-    if (!runner || !this.#welcomed) return
-    this.#lastRenewal = performance.now()
-    const lease = await this.#requestLease(runner.invocation)
-    if (!lease || this.#runner !== runner) return
-    if (!lease.ok) runner.stop('lease')
-    else this.#deadline = Math.max(this.#deadline, lease.deadline)
+  async #renew (slot) {
+    if (!slot.runner || !this.#welcomed) return
+    slot.lastRenewal = performance.now()
+    const lease = await this.#requestLease(slot.invocation)
+    if (!lease || this.#running.get(slot.invocation.attempt) !== slot) return
+    if (!lease.ok) slot.runner.stop('lease')
+    else slot.deadline = Math.max(slot.deadline, lease.deadline)
   }
 
-  #lastRenewal = 0
-
-  #authorized = () => performance.now() < this.#deadline - Math.min(2000, this.#leaseSeconds * 100)
+  /** Whether the lease of a running attempt is still good, with a margin for the answer to travel. */
+  #authorized (slot) { return performance.now() < slot.deadline - Math.min(2000, this.#leaseSeconds * 100) }
 
   #watch () {
     const accepting = !this.#paused()
@@ -471,10 +469,23 @@ export class ExecutorClient {
       this.log(accepting ? 'Accepting new work again' : 'Paused: running work continues, nothing new starts')
       this.#status()
     }
-    if (!this.#runner) return
-    if (!this.#authorized()) this.#runner.stop('lease')
-    else if (performance.now() - this.#lastRenewal >= this.#leaseSeconds * 250) this.#renew()
+    for (const slot of this.#running.values()) {
+      if (!slot.runner) continue
+      if (!this.#authorized(slot)) slot.runner.stop('lease')
+      else if (performance.now() - slot.lastRenewal >= this.#leaseSeconds * 250) this.#renew(slot)
+    }
   }
+
+  #tasksRunning () {
+    return [...this.#running.values()].filter(s => s.runner)
+      .map(s => ({ attempt: s.invocation.attempt, task: s.invocation.command.number }))
+  }
+
+  #stopAll (reason) {
+    for (const slot of this.#running.values()) slot.runner?.stop(reason)
+  }
+
+  #allDone () { return Promise.all([...this.#running.values()].map(slot => slot.done)) }
 
   /** Report task worktrees that no longer exist, so the site stops pointing at them. */
   #housekeeping () {
@@ -486,22 +497,25 @@ export class ExecutorClient {
     }
   }
 
-  /** Fill the single slot with the next accepted invocation, after a fresh authority check. */
+  /** Start every accepted invocation that is not already in progress, each after its own authority check. */
   #next () {
-    if (this.#working || this.#stopped || !this.#welcomed) return
-    const invocation = this.journal.invocations().find(i => i.state === 'accepted')
-    if (!invocation) return
-    this.#working = this.#execute(invocation)
-      .catch(error => this.log(`Task failed unexpectedly: ${error.message}`))
-      .finally(() => {
-        this.#working = null
-        this.#runner = null
-        this.#status()
-        this.#next()
-      })
+    if (this.#stopped || !this.#welcomed) return
+    for (const invocation of this.journal.invocations()) {
+      if (invocation.state !== 'accepted' || this.#running.has(invocation.attempt)) continue
+      const slot = { invocation, runner: null, deadline: 0, lastRenewal: 0 }
+      this.#running.set(invocation.attempt, slot)
+      slot.done = this.#execute(slot)
+        .catch(error => this.log(`Task failed unexpectedly: ${error.message}`))
+        .finally(() => {
+          this.#running.delete(invocation.attempt)
+          this.#status()
+          this.#next()
+        })
+    }
   }
 
-  async #execute (invocation) {
+  async #execute (slot) {
+    const { invocation } = slot
     const lease = await this.#requestLease(invocation)
     if (!lease) return new Promise(resolve => setTimeout(resolve, 1000))
     // Re-read: a cancellation may have arrived while waiting.
@@ -529,14 +543,14 @@ export class ExecutorClient {
       return this.#decline(invocation, 'failed', 'Malformed attempt id')
     }
 
-    this.#deadline = lease.deadline
-    this.#lastRenewal = performance.now()
-    this.#runner = new Runner({
-      journal: this.journal, invocation, repository, home: this.home, authorized: this.#authorized
+    slot.deadline = lease.deadline
+    slot.lastRenewal = performance.now()
+    slot.runner = new Runner({
+      journal: this.journal, invocation, repository, home: this.home, authorized: () => this.#authorized(slot)
     })
     this.#status()
     this.log(`Starting task ${invocation.command.number} in ${repository.path}`)
-    await this.#runner.run()
+    await slot.runner.run()
     // A merge or a publication moved a branch.
     await this.#syncRepositories().catch(() => {})
     this.log(`Task ${invocation.command.number} ended`)

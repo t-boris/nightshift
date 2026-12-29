@@ -124,3 +124,15 @@ decision publication reuse leases, the journal, recovery and idempotency. No new
 Review (development cycle): `npm test` 56/56. Walked through in a browser with a stand-in Codex: work item,
 failing test, repair, review, squash merge, done, decision in Git, usage. Real Codex and Claude Code ran a
 change and a resumed follow-up earlier the same day. Not yet verified: the flow with a real agent on production.
+
+## P1.17-P1.22 orchestration and spending
+
+- [x] F19 computer limits: slots, hours, allowed agents, pause; several attempts per executor
+- [x] F21 priority queue with recorded reasons and fallback agents
+- [x] F53 workflow graph, validation, versions, runs, bounded repair
+- [x] F28 dated rates, estimate per attempt, price refresh from official pages (requested by the owner)
+- [x] F29 budgets with reservation before each step
+- [x] F30 subscription split and corrections
+
+Review: `npm test` 66/66, `cargo check` of the menu app passes. Walked through in a browser with stand-in
+agents; the price refresh read the live pages. Not verified: workflows with real agents, production.

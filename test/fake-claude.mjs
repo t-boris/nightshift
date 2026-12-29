@@ -11,7 +11,14 @@ if (process.argv.includes('--version')) {
 const send = message => process.stdout.write(JSON.stringify(message) + '\n')
 const session = 'claude-session-fake'
 const usage = { input_tokens: 100, cache_read_input_tokens: 20, cache_creation_input_tokens: 0, output_tokens: 30 }
-const result = (subtype, text) => send({ type: 'result', subtype, is_error: subtype !== 'success', result: text, session_id: session, usage, total_cost_usd: 0.01 })
+// `[usage N]` in the instruction makes the session report N input tokens of a priced model.
+let counted = null
+const result = (subtype, text) => send({
+  type: 'result', subtype, is_error: subtype !== 'success', result: text, session_id: session, total_cost_usd: 0.01,
+  usage: counted ? { input_tokens: counted, output_tokens: 0 } : usage,
+  ...(counted ? { modelUsage: { 'claude-sonnet-5-6': { inputTokens: counted, outputTokens: 0 } } } : {})
+})
+const say = text => send({ type: 'assistant', message: { content: [{ type: 'text', text }] } })
 let marker = false
 
 createInterface({ input: process.stdin }).on('line', line => {
@@ -27,6 +34,13 @@ createInterface({ input: process.stdin }).on('line', line => {
   } else if (message.type === 'user') {
     const text = message.message.content
     send({ type: 'system', subtype: 'init', session_id: session })
+    counted = Number(/\[usage (\d+)\]/.exec(text)?.[1]) || null
+    const answer = text.startsWith('[plan]') ? 'Plan: make sum add.'
+      : text.startsWith('[review]') ? 'It adds now.\nVERDICT: approve' : null
+    if (answer) {
+      say(answer)
+      return result('success', answer)
+    }
     // Waits to be interrupted.
     if (text.startsWith('slow') || text.startsWith('Count')) return
     marker = text.includes('executed.marker')

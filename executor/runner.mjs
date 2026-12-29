@@ -12,7 +12,8 @@ const STOP_REASON = {
   cancel: 'Cancelled by the owner',
   lease: 'Execution authority could not be confirmed before the lease deadline',
   revoked: 'The device was revoked',
-  shutdown: 'The executor was stopped'
+  shutdown: 'The executor was stopped',
+  budget: 'Stopped by the time limit of a budget'
 }
 const TEXT_LIMIT = 4000
 // What the owner approves must be shown whole. Anything larger is declined instead of shortened.
@@ -82,6 +83,8 @@ export class Runner {
     let failure = null
     let test = null
     let done = {}
+    const { maxSeconds } = this.invocation.command
+    const budgetTimer = maxSeconds ? setTimeout(() => this.stop('budget'), maxSeconds * 1000) : null
     try {
       // Record the launch before anything starts, so a restart never launches it a second time.
       this.#update({ state: 'launched' })
@@ -103,6 +106,7 @@ export class Runner {
       if (!this.#stopReason) failure = { status: this.#session ? 'interrupted' : 'failed', reason: error.message }
     }
     clearTimeout(this.#killTimer)
+    clearTimeout(budgetTimer)
     await this.#session?.close()
     await this.#finish(failure, test, done)
   }

@@ -8,8 +8,8 @@ header h1 { font-size: 1.1rem; margin: 0; flex: 0; }
 [hidden] { display: none !important; }
 main { padding: 1rem; }
 #login { max-width: 34rem; margin: 3rem auto; }
-#app, #items { display: grid; grid-template-columns: minmax(18rem, 26rem) minmax(0, 1fr); gap: 1.5rem; align-items: start; }
-@media (max-width: 800px) { #app, #items { grid-template-columns: minmax(0, 1fr); } }
+#app, #items, #flows { display: grid; grid-template-columns: minmax(18rem, 26rem) minmax(0, 1fr); gap: 1.5rem; align-items: start; }
+@media (max-width: 800px) { #app, #items, #flows { grid-template-columns: minmax(0, 1fr); } }
 section { margin-bottom: 1.5rem; }
 h2 { font-size: 1rem; }
 h3 { font-size: .95rem; }
@@ -38,7 +38,7 @@ code { overflow-wrap: anywhere; }
 .device { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-bottom: .5rem; }
 .device small { flex-basis: 100%; }
 #tasks { list-style: none; padding: 0; }
-#tasks li { display: flex; justify-content: space-between; gap: .5rem; align-items: center; padding: .3rem 0; border-bottom: 1px solid var(--line); }
+#tasks li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem; align-items: center; padding: .3rem 0; border-bottom: 1px solid var(--line); }
 #tasks li.selected { background: #3b6fe01a; }
 #tasks button { border: 0; text-align: left; overflow-wrap: anywhere; }
 .approval { border: 2px solid var(--warn); border-radius: 8px; padding: .2rem 1rem; margin: 1rem 0; }
@@ -71,7 +71,16 @@ label.check { display: flex; gap: .4rem; align-items: center; }
 label.check input { width: auto; }
 small.block { display: block; }
 .review { border: 1px solid var(--line); border-radius: 8px; padding: .2rem 1rem; }
-#usage { overflow-x: auto; }
+#usage, #spending { overflow-x: auto; }
 table { border-collapse: collapse; }
 th, td { text-align: left; padding: .3rem .7rem; border-bottom: 1px solid var(--line); }
 button:disabled { opacity: .5; cursor: default; }
+.graph { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; padding: .3rem; }
+.graph text { font-family: system-ui, sans-serif; }
+.steps { list-style: none; padding: 0; }
+.steps > li { border-bottom: 1px solid var(--line); padding: .6rem 0; }
+.steps > li.stale { opacity: .6; }
+#flow-detail { min-width: 0; }
+fieldset { border: 1px solid var(--line); border-radius: 6px; margin: 0 0 .6rem; }
+.editor { border: 1px solid var(--line); border-radius: 8px; padding: .8rem; max-width: 36rem; }
+.limits { flex-basis: 100%; }

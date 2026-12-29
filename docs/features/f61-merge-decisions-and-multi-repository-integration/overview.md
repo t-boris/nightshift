@@ -2,7 +2,7 @@
 type: feature
 id: f61-merge-decisions-and-multi-repository-integration
 title: P1.15 · F61 Merge decisions and multi-repository integration
-status: in-progress
+status: done
 owner: Boris Tsekinovsky
 created: 2026-12-29
 provenance: Created by an AI agent through MarkView from NS-17E · NS-17F · V19 · V20 · docs/architecture/workflows.md

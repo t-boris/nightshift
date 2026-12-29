@@ -3,6 +3,7 @@ import { canonical, newId, sha256 } from '../shared/protocol.mjs'
 import { transaction } from './db.mjs'
 import { HttpError } from './errors.mjs'
 import { assessRisk } from './risk.mjs'
+import { PRIORITIES } from './scheduler.mjs'
 
 const text = (value, name, max) => {
   if (typeof value !== 'string' || !value.trim()) throw new HttpError(400, `${name} is required`)
@@ -26,6 +27,64 @@ export async function appendCommand (db, deviceId, attemptId, body) {
     [deviceId, rows[0].seq, id, attemptId, body])
 }
 
+const priorityOf = value => {
+  if (value === undefined || value === null || value === '') return 0
+  const index = PRIORITIES.indexOf(value)
+  if (index < 0) throw new HttpError(400, 'Priority is normal, high or urgent')
+  return index
+}
+
+/** Move a waiting task in the queue. */
+export async function setPriority (pool, accountId, taskId, { priority } = {}) {
+  const done = await pool.query('UPDATE task SET priority = $3, updated_at = now() WHERE id = $1 AND account_id = $2',
+    [taskId, accountId, priorityOf(priority)])
+  if (!done.rowCount) throw new HttpError(404, 'Unknown task')
+  return { priority: priority || 'normal' }
+}
+
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/
+
+/**
+ * What the owner allows this computer to do. Stored by the service, so a tightened limit
+ * applies before the next assignment whether it was set on the site or on the computer.
+ */
+export async function setLimits (pool, accountId, deviceId, input = {}) {
+  const set = []
+  const values = [deviceId, accountId]
+  const column = (name, value) => set.push(`${name} = $${values.push(value)}`)
+  if (input.slots !== undefined) {
+    const slots = Number(input.slots)
+    if (!Number.isInteger(slots) || slots < 1 || slots > 8) throw new HttpError(400, 'Slots must be 1 to 8')
+    column('slots', slots)
+  }
+  if (input.hours !== undefined) {
+    const { from, to, zone } = input.hours ?? {}
+    if (input.hours !== null) {
+      if (!TIME.test(from ?? '') || !TIME.test(to ?? '')) throw new HttpError(400, 'Hours are written HH:MM')
+      try {
+        new Intl.DateTimeFormat('en', { timeZone: zone }).format()
+        if (!zone) throw new Error()
+      } catch {
+        throw new HttpError(400, 'Unknown time zone')
+      }
+    }
+    column('hours_from', from ?? null)
+    column('hours_to', to ?? null)
+    column('hours_zone', zone ?? null)
+  }
+  if (input.allowedAgents !== undefined) {
+    const list = input.allowedAgents
+    if (list !== null && (!Array.isArray(list) || list.length > 20)) throw new HttpError(400, 'Agents must be a list')
+    column('allowed_agents', list && list.map(agentId).filter(Boolean))
+  }
+  if (input.paused !== undefined) column('paused', Boolean(input.paused))
+  if (!set.length) throw new HttpError(400, 'Nothing to change')
+  const done = await pool.query(
+    `UPDATE device SET ${set.join(', ')} WHERE id = $1 AND account_id = $2 AND revoked_at IS NULL`, values)
+  if (!done.rowCount) throw new HttpError(404, 'Unknown or revoked device')
+  return { id: deviceId }
+}
+
 const MODES = ['change', 'investigate', 'check', 'decision']
 
 /**
@@ -47,6 +106,8 @@ export async function insertTask (db, accountId, requestKey, input) {
     agent: agentId(input?.agent) ?? undefined,
     mode: mode === 'change' ? undefined : mode,
     workItemId: input?.workItemId ?? undefined,
+    priority: priorityOf(input?.priority) || undefined,
+    fallbackAgents: input?.fallbackAgents?.length ? input.fallbackAgents.map(agentId).filter(Boolean) : undefined,
     data: input?.data
   }
   if (payload.baseRef && !/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(payload.baseRef)) {
@@ -67,12 +128,13 @@ export async function insertTask (db, accountId, requestKey, input) {
   if (known) return known
   const inserted = await db.query(
     `INSERT INTO task (id, account_id, request_key, request_hash, repository_id, instruction, test_command, base_ref,
-       agent, mode, data, work_item_id, criteria)
-     SELECT $1,$8,$2,$3,r.id,$5,$6,$7,$9,$10,$11,$12,$13 FROM repository r JOIN device d ON d.id = r.device_id
+       agent, mode, data, work_item_id, criteria, priority, fallback_agents)
+     SELECT $1,$8,$2,$3,r.id,$5,$6,$7,$9,$10,$11,$12,$13,$14,$15 FROM repository r JOIN device d ON d.id = r.device_id
      WHERE r.id = $4 AND r.removed_at IS NULL AND d.revoked_at IS NULL AND d.account_id = $8
      ON CONFLICT (account_id, request_key) DO NOTHING RETURNING id`,
     [newId('task'), requestKey, hash, payload.repositoryId, payload.instruction, payload.testCommand, payload.baseRef,
-      accountId, payload.agent ?? 'codex', mode, input?.data ?? {}, payload.workItemId ?? null, input?.criteria ?? []])
+      accountId, payload.agent ?? 'codex', mode, input?.data ?? {}, payload.workItemId ?? null, input?.criteria ?? [],
+      payload.priority ?? 0, payload.fallbackAgents ?? []])
   if (inserted.rowCount) return { id: inserted.rows[0].id, existing: false }
   const raced = await original()
   if (raced) return raced
@@ -81,9 +143,14 @@ export async function insertTask (db, accountId, requestKey, input) {
 
 /** A task submitted by the owner: a change or an investigation. Other modes have their own operations. */
 export async function submitTask (pool, accountId, requestKey, input) {
-  const { repositoryId, instruction, testCommand, baseRef, agent, mode } = input ?? {}
-  return transaction(pool, db => insertTask(db, accountId, requestKey,
-    { repositoryId, instruction, testCommand, baseRef, agent, mode: mode === 'investigate' ? mode : 'change' }))
+  const { repositoryId, instruction, testCommand, baseRef, agent, mode, priority, fallbackAgents } = input ?? {}
+  if (fallbackAgents !== undefined && (!Array.isArray(fallbackAgents) || fallbackAgents.length > 8)) {
+    throw new HttpError(400, 'Fallback agents must be a short list')
+  }
+  return transaction(pool, db => insertTask(db, accountId, requestKey, {
+    repositoryId, instruction, testCommand, baseRef, agent, priority, fallbackAgents,
+    mode: mode === 'investigate' ? mode : 'change'
+  }))
 }
 
 export const FINISHED = ['succeeded', 'failed', 'cancelled', 'interrupted']
@@ -249,13 +316,15 @@ export async function overview (pool, accountId) {
   const [devices, repositories, tasks, active] = await Promise.all([
     // Presence comes from the database, so the answer is the same whichever instance holds the connection.
     pool.query(`SELECT id, name, platform, created_at, revoked_at, last_seen_at, transport, agents,
-                  accepting_work AS accepting, (revoked_at IS NULL AND coalesce(connected_until > now(), false)) AS online
+                  accepting_work AS accepting, slots, hours_from, hours_to, hours_zone, allowed_agents, paused,
+                  (SELECT count(*)::int FROM attempt a WHERE a.device_id = device.id AND a.state = 'open') AS load, (revoked_at IS NULL AND coalesce(connected_until > now(), false)) AS online
                 FROM device WHERE account_id = $1 ORDER BY created_at DESC`, [accountId]),
     pool.query(`SELECT r.id, r.name, r.path, r.default_branch, r.destinations, r.head_commit, r.device_id, d.name AS device
                 FROM repository r JOIN device d ON d.id = r.device_id
                 WHERE d.account_id = $1 AND r.removed_at IS NULL AND d.revoked_at IS NULL
                 ORDER BY r.name, d.name`, [accountId]),
-    pool.query(`SELECT t.id, t.number, t.instruction, t.status, t.created_at, r.name AS repository,
+    pool.query(`SELECT t.id, t.number, t.instruction, t.status, t.status_reason, t.priority, t.created_at,
+                  r.name AS repository,
                   (SELECT count(*)::int FROM approval a JOIN attempt p ON p.id = a.attempt_id
                    WHERE p.task_id = t.id AND a.status = 'pending') AS pending_approvals
                 FROM task t JOIN repository r ON r.id = t.repository_id
@@ -283,13 +352,13 @@ export async function taskDetail (pool, accountId, taskId) {
   const { rows: [task] } = await pool.query(
     `SELECT t.id, t.number, t.request_key, t.instruction, t.test_command, t.base_ref, t.status, t.status_reason,
             t.created_at, t.updated_at, t.cancel_requested_at, t.repository_id, t.agent, t.mode, t.work_item_id,
-            t.criteria, t.integrated_commit, t.integrated_at, r.name AS repository, r.path, r.default_branch,
+            t.criteria, t.priority, t.fallback_agents, t.integrated_commit, t.integrated_at, r.name AS repository, r.path, r.default_branch,
             r.head_commit
      FROM task t JOIN repository r ON r.id = t.repository_id WHERE t.id = $1 AND t.account_id = $2`,
     [taskId, accountId])
   if (!task) throw new HttpError(404, 'Unknown task')
   const [attempts, approvals, events, messages, reviews] = await Promise.all([
-    pool.query(`SELECT id, generation, state, mode, agent, invocation_id, thread_id, turn_id, branch, base_commit, worktree,
+    pool.query(`SELECT id, generation, state, mode, agent, reason, cost, invocation_id, thread_id, turn_id, branch, base_commit, worktree,
                   result, created_at, finished_at FROM attempt WHERE task_id = $1 ORDER BY generation`, [taskId]),
     pool.query(`SELECT a.id, a.question, a.revision, a.kind, a.detail, a.status, a.decision, a.applied, a.created_at
                 FROM approval a JOIN attempt p ON p.id = a.attempt_id WHERE p.task_id = $1 ORDER BY a.created_at`, [taskId]),

@@ -31,6 +31,8 @@ const USAGE = `Usage: npm run executor -- <command>
   pause | resume                              Stop or allow new work. Running work continues
   stop                                        Stop the running executor
   worktree list                               Show task worktrees kept on this computer
+  limits [--slots <1-8>] [--hours <HH:MM-HH:MM>|always] [--agents <id,...>|any]
+                                              What this computer may run, shown on the site too
   worktree remove <attempt> | --finished      Remove finished worktrees. Task branches stay
   worktree discard <attempt> --yes            Remove a finished worktree and delete its task branch
   unpair                                      Forget the pairing on this computer`
@@ -271,6 +273,38 @@ const commands = {
     for (const a of await capabilities(home)) {
       console.log(`${a.id}\t${a.available ? 'ready' : 'blocked'}\t${a.version ?? '-'}\tsends to ${a.destination}\t${a.reason ?? a.limited ?? ''}`)
     }
+  },
+
+  async limits (args) {
+    const pairing = requirePairing()
+    const json = args.includes('--json')
+    const slots = option(args, '--slots')
+    const hours = option(args, '--hours')
+    const agents = option(args, '--agents')
+    const changes = {}
+    if (slots !== undefined) changes.slots = Number(slots)
+    if (hours !== undefined) {
+      const [from, to] = hours.split('-')
+      changes.hours = hours === 'always' ? null : { from, to, zone: Intl.DateTimeFormat().resolvedOptions().timeZone }
+    }
+    if (agents !== undefined) changes.allowedAgents = agents === 'any' ? null : agents.split(',').filter(Boolean)
+    const device = await callService(pairing.site, '/api/executor/limits', {
+      method: Object.keys(changes).length ? 'PUT' : 'GET',
+      credential: pairing.credential,
+      ...(Object.keys(changes).length ? { body: changes } : {})
+    })
+    const limits = {
+      slots: device.slots,
+      load: device.load,
+      hours: device.hours_from && { from: device.hours_from.slice(0, 5), to: device.hours_to.slice(0, 5), zone: device.hours_zone },
+      allowedAgents: device.allowed_agents,
+      pausedOnSite: device.paused
+    }
+    if (json) return console.log(JSON.stringify(limits))
+    console.log(`Slots:   ${limits.load} of ${limits.slots} busy`)
+    console.log(`Hours:   ${limits.hours ? `${limits.hours.from}-${limits.hours.to} ${limits.hours.zone}` : 'always'}`)
+    console.log(`Agents:  ${limits.allowedAgents?.join(', ') ?? 'any'}`)
+    if (limits.pausedOnSite) console.log('Paused on the site')
   },
 
   async mcp () {

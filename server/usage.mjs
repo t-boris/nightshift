@@ -6,7 +6,7 @@ const COUNTERS = ['totalTokens', 'input', 'cacheRead', 'cacheWrite', 'output', '
 export async function usage (pool, accountId, { group = 'project', key } = {}) {
   const column = GROUPS[group] ?? 'project'
   const { rows } = await pool.query(
-    `SELECT a.id AS attempt_id, a.generation, a.mode, a.agent, a.state, coalesce(a.result->>'status', a.state) AS outcome,
+    `SELECT a.id AS attempt_id, a.generation, a.mode, a.agent, a.state, a.reason, a.cost, coalesce(a.result->>'status', a.state) AS outcome,
        a.result->'usage' AS usage, a.created_at,
        extract(epoch FROM (a.finished_at - a.created_at))::float AS seconds,
        (SELECT coalesce(sum(extract(epoch FROM (p.answered_at - p.created_at))), 0)::float FROM approval p
@@ -29,12 +29,15 @@ export async function usage (pool, accountId, { group = 'project', key } = {}) {
   for (const attempt of attempts) {
     const name = attempt.keys[column]
     const total = groups.get(name) ?? {
-      key: name, attempts: 0, seconds: 0, waitingSeconds: 0, unknown: 0,
+      key: name, attempts: 0, seconds: 0, waitingSeconds: 0, unknown: 0, usd: null, unpriced: 0,
       ...Object.fromEntries(COUNTERS.map(c => [c, null]))
     }
     total.attempts += 1
     total.seconds += attempt.seconds ?? 0
     total.waitingSeconds += attempt.waiting_seconds
+    // The API-equivalent estimate adds only attempts that have one.
+    if (typeof attempt.cost?.usd === 'number') total.usd = (total.usd ?? 0) + attempt.cost.usd
+    else total.unpriced += 1
     // A missing reading is unknown, never zero.
     if (typeof attempt.usage?.totalTokens !== 'number') total.unknown += 1
     for (const counter of COUNTERS) {

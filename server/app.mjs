@@ -7,6 +7,10 @@ import { isLoopbackHost, CHANNEL_PATH } from '../shared/protocol.mjs'
 import { rejectUpgrade } from '../shared/websocket.mjs'
 import * as accounts from './accounts.mjs'
 import * as delivery from './delivery.mjs'
+import * as budgets from './budget.mjs'
+import { addRate, listRates } from './pricing.mjs'
+import { applyPrices, checkPrices } from './price-sources.mjs'
+import * as subscriptions from './subscriptions.mjs'
 import { reportAgents } from './agents.mjs'
 import * as auth from './auth.mjs'
 import { createChannel } from './channel.mjs'
@@ -16,6 +20,7 @@ import * as oauth from './oauth.mjs'
 import * as tasks from './tasks.mjs'
 import { usage } from './usage.mjs'
 import * as work from './work.mjs'
+import * as workflows from './workflow.mjs'
 
 const ROOT = new URL('../', import.meta.url)
 const BODY_LIMIT = 64 * 1024
@@ -25,6 +30,8 @@ const COCKPIT = {
   '/': ['web/index.html', 'text/html; charset=utf-8'],
   '/app.js': ['web/app.js', 'text/javascript; charset=utf-8'],
   '/work.js': ['web/work.js', 'text/javascript; charset=utf-8'],
+  '/flow.js': ['web/flow.js', 'text/javascript; charset=utf-8'],
+  '/spend.js': ['web/spend.js', 'text/javascript; charset=utf-8'],
   '/style.css': ['web/style.css', 'text/css; charset=utf-8']
 }
 
@@ -232,6 +239,15 @@ export async function createApp ({
         if (result.tooLarge) throw new HttpError(400, 'Too many frames in one request')
         return json(response, 200, result)
       }
+      if (path === '/api/executor/limits' && (method === 'PUT' || method === 'GET')) {
+        const { rows: [device] } = await pool.query('SELECT account_id FROM device WHERE id = $1', [deviceId])
+        if (method === 'PUT') {
+          await tasks.setLimits(pool, device.account_id, deviceId, body)
+          channel.tick()
+        }
+        const { devices } = await tasks.overview(pool, device.account_id)
+        return json(response, 200, devices.find(d => d.id === deviceId))
+      }
       if (path === '/api/executor/agents' && method === 'PUT') {
         await reportAgents(pool, deviceId, body)
         channel.tick()
@@ -354,6 +370,78 @@ export async function createApp ({
     }
     if ((match = path.match(/^\/api\/tasks\/([\w-]+)\/(review|refresh|merge)$/)) && method === 'POST') {
       const result = await delivery[match[2]](pool, account, match[1], await readBody(request))
+      channel.tick()
+      return json(response, 200, result)
+    }
+    // What the computers may do, what it costs and what stops it.
+    if ((match = path.match(/^\/api\/devices\/([\w-]+)\/limits$/)) && method === 'PATCH') {
+      const result = await tasks.setLimits(pool, account, match[1], await readBody(request))
+      channel.tick()
+      return json(response, 200, result)
+    }
+    if ((match = path.match(/^\/api\/tasks\/([\w-]+)\/priority$/)) && method === 'POST') {
+      const result = await tasks.setPriority(pool, account, match[1], await readBody(request))
+      channel.tick()
+      return json(response, 200, result)
+    }
+    if (path === '/api/rates' && method === 'GET') return json(response, 200, await listRates(pool, account))
+    if (path === '/api/rates' && method === 'POST') return json(response, 201, await addRate(pool, account, await readBody(request)))
+    if (path === '/api/rates/check' && method === 'POST') return json(response, 200, await checkPrices(pool, account))
+    if (path === '/api/rates/apply' && method === 'POST') {
+      return json(response, 200, await applyPrices(pool, account, await readBody(request)))
+    }
+    if (path === '/api/budgets' && method === 'GET') return json(response, 200, await budgets.listBudgets(pool, account))
+    if (path === '/api/budgets' && method === 'POST') {
+      return json(response, 201, await budgets.createBudget(pool, account, await readBody(request)))
+    }
+    if ((match = path.match(/^\/api\/budgets\/([\w-]+)$/)) && method === 'PATCH') {
+      const result = await budgets.changeBudget(pool, account, match[1], await readBody(request))
+      channel.tick()
+      return json(response, 200, result)
+    }
+    if (path === '/api/statement' && method === 'GET') {
+      const search = new URL(request.url, 'http://localhost').searchParams
+      return json(response, 200, await subscriptions.statement(pool, account, search.get('period')))
+    }
+    if (path === '/api/subscriptions' && method === 'POST') {
+      return json(response, 201, await subscriptions.addSubscription(pool, account, await readBody(request)))
+    }
+    if ((match = path.match(/^\/api\/subscriptions\/([\w-]+)$/)) && method === 'DELETE') {
+      return json(response, 200, await subscriptions.removeSubscription(pool, account, match[1]))
+    }
+    if ((match = path.match(/^\/api\/subscriptions\/([\w-]+)\/corrections$/)) && method === 'POST') {
+      return json(response, 200, await subscriptions.correct(pool, account, match[1],
+        request.headers['idempotency-key'], await readBody(request)))
+    }
+    // Workflows and their runs.
+    if (path === '/api/workflows' && method === 'GET') return json(response, 200, await workflows.listWorkflows(pool, account))
+    if (path === '/api/workflows' && method === 'POST') {
+      return json(response, 201, await workflows.saveWorkflow(pool, account, null, await readBody(request)))
+    }
+    if ((match = path.match(/^\/api\/workflows\/([\w-]+)$/))) {
+      if (method === 'GET') return json(response, 200, await workflows.workflowDetail(pool, account, match[1]))
+      if (method === 'PUT') {
+        return json(response, 200, await workflows.saveWorkflow(pool, account, match[1], await readBody(request)))
+      }
+    }
+    if ((match = path.match(/^\/api\/workflows\/([\w-]+)\/publish$/)) && method === 'POST') {
+      return json(response, 200, await workflows.publish(pool, account, match[1]))
+    }
+    if (path === '/api/runs' && method === 'POST') {
+      const result = await workflows.startRun(pool, account, request.headers['idempotency-key'], await readBody(request))
+      channel.tick()
+      return json(response, result.existing ? 200 : 201, result)
+    }
+    if ((match = path.match(/^\/api\/runs\/([\w-]+)$/)) && method === 'GET') {
+      return json(response, 200, await workflows.runDetail(pool, account, match[1]))
+    }
+    if ((match = path.match(/^\/api\/runs\/([\w-]+)\/stop$/)) && method === 'POST') {
+      const result = await workflows.stopRun(pool, account, match[1])
+      channel.tick()
+      return json(response, 200, result)
+    }
+    if ((match = path.match(/^\/api\/runs\/([\w-]+)\/steps\/([\w-]+)$/)) && method === 'POST') {
+      const result = await workflows.decide(pool, account, match[1], match[2], await readBody(request))
       channel.tick()
       return json(response, 200, result)
     }

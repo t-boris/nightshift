@@ -1,4 +1,6 @@
 // Cockpit (F55): one screen to launch, answer approvals, cancel and inspect. State lives in the service.
+import * as flow from './flow.js'
+import * as spend from './spend.js'
 import * as work from './work.js'
 
 const $ = id => document.getElementById(id)
@@ -71,6 +73,8 @@ function show (signedIn) {
   $('items').hidden = !signedIn || view !== 'items'
   $('usage').hidden = !signedIn || view !== 'usage'
   $('views').hidden = !signedIn
+  $('flows').hidden = !signedIn || view !== 'flows'
+  $('spending').hidden = !signedIn || view !== 'spending'
   $('open-account').textContent = view === 'account' ? 'Back to work' : 'Account'
 }
 
@@ -88,6 +92,8 @@ async function refresh () {
     renderOverview()
     if (view === 'items') await work.renderItems()
     if (view === 'usage') await work.renderUsage()
+    if (view === 'flows') await flow.renderFlows()
+    if (view === 'spending') await spend.renderSpending()
     if (view === 'work' && selected) {
       const [task, { items }] = await Promise.all([api(`/api/tasks/${selected}`), api('/api/items')])
       renderTask(task, items)
@@ -181,13 +187,16 @@ function renderOverview () {
       el('h2', {}, 'Running now'),
       ...(active.length ? active.map(activityCard) : [el('p', { class: 'hint' }, 'No agent is working.')]))
   })
-  draw('devices', paired, () => {
+  draw('devices', [paired, repositories], () => {
     $('devices').replaceChildren(...(paired.length
       ? paired.map(device => el('div', { class: 'device' },
           el('strong', {}, device.name),
           el('span', { class: `badge ${device.online ? 'succeeded' : 'waiting'}` }, device.online ? 'online' : 'offline'),
           device.online && !device.accepting && el('span', { class: 'badge waiting' }, 'paused'),
-          el('small', {}, `${device.platform}${device.online && device.transport === 'https' ? ' · HTTPS requests' : ''}`),
+          el('small', {}, `${device.platform}${device.online && device.transport === 'https' ? ' · HTTPS requests' : ''} · ${device.load} of ${device.slots} slots busy` +
+            (device.hours_from ? ` · works ${device.hours_from.slice(0, 5)}–${device.hours_to.slice(0, 5)} ${device.hours_zone}` : '')),
+          el('small', {}, `Folders: ${repositories.filter(r => r.device_id === device.id).map(r => r.name).join(', ') || 'none'}`),
+          device.paused && el('span', { class: 'badge waiting' }, 'paused here'),
           el('button', { class: 'plain danger', onclick: () => revoke(device) }, 'Revoke'),
           device.agents && el('details', {}, el('summary', {}, `Agents: ${device.agents.filter(a => a.available).length} ready`),
             el('ul', { class: 'agents' }, device.agents.map(a => el('li', {},
@@ -195,7 +204,8 @@ function renderOverview () {
               el('span', { class: `badge ${a.available ? 'succeeded' : 'waiting'}` }, a.available ? 'ready' : 'blocked'),
               el('small', {}, a.found
                 ? `${a.version ?? 'unknown version'} · sends to ${a.destination}${a.reason ? ` · ${a.reason}` : ''}${a.limited ? ` · ${a.limited}` : ''}`
-                : 'not installed')))))))
+                : 'not installed'))))),
+          limitsForm(device)))
       : [el('p', { class: 'hint' }, 'No computer is paired.')]))
   })
 
@@ -213,8 +223,34 @@ function renderOverview () {
     $('tasks').replaceChildren(...listed.map(t => el('li', { class: t.id === selected ? 'selected' : '' },
       el('button', { class: 'plain', onclick: () => select(t.id) },
         `#${t.number} ${t.instruction.slice(0, 70)}`),
-      el('span', { class: `badge ${t.status}` }, t.pending_approvals ? 'needs approval' : t.status))))
+      el('span', { class: `badge ${t.status}` }, t.pending_approvals ? 'needs approval' : t.status),
+      t.status === 'waiting' && el('small', { class: 'block' }, [t.priority ? ['', 'high priority', 'urgent'][t.priority] : null, t.status_reason].filter(Boolean).join(' · ')))))
   })
+}
+
+/** What the owner lets a computer run (F19). It applies before the next assignment. */
+function limitsForm (device) {
+  const patch = body => api(`/api/devices/${device.id}/limits`, { method: 'PATCH', body })
+  const found = (device.agents ?? []).filter(a => a.found)
+  const zone = device.hours_zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone
+  const node = work.form(`limits-${device.id}`, 'Save limits', [
+    work.field('Tasks at once', el('input', { name: 'slots', type: 'number', min: 1, max: 8, value: device.slots, required: true })),
+    work.field('Work from', el('input', { name: 'from', type: 'time', value: device.hours_from?.slice(0, 5) })),
+    work.field(`Work to (${zone}; empty means any time)`, el('input', { name: 'to', type: 'time', value: device.hours_to?.slice(0, 5) })),
+    el('fieldset', {}, el('legend', {}, 'Agents allowed here'), found.map(a => el('label', { class: 'check' },
+      el('input', { type: 'checkbox', name: `agent-${a.id}`, checked: !device.allowed_agents || device.allowed_agents.includes(a.id) }), ` ${a.name}`)))
+  ], values => {
+    const chosen = found.filter(a => values[`agent-${a.id}`]).map(a => a.id)
+    return patch({
+      slots: Number(values.slots),
+      hours: values.from && values.to ? { from: values.from, to: values.to, zone } : null,
+      allowedAgents: chosen.length === found.length ? null : chosen
+    })
+  })
+  return el('details', { class: 'limits' }, el('summary', {}, 'Limits'),
+    el('button', { class: 'plain', onclick: () => act(() => patch({ paused: !device.paused })) },
+      device.paused ? 'Accept new work' : 'Pause new work'),
+    node)
 }
 
 function select (id) {
@@ -328,7 +364,10 @@ function resultView (attempt) {
         : el('code', {}, result.worktree ?? '—')),
       el('dt', {}, 'Test command'), el('dd', {}, el('code', {}, result.test?.command ?? 'not run')),
       el('dt', {}, 'Exit status'), el('dd', {}, result.test ? String(result.test.exitCode) : '—'),
-      el('dt', {}, 'Tokens'), el('dd', {}, result.usage?.totalTokens?.toLocaleString() ?? 'not reported')),
+      el('dt', {}, 'Tokens'), el('dd', {}, result.usage?.totalTokens?.toLocaleString() ?? 'not reported'),
+      attempt.cost && [el('dt', {}, 'API equivalent'),
+        el('dd', {}, attempt.cost.usd === null ? `no estimate: ${attempt.cost.missing.join('; ')}` : `$${attempt.cost.usd.toFixed(4)} (estimate)`)],
+      attempt.reason && [el('dt', {}, 'Why here'), el('dd', {}, attempt.reason)]),
     result.test?.output && el('details', {}, el('summary', {}, 'Test output'), el('pre', {}, result.test.output)),
     el('h3', {}, `Changed files (${result.files?.length ?? 0})`),
     el('ul', { class: 'files' }, (result.files ?? []).map(f => el('li', {}, el('code', {}, f.status), ' ', f.path))),
@@ -676,6 +715,7 @@ $('task-form').addEventListener('submit', async event => {
     testCommand: $('test-command').value.trim(),
     baseRef: $('base-ref').value.trim() || null,
     agent: $('agent').value,
+    priority: $('priority').value,
     ...($('investigate').checked ? { mode: 'investigate', testCommand: null } : {})
   }
   const signature = JSON.stringify(body)
@@ -702,16 +742,17 @@ $('investigate').addEventListener('change', () => {
 function open (next) {
   view = next
   // Each view redraws when it is shown again.
-  for (const key of ['item-list', 'item-detail', 'usage', 'detail']) delete rendered[key]
+  for (const key of ['item-list', 'item-detail', 'usage', 'detail', 'flow-list', 'flow-detail', 'spending']) delete rendered[key]
   refresh()
 }
 for (const button of $('views').querySelectorAll('button')) button.addEventListener('click', () => open(button.dataset.view))
 
-work.setup({
+const helpers = {
   el, api, act, draw, refresh, open, agentChoices,
   overview: () => overview,
   openTask: id => { view = 'work'; delete rendered.detail; select(id) }
-})
+}
+for (const module of [work, flow, spend]) module.setup(helpers)
 
 $('repository').addEventListener('change', renderAgents)
 $('agent').addEventListener('change', agentNote)
