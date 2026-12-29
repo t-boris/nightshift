@@ -2,7 +2,7 @@
 type: feature
 id: f42-local-ai-analysis-of-conversations
 title: P1.33 · F42 Local AI analysis of conversations
-status: in-progress
+status: done
 owner: Boris Tsekinovsky
 created: 2026-12-29
 provenance: Created by an AI agent through MarkView from NS-10H · V49 · V50 · docs/architecture/collaboration.md

@@ -2,7 +2,7 @@
 type: feature
 id: f44-private-interview-uploads
 title: P1.30 · F44 Private interview uploads
-status: in-progress
+status: done
 owner: Boris Tsekinovsky
 created: 2026-12-29
 provenance: Created by an AI agent through MarkView from NS-10C · V37 · docs/architecture/collaboration.md

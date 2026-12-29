@@ -2,7 +2,7 @@
 type: feature
 id: f46-recording-expiry-and-verified-erasure
 title: P1.31 · F46 Recording expiry and verified erasure
-status: in-progress
+status: done
 owner: Boris Tsekinovsky
 created: 2026-12-29
 provenance: Created by an AI agent through MarkView from NS-10E · NS-10F · V39 · V40 · docs/architecture/storage.md
