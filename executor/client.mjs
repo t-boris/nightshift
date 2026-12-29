@@ -4,8 +4,10 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { EXCHANGE_FRAMES_MAX, CHANNEL_PATH, CLOSE_REVOKED, PROTOCOL_VERSION, assertSafeSite, sha256 } from '../shared/protocol.mjs'
 import { blockReason, DEFAULT_DESTINATIONS } from '../shared/agents.mjs'
+import { processAnalysis } from './analysis.mjs'
 import { capabilities } from './capabilities.mjs'
 import { branchHead } from './git.mjs'
+import { processRecordings } from './recordings.mjs'
 import { recoverInvocation, Runner } from './runner.mjs'
 import { Journal, readJson, writeJson } from './state.mjs'
 
@@ -19,6 +21,7 @@ const HOUSEKEEPING_MS = 5000
 // Installed tools change under a running executor, so what it offers is looked at again.
 const CAPABILITY_MS = 60000
 const BRANCH_MS = Number(process.env.NIGHTSHIFT_BRANCH_MS) || 15000
+const RECORDING_MS = Number(process.env.NIGHTSHIFT_RECORDING_MS) || 3000
 
 /** The owner's pause switch: a file, so the menu app and the command line share it with a running executor. */
 export const pauseFile = home => join(home, 'paused')
@@ -73,6 +76,8 @@ export class ExecutorClient {
   #transport = null
   #accepting = null
   #agents = []
+  #transcribing = false
+  #reading = false
   #reportedAgents = null
 
   constructor ({ home, pairing, log = console.log }) {
@@ -109,6 +114,25 @@ export class ExecutorClient {
     })
   }
 
+  /** Transcribe what waits and read what was asked for. One of each at a time. */
+  async #recordings () {
+    const call = (path, options) => callService(this.pairing.site, path, { credential: this.pairing.credential, ...options })
+    const log = message => this.log(message)
+    if (!this.#transcribing) {
+      this.#transcribing = true
+      processRecordings(this.home, call, { log })
+        .catch(error => log(`Recordings: ${error.message}`))
+        .finally(() => { this.#transcribing = false })
+    }
+    // A paused computer starts no new model use.
+    if (!this.#reading && this.#welcomed && !this.#paused()) {
+      this.#reading = true
+      processAnalysis(this.home, call, { log })
+        .catch(error => log(`Reading a transcript: ${error.message}`))
+        .finally(() => { this.#reading = false })
+    }
+  }
+
   /** Connect and serve until stopped or revoked. */
   async run () {
     // Invocations launched by a previous process are reported, never relaunched.
@@ -121,6 +145,8 @@ export class ExecutorClient {
     this.#timers.push(setInterval(() => this.#reportAgents().catch(() => {}), CAPABILITY_MS))
     // Branches move under the executor's feet; the site decides about stale work from what is reported here.
     this.#timers.push(setInterval(() => { if (this.#welcomed) this.#syncRepositories().catch(() => {}) }, BRANCH_MS))
+    // Recordings are expired and erased whether or not the service can be reached.
+    this.#timers.push(setInterval(() => this.#recordings(), RECORDING_MS))
     while (!this.#stopped) {
       try {
         await this.#session()

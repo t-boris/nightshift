@@ -25,3 +25,4 @@ MarkView refused `done` after the merge because nothing tied the work to the car
 - Read `markview_guide` topic `process` before the first commit of a feature, not after a refusal.
 - Put one `Feature: <slug>` line per card in every commit message and pull request description.
 - Branch names follow `feat/<feature-slug>`.
+- Data read from outside (prices, model lists, limits) goes stale. Ship it with a visible way to refresh it, showing what would change before it is applied.

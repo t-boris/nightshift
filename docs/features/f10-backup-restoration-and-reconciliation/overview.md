@@ -2,7 +2,7 @@
 type: feature
 id: f10-backup-restoration-and-reconciliation
 title: P1.25 · F10 Backup, restoration and reconciliation
-status: in-progress
+status: done
 owner: Boris Tsekinovsky
 created: 2026-12-29
 provenance: Created by an AI agent through MarkView from NS-08B · V09 · docs/architecture/storage.md

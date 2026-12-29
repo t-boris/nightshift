@@ -2,7 +2,7 @@
 type: feature
 id: f64-test-selection-and-ci-permissions
 title: P1.23 · F64 Test selection and CI permissions
-status: in-progress
+status: done
 owner: Boris Tsekinovsky
 created: 2026-12-29
 provenance: Created by an AI agent through MarkView from NS-21A · V11 · docs/architecture/quality.md

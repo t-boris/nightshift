@@ -1,4 +1,5 @@
 // Cockpit (F55): one screen to launch, answer approvals, cancel and inspect. State lives in the service.
+import * as discovery from './discovery.js'
 import * as flow from './flow.js'
 import * as spend from './spend.js'
 import * as health from './health.js'
@@ -75,6 +76,7 @@ function show (signedIn) {
   $('usage').hidden = !signedIn || view !== 'usage'
   $('views').hidden = !signedIn
   $('flows').hidden = !signedIn || view !== 'flows'
+  $('discovery').hidden = !signedIn || view !== 'discovery'
   $('spending').hidden = !signedIn || view !== 'spending'
   $('health').hidden = !signedIn || view !== 'health'
   $('open-account').textContent = view === 'account' ? 'Back to work' : 'Account'
@@ -95,6 +97,7 @@ async function refresh () {
     if (view === 'items') await work.renderItems()
     if (view === 'usage') await work.renderUsage()
     if (view === 'flows') await flow.renderFlows()
+    if (view === 'discovery') await discovery.renderDiscovery()
     if (view === 'spending') await spend.renderSpending()
     if (view === 'health') await health.renderHealth()
     if (view === 'work' && selected) {
@@ -745,7 +748,7 @@ $('investigate').addEventListener('change', () => {
 function open (next) {
   view = next
   // Each view redraws when it is shown again.
-  for (const key of ['item-list', 'item-detail', 'usage', 'detail', 'flow-list', 'flow-detail', 'spending', 'health']) delete rendered[key]
+  for (const key of ['item-list', 'item-detail', 'usage', 'detail', 'flow-list', 'flow-detail', 'spending', 'health', 'discovery-list', 'discovery-detail']) delete rendered[key]
   refresh()
 }
 for (const button of $('views').querySelectorAll('button')) button.addEventListener('click', () => open(button.dataset.view))
@@ -755,7 +758,7 @@ const helpers = {
   overview: () => overview,
   openTask: id => { view = 'work'; delete rendered.detail; select(id) }
 }
-for (const module of [work, flow, spend, health]) module.setup(helpers)
+for (const module of [work, flow, spend, health, discovery]) module.setup(helpers)
 
 $('repository').addEventListener('change', renderAgents)
 $('agent').addEventListener('change', agentNote)

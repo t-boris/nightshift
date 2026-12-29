@@ -10,6 +10,9 @@ export function createPool (connectionString) {
     connectionString, max: 8, connectionTimeoutMillis: 3000, query_timeout: 10000, idleTimeoutMillis: 5000
   })
   pool.on('error', () => console.warn('Database connection dropped'))
+  // The pool listens only to idle connections. One that drops while a transaction holds it would otherwise
+  // end the process; its query still fails and is reported where it was made.
+  pool.on('connect', client => client.on('error', () => {}))
   return pool
 }
 

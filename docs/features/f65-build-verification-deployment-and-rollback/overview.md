@@ -2,7 +2,7 @@
 type: feature
 id: f65-build-verification-deployment-and-rollback
 title: P1.24 · F65 Build verification, deployment and rollback
-status: in-progress
+status: done
 owner: Boris Tsekinovsky
 created: 2026-12-29
 provenance: Created by an AI agent through MarkView from NS-21B · V11 · V22 · docs/architecture/hosting.md

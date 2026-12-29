@@ -145,3 +145,17 @@ agents; the price refresh read the live pages. Not verified: workflows with real
 - [x] F10 backup, restore into an empty database, reconciliation
 - [x] F77 health view, correlation ids
 - [x] F31 operating expenses and cost per project
+
+## P1.29-P1.33 requirements from conversations
+
+- [x] F39 discovery spaces, candidate lines with cited passages, promotion into a work item
+- [x] F44 dictation and files transcribed on the computer with whisper.cpp
+- [x] F46 removal after storage or at the deadline, verified, retried, visible
+- [x] F43 microphone and system sound capture on macOS (Swift, system frameworks only)
+- [x] F42 readings by a local agent, one per revision, with stale marking
+
+### Review
+
+- Uses `ffmpeg` and `whisper-cli` already installed on the computer; no new package dependency. Both can be replaced through environment variables.
+- Recording runs only on the computer: the service never receives media, so there is no browser upload.
+- Not covered: spending limits for readings, speaker identification beyond the two sides of a call, removal while the executor is stopped.

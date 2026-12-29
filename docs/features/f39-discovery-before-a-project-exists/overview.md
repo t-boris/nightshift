@@ -2,7 +2,7 @@
 type: feature
 id: f39-discovery-before-a-project-exists
 title: P1.29 · F39 Discovery before a project exists
-status: backlog
+status: in-progress
 owner: Boris Tsekinovsky
 created: 2026-12-29
 provenance: Created by an AI agent through MarkView from NS-09A · V03 · docs/architecture/exploration.md

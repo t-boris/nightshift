@@ -2,7 +2,7 @@
 type: feature
 id: f31-labor-hosting-and-project-economics
 title: P1.28 · F31 Labor, hosting and project economics
-status: in-progress
+status: done
 owner: Boris Tsekinovsky
 created: 2026-12-29
 provenance: Created by an AI agent through MarkView from NS-24A · NS-24B · V14 · V45 · docs/architecture/economics.md

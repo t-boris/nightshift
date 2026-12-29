@@ -68,6 +68,21 @@
     <button id="probe" class="plain">Refresh list</button>
   </section>
 
+  <section id="recordings-section" hidden>
+    <h2>Recordings</h2>
+    <p class="hint">A recording stays on this computer. It is transcribed here and removed; only the text is sent to your site.</p>
+    <label>Discovery space <select id="space"></select></label>
+    <label class="check"><input id="consent" type="checkbox"> Everyone in the call agreed to be recorded and transcribed</label>
+    <div class="actions">
+      <button id="dictate">Dictate</button>
+      <button id="record-call">Record call</button>
+      <button id="record-stop" class="plain danger">Stop recording</button>
+      <button id="add-recording" class="plain">Add file…</button>
+    </div>
+    <p class="hint">Speech model: <span id="model"></span> <button id="choose-model" class="plain">Choose…</button></p>
+    <ul id="recordings"></ul>
+  </section>
+
   <section>
     <h2>Task worktrees kept on this computer</h2>
     <p class="hint">Removing a finished worktree frees disk space. Its change stays on the task branch in your repository. Ignored files in it, such as build output, are deleted.</p>

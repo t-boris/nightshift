@@ -8,8 +8,8 @@ header h1 { font-size: 1.1rem; margin: 0; flex: 0; }
 [hidden] { display: none !important; }
 main { padding: 1rem; }
 #login { max-width: 34rem; margin: 3rem auto; }
-#app, #items, #flows { display: grid; grid-template-columns: minmax(18rem, 26rem) minmax(0, 1fr); gap: 1.5rem; align-items: start; }
-@media (max-width: 800px) { #app, #items, #flows { grid-template-columns: minmax(0, 1fr); } }
+#app, #items, #flows, #discovery { display: grid; grid-template-columns: minmax(18rem, 26rem) minmax(0, 1fr); gap: 1.5rem; align-items: start; }
+@media (max-width: 800px) { #app, #items, #flows, #discovery { grid-template-columns: minmax(0, 1fr); } }
 section { margin-bottom: 1.5rem; }
 h2 { font-size: 1rem; }
 h3 { font-size: .95rem; }
@@ -84,3 +84,9 @@ button:disabled { opacity: .5; cursor: default; }
 fieldset { border: 1px solid var(--line); border-radius: 6px; margin: 0 0 .6rem; }
 .editor { border: 1px solid var(--line); border-radius: 8px; padding: .8rem; max-width: 36rem; }
 .limits { flex-basis: 100%; }
+#discovery-list ul { list-style: none; padding: 0; }
+#discovery-list li { margin-bottom: .4rem; }
+.passages, .citations { padding-left: 1.2rem; overflow-wrap: anywhere; }
+.passages li.cited { outline: 2px solid var(--accent); }
+details.inline { display: inline-block; margin: 0 .5rem; }
+.source { margin-bottom: .8rem; }

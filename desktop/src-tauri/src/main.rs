@@ -29,6 +29,7 @@ struct Items {
     status: MenuItem<tauri::Wry>,
     toggle: MenuItem<tauri::Wry>,
     pause: MenuItem<tauri::Wry>,
+    recording: MenuItem<tauri::Wry>,
 }
 
 #[derive(Default)]
@@ -134,7 +135,8 @@ fn spawn_executor(runtime: &Runtime) -> Result<(), String> {
 #[tauri::command(async)]
 fn cli(runtime: State<Runtime>, args: Vec<String>) -> CliResult {
     // The settings page gets these subcommands only. `start` has its own command because it never returns.
-    const ALLOWED: [&str; 10] = ["status", "stop", "pause", "resume", "pair", "unpair", "repo", "worktree", "agent", "limits"];
+    const ALLOWED: [&str; 11] =
+        ["status", "stop", "pause", "resume", "pair", "unpair", "repo", "worktree", "agent", "limits", "record"];
     if !args.first().is_some_and(|name| ALLOWED.contains(&name.as_str())) {
         return CliResult { code: 1, stdout: String::new(), stderr: "This command is not available here".into() };
     }
@@ -152,6 +154,11 @@ fn start_executor(app: AppHandle, runtime: State<Runtime>) -> Result<(), String>
 #[tauri::command(async)]
 fn pick_folder(app: AppHandle) -> Option<String> {
     app.dialog().file().blocking_pick_folder().map(|path| path.to_string())
+}
+
+#[tauri::command(async)]
+fn pick_file(app: AppHandle) -> Option<String> {
+    app.dialog().file().blocking_pick_file().map(|path| path.to_string())
 }
 
 #[tauri::command(async)]
@@ -179,6 +186,13 @@ fn refresh(app: &AppHandle) {
     let items = app.state::<Items>();
     let running = status["running"].is_number();
     let paused = status["paused"].as_bool().unwrap_or(false);
+    // A recording is shown in the menu bar itself for as long as it runs.
+    let recording = status["recording"].as_str();
+    let _ = items.recording.set_enabled(recording.is_some());
+    let _ = items.recording.set_text(match recording {
+        Some(title) => format!("Stop recording: {title}"),
+        None => "Not recording".to_string(),
+    });
     let line = if status.is_null() {
         let reason = result.stderr.lines().next().unwrap_or("The executor program did not answer");
         format!("Unavailable: {reason}")
@@ -201,6 +215,7 @@ fn refresh(app: &AppHandle) {
     let _ = items.toggle.set_text(if running { "Stop executor" } else { "Start executor" });
     let _ = items.pause.set_text(if paused { "Resume new work" } else { "Pause new work" });
     if let Some(tray) = app.tray_by_id("main") {
+        let _ = tray.set_title(Some(if recording.is_some() { "● REC" } else { "" }));
         let _ = tray.set_tooltip(Some(format!("NightShift: {line}")));
     }
     *app.state::<Last>().0.lock().unwrap() = status;
@@ -233,6 +248,9 @@ fn menu_action(app: &AppHandle, id: &str) {
             let verb = if last["paused"].as_bool().unwrap_or(false) { "resume" } else { "pause" };
             run_cli(&runtime, &[verb.to_string()]);
         }
+        "recording" => {
+            run_cli(&runtime, &["record".to_string(), "stop".to_string()]);
+        }
         "cockpit" => match last["paired"]["site"].as_str() {
             Some(site) => {
                 let _ = open_site(site.to_string());
@@ -250,7 +268,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(Last::default())
-        .invoke_handler(tauri::generate_handler![cli, start_executor, pick_folder, open_site])
+        .invoke_handler(tauri::generate_handler![cli, start_executor, pick_folder, pick_file, open_site])
         .setup(|app| {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
@@ -264,6 +282,7 @@ fn main() {
             let pause = MenuItem::with_id(app, "pause", "Pause new work", true, None::<&str>)?;
             let cockpit = MenuItem::with_id(app, "cockpit", "Open Cockpit", true, None::<&str>)?;
             let settings = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
+            let recording = MenuItem::with_id(app, "recording", "Not recording", false, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit NightShift menu", true, None::<&str>)?;
             let menu = Menu::with_items(
                 app,
@@ -272,6 +291,7 @@ fn main() {
                     &PredefinedMenuItem::separator(app)?,
                     &toggle,
                     &pause,
+                    &recording,
                     &PredefinedMenuItem::separator(app)?,
                     &cockpit,
                     &settings,
@@ -279,7 +299,7 @@ fn main() {
                     &quit,
                 ],
             )?;
-            app.manage(Items { status, toggle, pause });
+            app.manage(Items { status, toggle, pause, recording });
 
             TrayIconBuilder::with_id("main")
                 .icon(Image::from_bytes(include_bytes!("../icons/tray.png"))?)

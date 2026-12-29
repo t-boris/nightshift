@@ -2,7 +2,7 @@
 type: feature
 id: f43-meetings-screen-sharing-and-external-capture
 title: P1.32 · F43 Meetings, screen sharing and external capture
-status: backlog
+status: in-progress
 owner: Boris Tsekinovsky
 created: 2026-12-29
 provenance: Created by an AI agent through MarkView from NS-10B · V04 · V38 · docs/architecture/collaboration.md

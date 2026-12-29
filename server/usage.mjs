@@ -17,11 +17,23 @@ export async function usage (pool, accountId, { group = 'project', key } = {}) {
      JOIN repository r ON r.id = t.repository_id LEFT JOIN work_item w ON w.id = t.work_item_id
      WHERE t.account_id = $1 ORDER BY a.created_at DESC`, [accountId])
 
+  // Readings of transcripts use an agent too (F42).
+  const { rows: readings } = await pool.query(
+    `SELECT a.id AS attempt_id, 1 AS generation, 'analysis' AS mode, a.agent, a.state, a.note AS reason, a.cost,
+       CASE WHEN a.state = 'done' THEN 'completed' ELSE a.state END AS outcome, a.usage, a.created_at,
+       NULL::float AS seconds, 0::float AS waiting_seconds, NULL AS task_id, NULL::int AS task_number,
+       d.name AS computer, 'Discovery: ' || v.title AS project, NULL AS item_id, NULL AS item_title
+     FROM analysis a JOIN source s ON s.id = a.source_id JOIN discovery v ON v.id = s.discovery_id
+     LEFT JOIN device d ON d.id = a.device_id
+     WHERE v.account_id = $1 AND a.usage IS NOT NULL`, [accountId])
+  rows.push(...readings)
+  rows.sort((a, b) => b.created_at - a.created_at)
+
   const agentless = new Set(['check', 'refresh', 'merge', 'decision', 'ci'])
   const attempts = rows.filter(row => !agentless.has(row.mode)).map(row => ({
     ...row,
     keys: {
-      task: `#${row.task_number}`, agent: row.agent, computer: row.computer, project: row.project,
+      task: row.task_number === null ? 'Transcript reading' : `#${row.task_number}`, agent: row.agent, computer: row.computer, project: row.project,
       item: row.item_title ?? 'No work item'
     }
   }))

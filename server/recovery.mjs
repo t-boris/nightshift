@@ -26,6 +26,7 @@ export async function reconcile (pool) {
     // Scheduling stays off until the owner has looked and resumes each computer.
     const { rows: computers } = await db.query(
       'UPDATE device SET paused = true WHERE revoked_at IS NULL RETURNING name, last_seen_at')
+    await db.query(`UPDATE analysis SET state = 'failed', note = $1 WHERE state = 'running'`, [REASON])
     // Signing out, using a code or revoking after the backup is undone by restoring. The first two are dropped.
     for (const table of ['session', 'access_token', 'pairing_code', 'pairing_request', 'invitation', 'oauth_state']) {
       await db.query(`DELETE FROM ${table}`)
