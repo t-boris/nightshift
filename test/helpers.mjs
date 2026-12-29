@@ -55,9 +55,15 @@ export class Service {
     return { status: response.status, body: await response.json().catch(() => null), headers: response.headers }
   }
 
+  /** Sign in as the owner, creating the first account with a setup secret when there is none. */
   async signIn () {
-    const secret = await this.app.createSetupSecret()
-    const response = await this.call('/api/session', { method: 'POST', body: { secret } })
+    const owner = { email: 'owner@example.test', password: 'owner-password-1' }
+    let response = await this.call('/api/session', { method: 'POST', body: owner })
+    let secret = null
+    if (response.status !== 201) {
+      secret = await this.app.createSetupSecret()
+      response = await this.call('/api/register', { method: 'POST', body: { ...owner, name: 'Owner', setupSecret: secret } })
+    }
     this.cookie = response.headers.get('set-cookie').split(';')[0]
     return secret
   }

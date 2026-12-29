@@ -2,7 +2,7 @@
 type: feature
 id: f01-local-docker-installation
 title: P0.01 · F01 Local Docker installation
-status: in-progress
+status: done
 owner: Boris Tsekinovsky
 created: 2026-12-29
 provenance: Created by an AI agent through MarkView from NS-24C · V45 · docs/architecture/engine.md · Owner brief · Docker Compose, Vercel and Neon

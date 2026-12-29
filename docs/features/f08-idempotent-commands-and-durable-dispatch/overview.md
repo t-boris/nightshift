@@ -2,7 +2,7 @@
 type: feature
 id: f08-idempotent-commands-and-durable-dispatch
 title: P0.05 · F08 Idempotent commands and durable dispatch
-status: in-progress
+status: done
 owner: Boris Tsekinovsky
 created: 2026-12-29
 provenance: Created by an AI agent through MarkView from NS-05A · V26 · V45 · docs/architecture/engine.md

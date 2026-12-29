@@ -23,7 +23,7 @@ export async function appendCommand (db, deviceId, attemptId, body) {
  * Persist a task before acknowledging it. The same request key and payload returns the original task.
  * The same key with a different payload is refused.
  */
-export async function submitTask (pool, requestKey, input) {
+export async function submitTask (pool, accountId, requestKey, input) {
   if (typeof requestKey !== 'string' || !/^[A-Za-z0-9_-]{8,100}$/.test(requestKey)) {
     throw new HttpError(400, 'An Idempotency-Key header of 8 to 100 characters is required')
   }
@@ -40,7 +40,8 @@ export async function submitTask (pool, requestKey, input) {
 
   // Look first so that a repeated request does not consume a task number. The insert still settles a race.
   const original = async db => {
-    const { rows } = await db.query('SELECT id, request_hash FROM task WHERE request_key = $1', [requestKey])
+    const { rows } = await db.query('SELECT id, request_hash FROM task WHERE account_id = $1 AND request_key = $2',
+      [accountId, requestKey])
     if (!rows.length) return null
     if (rows[0].request_hash !== hash) throw new HttpError(409, 'This request key was already used with different content')
     return { id: rows[0].id, existing: true }
@@ -50,11 +51,12 @@ export async function submitTask (pool, requestKey, input) {
     const known = await original(db)
     if (known) return known
     const inserted = await db.query(
-      `INSERT INTO task (id, request_key, request_hash, repository_id, instruction, test_command, base_ref)
-       SELECT $1,$2,$3,r.id,$5,$6,$7 FROM repository r JOIN device d ON d.id = r.device_id
-       WHERE r.id = $4 AND r.removed_at IS NULL AND d.revoked_at IS NULL
-       ON CONFLICT (request_key) DO NOTHING RETURNING id`,
-      [newId('task'), requestKey, hash, payload.repositoryId, payload.instruction, payload.testCommand, payload.baseRef])
+      `INSERT INTO task (id, account_id, request_key, request_hash, repository_id, instruction, test_command, base_ref)
+       SELECT $1,$8,$2,$3,r.id,$5,$6,$7 FROM repository r JOIN device d ON d.id = r.device_id
+       WHERE r.id = $4 AND r.removed_at IS NULL AND d.revoked_at IS NULL AND d.account_id = $8
+       ON CONFLICT (account_id, request_key) DO NOTHING RETURNING id`,
+      [newId('task'), requestKey, hash, payload.repositoryId, payload.instruction, payload.testCommand, payload.baseRef,
+        accountId])
     if (inserted.rowCount) return { id: inserted.rows[0].id, existing: false }
     const raced = await original(db)
     if (raced) return raced
@@ -62,9 +64,10 @@ export async function submitTask (pool, requestKey, input) {
   })
 }
 
-export async function cancelTask (pool, taskId) {
+export async function cancelTask (pool, accountId, taskId) {
   return transaction(pool, async db => {
-    const { rows: [task] } = await db.query('SELECT status FROM task WHERE id = $1 FOR UPDATE', [taskId])
+    const { rows: [task] } = await db.query('SELECT status FROM task WHERE id = $1 AND account_id = $2 FOR UPDATE',
+      [taskId, accountId])
     if (!task) throw new HttpError(404, 'Unknown task')
     if (task.status === 'cancelled' || task.status === 'cancelling') return { status: task.status }
     if (task.status === 'waiting') {
@@ -85,7 +88,7 @@ export async function cancelTask (pool, taskId) {
 }
 
 /** Resolve one approval once, for the current attempt only. The first answer wins. */
-export async function answerApproval (pool, approvalId, { decision, revision } = {}) {
+export async function answerApproval (pool, accountId, approvalId, { decision, revision } = {}) {
   if (decision !== 'accept' && decision !== 'decline') throw new HttpError(400, 'Decision must be accept or decline')
   return transaction(pool, async db => {
     const { rows: [approval] } = await db.query(
@@ -93,7 +96,7 @@ export async function answerApproval (pool, approvalId, { decision, revision } =
               k.status AS task_status, d.revoked_at
        FROM approval a JOIN attempt t ON t.id = a.attempt_id JOIN task k ON k.id = t.task_id
        JOIN device d ON d.id = t.device_id
-       WHERE a.id = $1 FOR UPDATE OF a`, [approvalId])
+       WHERE a.id = $1 AND k.account_id = $2 FOR UPDATE OF a`, [approvalId, accountId])
     if (!approval) throw new HttpError(404, 'Unknown approval')
     if (approval.revision !== revision) throw new HttpError(409, 'The question has changed. Reload and answer again')
     if (approval.status === 'answered') {
@@ -115,9 +118,11 @@ export async function answerApproval (pool, approvalId, { decision, revision } =
 }
 
 /** Revoke a device. Nothing new is leased to it and open attempts lose their authority. */
-export async function revokeDevice (pool, deviceId) {
+export async function revokeDevice (pool, accountId, deviceId) {
   await transaction(pool, async db => {
-    const revoked = await db.query('UPDATE device SET revoked_at = now() WHERE id = $1 AND revoked_at IS NULL', [deviceId])
+    const revoked = await db.query(
+      'UPDATE device SET revoked_at = now() WHERE id = $1 AND account_id = $2 AND revoked_at IS NULL',
+      [deviceId, accountId])
     if (!revoked.rowCount) throw new HttpError(404, 'Unknown or already revoked device')
     await db.query('DELETE FROM access_token WHERE device_id = $1', [deviceId])
     await db.query('UPDATE repository SET removed_at = now() WHERE device_id = $1 AND removed_at IS NULL', [deviceId])
@@ -164,18 +169,21 @@ export async function removeRepository (pool, deviceId, repositoryId) {
   })
 }
 
-export async function overview (pool) {
+export async function overview (pool, accountId) {
   const [devices, repositories, tasks, active] = await Promise.all([
     // Presence comes from the database, so the answer is the same whichever instance holds the connection.
     pool.query(`SELECT id, name, platform, created_at, revoked_at, last_seen_at, transport,
                   accepting_work AS accepting, (revoked_at IS NULL AND coalesce(connected_until > now(), false)) AS online
-                FROM device ORDER BY created_at DESC`),
-    pool.query(`SELECT r.id, r.name, r.path, r.default_branch FROM repository r JOIN device d ON d.id = r.device_id
-                WHERE r.removed_at IS NULL AND d.revoked_at IS NULL ORDER BY r.name`),
+                FROM device WHERE account_id = $1 ORDER BY created_at DESC`, [accountId]),
+    pool.query(`SELECT r.id, r.name, r.path, r.default_branch, d.name AS device
+                FROM repository r JOIN device d ON d.id = r.device_id
+                WHERE d.account_id = $1 AND r.removed_at IS NULL AND d.revoked_at IS NULL
+                ORDER BY r.name, d.name`, [accountId]),
     pool.query(`SELECT t.id, t.number, t.instruction, t.status, t.created_at, r.name AS repository,
                   (SELECT count(*)::int FROM approval a JOIN attempt p ON p.id = a.attempt_id
                    WHERE p.task_id = t.id AND a.status = 'pending') AS pending_approvals
-                FROM task t JOIN repository r ON r.id = t.repository_id ORDER BY t.number DESC LIMIT 100`),
+                FROM task t JOIN repository r ON r.id = t.repository_id
+                WHERE t.account_id = $1 ORDER BY t.number DESC LIMIT 100`, [accountId]),
     // What each agent is doing now: its latest confirmed step, last output and open questions.
     pool.query(`SELECT t.id, t.number, t.instruction, t.status, r.name AS repository, d.name AS device,
                   a.created_at AS started_at, a.branch,
@@ -189,16 +197,18 @@ export async function overview (pool) {
                 FROM task t JOIN repository r ON r.id = t.repository_id
                 JOIN attempt a ON a.task_id = t.id AND a.generation = t.generation
                 JOIN device d ON d.id = a.device_id
-                WHERE t.status IN ('assigned','running','cancelling') ORDER BY t.number`)
+                WHERE t.account_id = $1 AND t.status IN ('assigned','running','cancelling') ORDER BY t.number`,
+    [accountId])
   ])
   return { devices: devices.rows, repositories: repositories.rows, tasks: tasks.rows, active: active.rows }
 }
 
-export async function taskDetail (pool, taskId) {
+export async function taskDetail (pool, accountId, taskId) {
   const { rows: [task] } = await pool.query(
     `SELECT t.id, t.number, t.request_key, t.instruction, t.test_command, t.base_ref, t.status, t.status_reason,
             t.created_at, t.updated_at, t.cancel_requested_at, t.repository_id, r.name AS repository, r.path
-     FROM task t JOIN repository r ON r.id = t.repository_id WHERE t.id = $1`, [taskId])
+     FROM task t JOIN repository r ON r.id = t.repository_id WHERE t.id = $1 AND t.account_id = $2`,
+    [taskId, accountId])
   if (!task) throw new HttpError(404, 'Unknown task')
   const [attempts, approvals, events] = await Promise.all([
     pool.query(`SELECT id, generation, state, invocation_id, thread_id, turn_id, branch, base_commit, worktree,

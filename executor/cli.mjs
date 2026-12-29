@@ -11,7 +11,8 @@ import { acquireLock, ensureHome, readJson, runningPid, writeJson } from './stat
 
 const USAGE = `Usage: npm run executor -- <command>
 
-  pair <site> <code> [--name <device name>]   Pair this computer with one NightShift service
+  pair <site> [--name <device name>]          Sign in through the browser and pair this computer
+  pair <site> <code> [--name <device name>]   Pair with a code from the Cockpit instead
   repo add <path> [--name <label>]            Permit a local Git repository
   repo list                                   Show permitted repositories
   repo remove <path>                          Withdraw permission
@@ -27,7 +28,8 @@ const home = ensureHome()
 const files = {
   pairing: join(home, 'pairing.json'),
   repositories: join(home, 'repositories.json'),
-  status: join(home, 'status.json')
+  status: join(home, 'status.json'),
+  pending: join(home, 'pending-pairing.json')
 }
 
 function option (args, name) {
@@ -86,22 +88,80 @@ function requirePairing () {
   return pairing
 }
 
+/** One computer pairs with one site. A revoked pairing may be replaced for the same site. */
+function assertCanPair (origin) {
+  const existing = readJson(files.pairing, null)
+  if (existing && existing.site !== origin) {
+    throw new Error(`This computer is paired with ${existing.site}. Run unpair before pairing with another site`)
+  }
+  if (existing && !existing.revoked) throw new Error(`Already paired with ${existing.site}`)
+}
+
+const platform = () => `${process.platform} ${process.arch}, Node ${process.versions.node}`
+
+function savePairing (site, name, { deviceId, credential }) {
+  writeJson(files.pairing, { site, deviceId, credential, name })
+  rmSync(files.pending, { force: true })
+}
+
+/** Ask the site for a pairing that a signed-in person approves in the browser. */
+async function requestPairing (site, name) {
+  const origin = assertSafeSite(site)
+  assertCanPair(origin)
+  const request = await callService(origin, '/api/executor/pair-requests', { body: { name, platform: platform() } })
+  writeJson(files.pending, { site: origin, name, requestId: request.requestId, secret: request.secret })
+  return request
+}
+
+/** Collect the credential if the request has been approved. */
+async function claimPairing () {
+  const pending = readJson(files.pending, null)
+  if (!pending) throw new Error('No pairing is waiting. Start again')
+  assertCanPair(pending.site)
+  const result = await callService(pending.site, '/api/executor/pair-claim',
+    { body: { requestId: pending.requestId, secret: pending.secret } })
+  if (result.pending) return null
+  savePairing(pending.site, pending.name, result)
+  return pending
+}
+
+function openBrowser (url) {
+  const [command, ...args] = process.platform === 'darwin'
+    ? ['open']
+    : process.platform === 'win32' ? ['rundll32', 'url.dll,FileProtocolHandler'] : ['xdg-open']
+  // Headless computers have no browser; the address is printed either way.
+  execFile(command, [...args, url], () => {})
+}
+
 const commands = {
   async pair (args) {
     const name = option(args, '--name') ?? hostname()
+    const flag = text => { const at = args.indexOf(text); if (at >= 0) args.splice(at, 1); return at >= 0 }
+    const [json, start, finish, noOpen] = ['--json', '--start', '--finish', '--no-open'].map(flag)
     const [site, code] = args
-    if (!site || !code) throw new Error(USAGE)
-    const origin = assertSafeSite(site)
-    const existing = readJson(files.pairing, null)
-    if (existing && existing.site !== origin) {
-      throw new Error(`This computer is paired with ${existing.site}. Run unpair before pairing with another site`)
+    if (finish) {
+      const paired = await claimPairing()
+      return console.log(json ? JSON.stringify({ paired: Boolean(paired) }) : paired ? 'Paired' : 'Waiting for approval')
     }
-    if (existing && !existing.revoked) throw new Error(`Already paired with ${existing.site}`)
-    const result = await callService(origin, '/api/executor/pair', {
-      body: { code, name, platform: `${process.platform} ${process.arch}, Node ${process.versions.node}` }
-    })
-    writeJson(files.pairing, { site: origin, deviceId: result.deviceId, credential: result.credential, name })
-    console.log(`Paired "${name}" with ${origin}`)
+    if (!site) throw new Error(USAGE)
+    if (code) {
+      const origin = assertSafeSite(site)
+      assertCanPair(origin)
+      savePairing(origin, name, await callService(origin, '/api/executor/pair', { body: { code, name, platform: platform() } }))
+      return console.log(`Paired "${name}" with ${origin}`)
+    }
+    const request = await requestPairing(site, name)
+    // The app shows the code and waits by itself.
+    if (start) return console.log(JSON.stringify({ userCode: request.userCode, approveUrl: request.approveUrl }))
+    console.log(`Approve this computer in your browser:\n  ${request.approveUrl}\nCheck that it shows the code ${request.userCode}`)
+    if (!noOpen) openBrowser(request.approveUrl)
+    const deadline = Date.now() + request.expiresSeconds * 1000
+    while (Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 2000))
+      const paired = await claimPairing()
+      if (paired) return console.log(`Paired "${paired.name}" with ${paired.site}`)
+    }
+    throw new Error('The request expired without an approval')
   },
 
   async repo ([action, ...args]) {
@@ -211,7 +271,7 @@ const commands = {
 
   async unpair () {
     if (runningPid(home)) throw new Error('Stop the executor first')
-    for (const path of [files.pairing, files.status, files.repositories, join(home, 'journal.json'), pauseFile(home)]) {
+    for (const path of [files.pairing, files.pending, files.status, files.repositories, join(home, 'journal.json'), pauseFile(home)]) {
       rmSync(path, { force: true })
     }
     console.log('Pairing removed from this computer. Task worktrees are kept')

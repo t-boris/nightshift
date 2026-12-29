@@ -15,14 +15,32 @@ One owner, one paired computer, one installed Codex and a Git repository you cho
 
 ```sh
 docker compose up -d --build --wait
-docker compose logs web        # shows the one-time owner setup secret
+docker compose logs web        # shows the one-time setup secret
 ```
 
-Open <http://127.0.0.1:4317> and enter the secret. It works once and expires after an hour. For another one:
+Open <http://127.0.0.1:4317>, enter the secret and create the first account with your name, email and a password of at least ten characters. The secret works once, expires after an hour and only ever creates the first account. For another one before that:
 
 ```sh
 docker compose exec web node scripts/setup-secret.mjs
 ```
+
+Forgot the password? Whoever controls the database can set a new one:
+
+```sh
+docker compose exec web node scripts/setup-secret.mjs reset-password you@example.com
+```
+
+Under **Account** you can change your profile, revoke other browser sessions and invite another person. Each account has its own computers and tasks.
+
+### Sign in with GitHub or Google
+
+Optional. Without the variables below the buttons are absent and email sign-in works without any cloud credential.
+
+1. Register an OAuth app with the provider. The callback address is `<site>/api/auth/github/callback` or `<site>/api/auth/google/callback`, for example `http://127.0.0.1:4317/api/auth/github/callback`.
+2. Put the values in an ignored `.env` file next to `compose.yaml`: `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`.
+3. Restart with `docker compose up -d --wait`, sign in and choose **Link GitHub** or **Link Google** under Account.
+
+NightShift asks a provider for your identity only. A provider login reaches an account after you link it while signed in; a matching email address is never enough.
 
 ## Menu bar app (macOS)
 
@@ -36,7 +54,7 @@ open /Applications/NightShift.app
 
 A crescent appears in the menu bar. The first start opens **Settings**:
 
-1. In the Cockpit select **Create pairing code**. Enter the site address and the code, then **Pair**.
+1. Enter the site address and choose **Sign in and pair**. The browser opens; sign in, compare the code and **Approve**. A code from **Create pairing code** also works.
 2. **Add folder…** and choose a Git repository NightShift may work in.
 3. **Start executor**.
 
@@ -46,7 +64,7 @@ The app is a shell over the command-line program below and shares its state in `
 
 ## Pair from the command line
 
-In the Cockpit select **Create pairing code**. Then, in the repository root:
+In the repository root, `npm run executor -- pair http://127.0.0.1:4317` opens the browser for your approval. On a computer without a browser, open the printed address elsewhere, or select **Create pairing code** in the Cockpit and pass the code:
 
 ```sh
 npm run executor -- pair http://127.0.0.1:4317 <code>

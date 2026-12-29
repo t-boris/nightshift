@@ -43,15 +43,13 @@ test('a setup secret works once and a browser without the session can do nothing
   assert.equal(stranger.status, 401)
 })
 
-test('pairing uses an expiring single-use code and admits one computer', async () => {
+test('pairing uses an expiring single-use code and one computer pairs with one site', async () => {
   const { body: { code } } = await service.call('/api/pairing-codes', { method: 'POST' })
   const paired = await executor.cli('pair', service.url, code, '--name', 'Test computer')
   assert.equal(paired.code, 0, paired.output)
   const replay = await service.call('/api/executor/pair', { method: 'POST', cookie: '', body: { code, name: 'x' } })
   assert.equal(replay.status, 401)
   const { body: second } = await service.call('/api/pairing-codes', { method: 'POST' })
-  const other = await service.call('/api/executor/pair', { method: 'POST', cookie: '', body: { code: second.code, name: 'x' } })
-  assert.equal(other.status, 409)
   const elsewhere = await executor.cli('pair', 'http://localhost:1', second.code)
   assert.match(elsewhere.output, /paired with/)
   const plaintext = await new Executor().cli('pair', 'http://example.com', 'ABCD2345')

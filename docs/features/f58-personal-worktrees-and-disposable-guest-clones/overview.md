@@ -2,7 +2,7 @@
 type: feature
 id: f58-personal-worktrees-and-disposable-guest-clones
 title: P0.09 · F58 Personal worktrees and disposable guest clones
-status: in-progress
+status: done
 owner: Boris Tsekinovsky
 created: 2026-12-29
 provenance: Created by an AI agent through MarkView from NS-17A · NS-18D · V28 · V19 · docs/architecture/workers.md

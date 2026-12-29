@@ -2,7 +2,7 @@
 type: feature
 id: f76-websocket-transport-and-https-fallback
 title: P0.08 · F76 WebSocket transport and HTTPS fallback
-status: in-progress
+status: done
 owner: Boris Tsekinovsky
 created: 2026-12-29
 provenance: Created by an AI agent through MarkView from V09 · V26 · docs/architecture/engine.md

@@ -7,7 +7,17 @@ const ACTIVE = ['waiting', 'assigned', 'running']
 let selected = location.hash.slice(1) || null
 let overview = null
 let timer = null
+let view = 'work'
+let pairRequest = null
 const rendered = {}
+
+// Values that arrive in the address are read once and removed, so they are not kept in history.
+const query = new URLSearchParams(location.search)
+let arrived = query.get('pair')
+const arrivedError = query.get('error')
+if (location.search) history.replaceState(null, '', location.pathname + location.hash)
+if (arrived) sessionStorage.setItem('nightshift.pair', arrived)
+arrived = sessionStorage.getItem('nightshift.pair')
 
 /** Build an element. Text is always inserted as text, never as markup. */
 function el (tag, attributes = {}, ...children) {
@@ -41,20 +51,30 @@ function draw (key, data, build) {
 
 function show (signedIn) {
   $('login').hidden = signedIn
-  $('app').hidden = !signedIn
+  $('app').hidden = !signedIn || view !== 'work'
+  $('account').hidden = !signedIn || view !== 'account'
+  $('pair-approval').hidden = !signedIn || view !== 'pair'
   $('sign-out').hidden = !signedIn
+  $('open-account').hidden = !signedIn
+  $('open-account').textContent = view === 'account' ? 'Back to work' : 'Account'
+}
+
+function pageError (text) {
+  $('page-error').hidden = !text
+  $('page-error').textContent = text ?? ''
 }
 
 async function refresh () {
   clearTimeout(timer)
   try {
     overview = await api('/api/overview')
+    if (arrived && view !== 'pair') await showPairing(arrived)
     show(true)
     renderOverview()
     if (selected) renderTask(await api(`/api/tasks/${selected}`))
     $('connection').textContent = ''
   } catch (error) {
-    if (error.status === 401) return show(false)
+    if (error.status === 401) return showLogin()
     // Keep the last confirmed view and say that it may be stale.
     $('connection').textContent = error.status === 404 ? error.message : 'Service unreachable. Showing the last saved view'
     if (error.status === 404) selected = null
@@ -98,29 +118,27 @@ function activityCard (item) {
 
 function renderOverview () {
   const { devices, repositories, tasks, active } = overview
-  const device = devices.find(d => !d.revoked_at)
+  const paired = devices.filter(d => !d.revoked_at)
   draw('now', active, () => {
     $('now').replaceChildren(
       el('h2', {}, 'Running now'),
       ...(active.length ? active.map(activityCard) : [el('p', { class: 'hint' }, 'No agent is working.')]))
   })
-  draw('devices', device ?? null, () => {
-    $('devices').replaceChildren(device
-      ? el('div', { class: 'device' },
+  draw('devices', paired, () => {
+    $('devices').replaceChildren(...(paired.length
+      ? paired.map(device => el('div', { class: 'device' },
           el('strong', {}, device.name),
           el('span', { class: `badge ${device.online ? 'succeeded' : 'waiting'}` }, device.online ? 'online' : 'offline'),
           device.online && !device.accepting && el('span', { class: 'badge waiting' }, 'paused'),
           el('small', {}, `${device.platform}${device.online && device.transport === 'https' ? ' · HTTPS requests' : ''}`),
-          el('button', { class: 'plain danger', onclick: () => revoke(device) }, 'Revoke'))
-      : el('p', { class: 'hint' }, 'No computer is paired.'))
-    $('pair').hidden = Boolean(device)
-    if (device) $('pairing').hidden = true
+          el('button', { class: 'plain danger', onclick: () => revoke(device) }, 'Revoke')))
+      : [el('p', { class: 'hint' }, 'No computer is paired.')]))
   })
 
   draw('repositories', repositories, () => {
     const current = $('repository').value
     $('repository').replaceChildren(...repositories.map(r =>
-      el('option', { value: r.id }, `${r.name} (${r.default_branch}) — ${r.path}`)))
+      el('option', { value: r.id }, `${r.name} (${r.default_branch}) on ${r.device} — ${r.path}`)))
     if (repositories.some(r => r.id === current)) $('repository').value = current
     $('no-repositories').hidden = repositories.length > 0
   })
@@ -272,19 +290,213 @@ function renderTask (task) {
   })
 }
 
-$('login-form').addEventListener('submit', async event => {
-  event.preventDefault()
-  $('login-error').textContent = ''
+// Which way in the signed-out screen offers: sign in, the first account, or an invitation.
+let loginMode = 'signin'
+let providers = []
+
+async function showLogin () {
+  show(false)
   try {
-    await api('/api/session', { method: 'POST', body: { secret: $('secret').value.trim() } })
-    $('secret').value = ''
+    const config = await api('/api/auth/config')
+    providers = config.providers
+    if (config.needsSetup) loginMode = 'setup'
+    else if (loginMode === 'setup') loginMode = 'signin'
+    renderLogin()
+  } catch (error) {
+    $('login-error').textContent = error.message
+    timer = setTimeout(refresh, POLL_MS)
+  }
+}
+
+function renderLogin () {
+  const creating = loginMode !== 'signin'
+  $('setup-intro').hidden = loginMode !== 'setup'
+  $('invite-intro').hidden = loginMode !== 'invitation'
+  $('signin-form').hidden = creating
+  $('register-form').hidden = !creating
+  $('grant-name').textContent = loginMode === 'setup' ? 'Setup secret' : 'Invitation'
+  $('have-invitation').hidden = loginMode === 'setup'
+  $('have-invitation').textContent = loginMode === 'signin' ? 'I have an invitation' : 'Back to sign in'
+  $('providers').replaceChildren(...providers.map(p => el('button', {
+    type: 'button', class: 'plain', onclick: () => withProvider(p)
+  }, creating ? `Create with ${p.name}` : `Sign in with ${p.name}`)))
+}
+
+/** The grant travels in a request body, never in an address. */
+async function withProvider (provider, purpose) {
+  const grant = $('grant').value.trim()
+  const body = purpose === 'link'
+    ? { purpose }
+    : loginMode === 'setup' ? { setupSecret: grant } : loginMode === 'invitation' ? { invitation: grant } : {}
+  if (purpose !== 'link' && loginMode !== 'signin' && !grant) {
+    $('login-error').textContent = `Enter the ${loginMode === 'setup' ? 'setup secret' : 'invitation'} first`
+    return
+  }
+  try {
+    const { url } = await api(`/api/auth/${provider.id}/start`, { method: 'POST', body })
+    location.assign(url)
+  } catch (error) {
+    $('login-error').textContent = error.message
+    pageError(purpose === 'link' ? error.message : null)
+  }
+}
+
+async function enter (path, body) {
+  $('login-error').textContent = ''
+  pageError(null)
+  try {
+    await api(path, { method: 'POST', body })
+    for (const id of ['signin-password', 'register-password', 'grant']) $(id).value = ''
+    loginMode = 'signin'
     refresh()
   } catch (error) {
     $('login-error').textContent = error.message
   }
+}
+
+$('signin-form').addEventListener('submit', event => {
+  event.preventDefault()
+  enter('/api/session', { email: $('signin-email').value.trim(), password: $('signin-password').value })
 })
 
-$('sign-out').addEventListener('click', () => act(() => api('/api/session', { method: 'DELETE' })))
+$('register-form').addEventListener('submit', event => {
+  event.preventDefault()
+  const grant = $('grant').value.trim()
+  enter('/api/register', {
+    ...(loginMode === 'setup' ? { setupSecret: grant } : { invitation: grant }),
+    name: $('register-name').value.trim(),
+    email: $('register-email').value.trim(),
+    password: $('register-password').value
+  })
+})
+
+$('have-invitation').addEventListener('click', () => {
+  loginMode = loginMode === 'signin' ? 'invitation' : 'signin'
+  $('login-error').textContent = ''
+  renderLogin()
+})
+
+$('sign-out').addEventListener('click', () => {
+  view = 'work'
+  delete rendered.account
+  act(() => api('/api/session', { method: 'DELETE' }))
+})
+
+/** A computer asked to be paired. Its owner compares the code and approves. */
+async function showPairing (id) {
+  view = 'pair'
+  const done = () => {
+    arrived = null
+    sessionStorage.removeItem('nightshift.pair')
+    view = 'work'
+    refresh()
+  }
+  try {
+    pairRequest = await api(`/api/pair-requests/${encodeURIComponent(id)}`)
+  } catch (error) {
+    arrived = null
+    sessionStorage.removeItem('nightshift.pair')
+    view = 'work'
+    return pageError(error.message)
+  }
+  $('pair-approval').replaceChildren(el('section', {},
+    el('h2', {}, 'Pair a computer'),
+    el('p', {}, el('strong', {}, pairRequest.name), ` (${pairRequest.platform}) asks to run work for your account.`),
+    el('p', {}, 'Approve only if the computer shows this code: ', el('strong', { class: 'code' }, pairRequest.userCode)),
+    el('div', { class: 'actions' },
+      el('button', {
+        onclick: async () => {
+          try {
+            await api(`/api/pair-requests/${pairRequest.id}/approve`, { method: 'POST' })
+            pageError(null)
+          } catch (error) {
+            pageError(error.message)
+          }
+          done()
+        }
+      }, 'Approve'),
+      el('button', { class: 'plain', onclick: done }, 'Not now'))))
+}
+
+async function showAccount () {
+  const [account, config] = await Promise.all([api('/api/account'), api('/api/auth/config')])
+  const field = (label, id, attributes) => el('label', {}, label, el('input', { id, ...attributes }))
+  const value = id => $(id).value
+  const save = async (run, done) => {
+    pageError(null)
+    try {
+      await run()
+      await showAccount()
+      if (done) $('notice').textContent = done
+    } catch (error) {
+      pageError(error.message)
+    }
+  }
+  $('account').replaceChildren(
+    el('section', {},
+      el('h2', {}, 'Profile'),
+      el('form', { id: 'profile-form' },
+        field('Name', 'profile-name', { value: account.name, required: true, maxlength: 100 }),
+        field('Email', 'profile-email', { type: 'email', value: account.email ?? '' }),
+        field(account.hasPassword ? 'New password (leave empty to keep it)' : 'Set a password', 'profile-password',
+          { type: 'password', minlength: 10, autocomplete: 'new-password' }),
+        account.hasPassword && field('Current password, needed to change email or password', 'profile-current',
+          { type: 'password', autocomplete: 'current-password' }),
+        el('button', {}, 'Save'))),
+    el('section', {},
+      el('h2', {}, 'Sign-in methods'),
+      el('ul', {},
+        el('li', {}, account.hasPassword ? 'Email and password' : 'No password is set'),
+        account.identities.map(identity => el('li', {}, `${identity.provider === 'github' ? 'GitHub' : 'Google'}: ${identity.label} `,
+          el('button', {
+            class: 'plain danger',
+            onclick: () => save(() => api(`/api/account/identities/${identity.provider}`, { method: 'DELETE' }))
+          }, 'Unlink')))),
+      el('div', { class: 'actions' }, config.providers
+        .filter(p => !account.identities.some(i => i.provider === p.id))
+        .map(p => el('button', { class: 'plain', onclick: () => withProvider(p, 'link') }, `Link ${p.name}`)))),
+    el('section', {},
+      el('h2', {}, 'Sessions'),
+      el('ul', {}, account.sessions.map(s => el('li', {},
+        `${s.label}${s.current ? ' (this browser)' : ''} · last used ${new Date(s.last_seen_at).toLocaleString()} `,
+        !s.current && el('button', {
+          class: 'plain danger',
+          onclick: () => save(() => api(`/api/account/sessions/${s.id}/revoke`, { method: 'POST' }), 'Session revoked')
+        }, 'Revoke'))))),
+    el('section', {},
+      el('h2', {}, 'Invite another person'),
+      el('p', { class: 'hint' }, 'They get their own computers and tasks. They do not see yours.'),
+      el('button', {
+        class: 'plain',
+        onclick: async () => {
+          const { code, expiresAt } = await api('/api/invitations', { method: 'POST' })
+          $('invitation').replaceChildren(
+            el('p', {}, `Give them this invitation. Valid until ${new Date(expiresAt).toLocaleString()}.`),
+            el('pre', {}, code))
+        }
+      }, 'Create invitation'),
+      el('div', { id: 'invitation' })))
+  $('profile-form').addEventListener('submit', event => {
+    event.preventDefault()
+    save(() => api('/api/account', {
+      method: 'PATCH',
+      body: {
+        name: value('profile-name').trim(),
+        ...(value('profile-email') ? { email: value('profile-email').trim() } : {}),
+        ...(value('profile-password') ? { password: value('profile-password') } : {}),
+        ...($('profile-current') ? { currentPassword: value('profile-current') } : {})
+      }
+    }), 'Saved')
+  })
+}
+
+$('open-account').addEventListener('click', async () => {
+  view = view === 'account' ? 'work' : 'account'
+  pageError(null)
+  $('notice').textContent = ''
+  show(true)
+  if (view === 'account') await showAccount().catch(error => pageError(error.message))
+})
 
 $('pair').addEventListener('click', () => act(async () => {
   const { code, expiresAt } = await api('/api/pairing-codes', { method: 'POST' })
@@ -321,6 +533,8 @@ $('task-form').addEventListener('submit', async event => {
       : 'Not confirmed. Submit again: the same request ID is reused'
   }
 })
+
+pageError(arrivedError)
 
 addEventListener('hashchange', () => {
   if (location.hash.slice(1) && location.hash.slice(1) !== selected) select(location.hash.slice(1))

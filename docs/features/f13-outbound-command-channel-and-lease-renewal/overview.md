@@ -2,7 +2,7 @@
 type: feature
 id: f13-outbound-command-channel-and-lease-renewal
 title: P0.06 · F13 Outbound command channel and lease renewal
-status: in-progress
+status: done
 owner: Boris Tsekinovsky
 created: 2026-12-29
 provenance: Created by an AI agent through MarkView from V09 · docs/architecture/engine.md

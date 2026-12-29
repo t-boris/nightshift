@@ -2,7 +2,7 @@
 type: feature
 id: f02-postgres-schema-and-release-migrations
 title: P0.02 · F02 Postgres schema and release migrations
-status: in-progress
+status: done
 owner: Boris Tsekinovsky
 created: 2026-12-29
 provenance: Created by an AI agent through MarkView from V09 · docs/architecture/engine.md · Owner brief · Docker Compose, Vercel and Neon

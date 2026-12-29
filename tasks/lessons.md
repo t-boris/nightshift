@@ -17,3 +17,11 @@ Rule: before implementing a phase, describe what the owner will see and do, and 
 The owner had to ask for the P0 cards to be closed: all eleven still showed `backlog` after the work was built and verified.
 
 Rule: attach the session and move a card to `in-progress` when work on it starts, and request `done` as soon as it is verified. MarkView records `done` only for implementation that is on the default branch, so say at delivery time that a commit is needed to close the cards. Report what MarkView accepted and what it refused.
+
+## Name the feature in the commit and the pull request
+
+MarkView refused `done` after the merge because nothing tied the work to the cards. It finds delivered work by a line `Feature: <slug>` in the commit message or the pull request description.
+
+- Read `markview_guide` topic `process` before the first commit of a feature, not after a refusal.
+- Put one `Feature: <slug>` line per card in every commit message and pull request description.
+- Branch names follow `feat/<feature-slug>`.

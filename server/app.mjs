@@ -1,13 +1,16 @@
-// The local web and API service, loopback only. Several instances may share one database.
+// The web and API service. It answers on loopback, or at the one public HTTPS address it is configured with.
+// Several instances may share one database.
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import health from '../api/health.js'
 import { isLoopbackHost, CHANNEL_PATH } from '../shared/protocol.mjs'
 import { rejectUpgrade } from '../shared/websocket.mjs'
+import * as accounts from './accounts.mjs'
 import * as auth from './auth.mjs'
 import { createChannel } from './channel.mjs'
 import { createPool, loadMigrations, migrate, schemaIsCurrent } from './db.mjs'
 import { HttpError } from './errors.mjs'
+import * as oauth from './oauth.mjs'
 import * as tasks from './tasks.mjs'
 
 const ROOT = new URL('../', import.meta.url)
@@ -20,7 +23,11 @@ const COCKPIT = {
   '/style.css': ['web/style.css', 'text/css; charset=utf-8']
 }
 
-export async function createApp ({ databaseUrl, leaseSeconds = 60, tickMs = 1000, log = console.log, webSocket = true }) {
+export async function createApp ({
+  databaseUrl, leaseSeconds = 60, tickMs = 1000, log = console.log, webSocket = true,
+  publicUrl = process.env.PUBLIC_URL, providers = oauth.providersFromEnvironment()
+}) {
+  const publicOrigin = publicUrl ? new URL(publicUrl).origin : null
   const pool = createPool(databaseUrl)
   const migrations = await loadMigrations()
   let ready = false
@@ -31,7 +38,7 @@ export async function createApp ({ databaseUrl, leaseSeconds = 60, tickMs = 1000
     try {
       await migrate(pool, migrations)
       ready = true
-      if (!(await auth.hasSession(pool))) await printSetupSecret()
+      if (!(await accounts.hasAccount(pool))) await printSetupSecret()
     } catch (error) {
       log(`Service is not ready: ${error.message}`)
       if (!closed) retry = setTimeout(prepare, 2000)
@@ -39,14 +46,14 @@ export async function createApp ({ databaseUrl, leaseSeconds = 60, tickMs = 1000
   }
 
   async function printSetupSecret () {
-    log(`One-time owner setup secret (valid for one hour):\n\n    ${await auth.createSetupSecret(pool)}\n`)
+    log(`One-time setup secret for the first account (valid for one hour):\n\n    ${await accounts.createSetupSecret(pool)}\n`)
   }
 
   const channel = createChannel({ pool, leaseSeconds, tickMs, isReady: () => ready, webSocket })
   const server = createServer(handle)
   server.on('upgrade', (request, socket, head) => {
     socket.on('error', () => {})
-    if (!isLocalRequest(request) || request.url !== CHANNEL_PATH) return rejectUpgrade(socket, 403, 'Forbidden')
+    if (!originOf(request) || request.url !== CHANNEL_PATH) return rejectUpgrade(socket, 403, 'Forbidden')
     channel.upgrade(request, socket, head)
   })
 
@@ -54,7 +61,8 @@ export async function createApp ({ databaseUrl, leaseSeconds = 60, tickMs = 1000
     response.setHeader('X-Content-Type-Options', 'nosniff')
     response.setHeader('Referrer-Policy', 'no-referrer')
     try {
-      if (!isLocalRequest(request)) throw new HttpError(403, 'Remote plaintext access is refused')
+      if (!originOf(request)) throw new HttpError(403, 'Remote plaintext access is refused')
+      if (originOf(request) === publicOrigin) response.setHeader('Strict-Transport-Security', 'max-age=31536000')
       const { pathname } = new URL(request.url, 'http://localhost')
       if (pathname === '/api/health') return await readiness(request, response)
       if (pathname.startsWith('/api/')) {
@@ -73,6 +81,67 @@ export async function createApp ({ databaseUrl, leaseSeconds = 60, tickMs = 1000
     }
   }
 
+  /** The address this request was made to, or null when the service must not answer it. */
+  function originOf (request) {
+    try {
+      const { hostname, host } = new URL(`http://${request.headers.host}`)
+      if (isLoopbackHost(hostname)) return `http://${request.headers.host}`
+      return publicOrigin && new URL(publicOrigin).host === host ? publicOrigin : null
+    } catch {
+      return null
+    }
+  }
+
+  // Lax, so that the browser keeps the cookie on the way back from a provider. Other sites cannot post with it.
+  function setCookie (response, request, name, value, maxAge) {
+    const secure = originOf(request).startsWith('https:') ? '; Secure' : ''
+    response.appendHeader('Set-Cookie', `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure}`)
+  }
+
+  async function signedIn (request, response, accountId) {
+    const token = await accounts.openSession(pool, accountId, request.headers['user-agent'])
+    setCookie(response, request, accounts.SESSION_COOKIE, token, accounts.SESSION_SECONDS)
+    return json(response, 201, {})
+  }
+
+  async function providerStart (request, response, provider) {
+    const body = await readBody(request)
+    const session = await accounts.findSession(pool, request)
+    let attempt
+    if (body.purpose === 'link') {
+      if (!session) throw new HttpError(401, 'Sign in required')
+      attempt = { purpose: 'link', accountId: session.accountId }
+    } else if (body.setupSecret) attempt = { purpose: 'setup', grant: String(body.setupSecret) }
+    else if (body.invitation) attempt = { purpose: 'invitation', grant: String(body.invitation) }
+    else attempt = { purpose: 'signin' }
+    const { url, state } = await oauth.start(pool, provider, originOf(request), attempt)
+    setCookie(response, request, oauth.STATE_COOKIE, state, oauth.STATE_SECONDS)
+    return json(response, 200, { url })
+  }
+
+  /** The browser arrives here from the provider, so the answer is a page to return to, never JSON. */
+  async function providerCallback (request, response, provider) {
+    const query = new URL(request.url, 'http://localhost').searchParams
+    let location = '/'
+    try {
+      const accountId = await oauth.finish(pool, provider, originOf(request), {
+        state: query.get('state'),
+        code: query.get('code'),
+        cookieState: accounts.cookieValue(request, oauth.STATE_COOKIE),
+        session: await accounts.findSession(pool, request)
+      })
+      if (accountId) {
+        const token = await accounts.openSession(pool, accountId, request.headers['user-agent'])
+        setCookie(response, request, accounts.SESSION_COOKIE, token, accounts.SESSION_SECONDS)
+      }
+    } catch (error) {
+      if (!(error instanceof HttpError)) throw error
+      location = `/?error=${encodeURIComponent(error.message)}`
+    }
+    setCookie(response, request, oauth.STATE_COOKIE, '', 0)
+    response.writeHead(303, { Location: location, 'Cache-Control': 'no-store' }).end()
+  }
+
   async function readiness (request, response) {
     const current = ready && await schemaIsCurrent(pool, migrations).catch(() => false)
     if (!current) return json(response, 503, { ready: false })
@@ -81,7 +150,11 @@ export async function createApp ({ databaseUrl, leaseSeconds = 60, tickMs = 1000
 
   async function api (request, response, path) {
     const method = request.method
-    if (method !== 'GET') requireSameOrigin(request)
+    const origin = originOf(request)
+    // A browser sends Origin on state-changing requests. It must be this site.
+    if (method !== 'GET' && request.headers.origin && request.headers.origin !== origin) {
+      throw new HttpError(403, 'Cross-origin request refused')
+    }
     let match
 
     // Executor endpoints authenticate with pairing codes and device credentials.
@@ -89,6 +162,13 @@ export async function createApp ({ databaseUrl, leaseSeconds = 60, tickMs = 1000
       const exchange = method === 'POST' && (path === '/api/executor/poll' || path === '/api/executor/events')
       if (path === '/api/executor/pair' && method === 'POST') {
         return json(response, 201, await auth.pairDevice(pool, await readBody(request, BODY_LIMIT)))
+      }
+      if (path === '/api/executor/pair-requests' && method === 'POST') {
+        const request_ = await auth.requestPairing(pool, await readBody(request, BODY_LIMIT))
+        return json(response, 201, { ...request_, approveUrl: `${origin}/?pair=${request_.requestId}` })
+      }
+      if (path === '/api/executor/pair-claim' && method === 'POST') {
+        return json(response, 200, await auth.claimPairing(pool, await readBody(request, BODY_LIMIT)))
       }
       // The credential is checked before the larger exchange body is read.
       const deviceId = await auth.requireDevice(pool, request)
@@ -117,40 +197,82 @@ export async function createApp ({ databaseUrl, leaseSeconds = 60, tickMs = 1000
       throw new HttpError(404, 'Not found')
     }
 
+    // Signing in and creating an account.
+    if (path === '/api/auth/config' && method === 'GET') {
+      return json(response, 200, {
+        needsSetup: !(await accounts.hasAccount(pool)),
+        providers: Object.values(providers).map(p => ({ id: p.id, name: p.name }))
+      })
+    }
+    if (path === '/api/register' && method === 'POST') {
+      const accountId = await accounts.register(pool, await readBody(request))
+      return signedIn(request, response, accountId)
+    }
     if (path === '/api/session' && method === 'POST') {
-      const token = await auth.openSession(pool, (await readBody(request)).secret)
-      response.setHeader('Set-Cookie', sessionCookie(token, auth.SESSION_SECONDS))
-      return json(response, 201, {})
+      return signedIn(request, response, await accounts.signIn(pool, await readBody(request)))
+    }
+    if ((match = path.match(/^\/api\/auth\/(\w+)\/(start|callback)$/))) {
+      const provider = providers[match[1]]
+      if (!provider) throw new HttpError(404, 'That sign-in method is not configured')
+      if (match[2] === 'start' && method === 'POST') return providerStart(request, response, provider)
+      if (match[2] === 'callback' && method === 'GET') return providerCallback(request, response, provider)
+      throw new HttpError(404, 'Not found')
     }
 
-    const session = await auth.requireOwner(pool, request)
+    const session = await accounts.requireSession(pool, request)
+    const account = session.accountId
     if (path === '/api/session' && method === 'DELETE') {
-      await auth.closeSession(pool, session)
-      response.setHeader('Set-Cookie', sessionCookie('', 0))
+      await accounts.revokeSession(pool, account, session.id)
+      setCookie(response, request, accounts.SESSION_COOKIE, '', 0)
       return json(response, 200, {})
     }
-    if (path === '/api/overview' && method === 'GET') return json(response, 200, await tasks.overview(pool))
-    if (path === '/api/pairing-codes' && method === 'POST') return json(response, 201, await auth.createPairingCode(pool))
+    if (path === '/api/account' && method === 'GET') return json(response, 200, await accounts.profile(pool, session))
+    if (path === '/api/account' && method === 'PATCH') {
+      await accounts.updateProfile(pool, session, await readBody(request))
+      return json(response, 200, {})
+    }
+    if ((match = path.match(/^\/api\/account\/sessions\/([\w-]+)\/revoke$/)) && method === 'POST') {
+      await accounts.revokeSession(pool, account, match[1])
+      return json(response, 200, {})
+    }
+    if ((match = path.match(/^\/api\/account\/identities\/(\w+)$/)) && method === 'DELETE') {
+      await accounts.unlinkProvider(pool, account, match[1])
+      return json(response, 200, {})
+    }
+    if (path === '/api/invitations' && method === 'POST') {
+      return json(response, 201, await accounts.createInvitation(pool, account))
+    }
+    if (path === '/api/overview' && method === 'GET') return json(response, 200, await tasks.overview(pool, account))
+    if (path === '/api/pairing-codes' && method === 'POST') {
+      return json(response, 201, await auth.createPairingCode(pool, account))
+    }
+    if ((match = path.match(/^\/api\/pair-requests\/([\w-]+)$/)) && method === 'GET') {
+      return json(response, 200, await auth.pendingPairing(pool, match[1]))
+    }
+    if ((match = path.match(/^\/api\/pair-requests\/([\w-]+)\/approve$/)) && method === 'POST') {
+      await auth.approvePairing(pool, account, match[1])
+      return json(response, 200, {})
+    }
     if ((match = path.match(/^\/api\/devices\/([\w-]+)\/revoke$/)) && method === 'POST') {
-      await tasks.revokeDevice(pool, match[1])
+      await tasks.revokeDevice(pool, account, match[1])
       channel.disconnect(match[1])
       return json(response, 200, {})
     }
     if (path === '/api/tasks' && method === 'POST') {
-      const result = await tasks.submitTask(pool, request.headers['idempotency-key'], await readBody(request))
+      const result = await tasks.submitTask(pool, account, request.headers['idempotency-key'], await readBody(request))
       channel.tick()
       return json(response, result.existing ? 200 : 201, result)
     }
     if ((match = path.match(/^\/api\/tasks\/([\w-]+)$/)) && method === 'GET') {
-      return json(response, 200, await tasks.taskDetail(pool, match[1]))
+      return json(response, 200, await tasks.taskDetail(pool, account, match[1]))
     }
     if ((match = path.match(/^\/api\/tasks\/([\w-]+)\/cancel$/)) && method === 'POST') {
-      const result = await tasks.cancelTask(pool, match[1])
+      const result = await tasks.cancelTask(pool, account, match[1])
       channel.tick()
       return json(response, 200, result)
     }
     if ((match = path.match(/^\/api\/approvals\/([\w-]+)$/)) && method === 'POST') {
-      const result = await tasks.answerApproval(pool, match[1], await readBody(request))
+      const result = await tasks.answerApproval(pool, account, match[1], await readBody(request))
       channel.tick()
       return json(response, 200, result)
     }
@@ -162,7 +284,7 @@ export async function createApp ({ databaseUrl, leaseSeconds = 60, tickMs = 1000
   return {
     server,
     pool,
-    createSetupSecret: () => auth.createSetupSecret(pool),
+    createSetupSecret: () => accounts.createSetupSecret(pool),
     listen: (port, host) => new Promise(resolve => server.listen(port, host, () => resolve(server.address().port))),
     async close () {
       closed = true
@@ -174,24 +296,6 @@ export async function createApp ({ databaseUrl, leaseSeconds = 60, tickMs = 1000
     }
   }
 }
-
-/** Only requests addressed to this computer by a loopback name. Also blocks DNS rebinding. */
-function isLocalRequest (request) {
-  try {
-    return isLoopbackHost(new URL(`http://${request.headers.host}`).hostname)
-  } catch {
-    return false
-  }
-}
-
-/** A browser sends Origin on state-changing requests. It must be this site. */
-function requireSameOrigin (request) {
-  const origin = request.headers.origin
-  if (origin && origin !== `http://${request.headers.host}`) throw new HttpError(403, 'Cross-origin request refused')
-}
-
-const sessionCookie = (value, maxAge) =>
-  `${auth.SESSION_COOKIE}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}`
 
 async function readBody (request, limit = BODY_LIMIT) {
   const chunks = []

@@ -30,10 +30,15 @@
       <button id="unpair" class="plain danger">Unpair this computer</button>
     </div>
     <form id="pair-form" hidden>
-      <p class="hint">In the Cockpit choose <em>Create pairing code</em>, then enter it here.</p>
       <label>Site address <input id="pair-site" value="http://localhost:4317" required></label>
-      <label>Pairing code <input id="pair-code" required autocomplete="off" spellcheck="false" maxlength="12"></label>
-      <button>Pair</button>
+      <button>Sign in and pair</button>
+      <p id="pair-waiting" class="note" hidden>Approve this computer in the browser. The page shows the code
+        <strong id="pair-user-code"></strong>.</p>
+      <details>
+        <summary>Use a pairing code instead</summary>
+        <label>Pairing code <input id="pair-code" autocomplete="off" spellcheck="false" maxlength="12"></label>
+        <button type="button" id="pair-with-code" class="plain">Pair with code</button>
+      </details>
     </form>
   </section>
 

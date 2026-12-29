@@ -64,7 +64,7 @@ Owner decision: complete F11, F58, F55 and F76 inside P0 in the proposed scope, 
 - [x] Tests: `test/transport.test.mjs`, HTTPS exchange in `test/protocol.test.mjs`
 - [x] Real check: app-started executor ran a Codex task on an isolated Compose project; pause, resume, worktree removal and stop from the window; live view in a browser
 - [x] Independent code review and fixes
-- [ ] One pull request, merge, close the eleven P0 cards in MarkView
+- [x] One pull request (#1), merged, eleven P0 cards set to `done` in MarkView
 
 ## Review
 
@@ -73,3 +73,33 @@ Owner decision: complete F11, F58, F55 and F76 inside P0 in the proposed scope, 
 - Review found no broken invariant. Fixed: an oversized HTTPS request is refused instead of shortened, and the sender splits at the same limit; cleanup no longer prunes the owner's other worktrees; a short report no longer shortens presence; a stopping executor withdraws its slot first; the app forwards only named subcommands; the credential is checked before the exchange body is read.
 - Known and left: pairing was typed by command in the real check, because scripted keystrokes into the window were unreliable; the form itself returned the service's errors correctly. A stale socket closing on one instance can show a device offline for one ping interval after it reconnected to another. Ignored files are deleted with a removed worktree, which the app and the guide state.
 - Not built in this stage: Windows and Linux menu apps, start at login, a signed build, guest clones and parallel slots, plan revisions, Vercel deployment and the 100-machine transport measurement.
+
+# Phase 1: personal platform (started 2026-12-29)
+
+Owner instruction: implement all of Phase 1 (P1.01 to P1.33) and verify it on production. No shortcuts.
+
+Working rules: one branch and pull request per feature, `Feature: <slug>` in commits and pull requests, card `in-progress` when work starts and `done` after the merge. `npm test` green before every merge.
+
+Design choices that hold for the whole phase:
+
+- No new runtime dependency without the owner's approval. Passwords use `scrypt`, OAuth and transports use `node:` modules.
+- Every row an account can see is reached through its account id. Production runs the same code as Compose.
+- The service keeps no state that a second instance or a cold start would lose (needed for Vercel).
+- One-time setup secret creates the first account only. Further accounts need a one-time invitation from a signed-in account. No open registration (P2).
+- Production: Vercel project `nightshift` and its Neon database, both already provisioned.
+
+Stages: 1 workspace (P1.01 to P1.16), 2 orchestration and spending (P1.17 to P1.22), 3 cloud (P1.23 to P1.28), 4 requirements from conversations (P1.29 to P1.33).
+
+Needs the owner (work goes on around it):
+
+- [ ] GitHub and Google OAuth client ids and secrets for localhost and the production domain
+- [ ] Approval of a local speech-to-text tool for stage 4 (proposal to follow before stage 4)
+
+## P1.01 F04 accounts and sessions
+
+- [x] Migration: account, identity, session with account and browser label, account-owned devices and pairing codes, several devices
+- [x] Email and password sign-in with attempt limit; first account from the setup secret; invitations
+- [x] GitHub and Google sign-in (stand-in provider; real providers checked on production): state and PKCE, identity scopes only, linking only while signed in
+- [x] Profile, session list and revoke, unlink (never the last method)
+- [x] Account isolation on every owner endpoint, with tests
+- [x] Cockpit screens and browser-approved pairing
