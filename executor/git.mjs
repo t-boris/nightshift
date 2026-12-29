@@ -18,8 +18,16 @@ export async function git (cwd, args) {
 
 /** Resolve a path chosen by the owner to the root of a repository with at least one commit. */
 export async function inspectRepository (path) {
-  const root = realpathSync(await git(path, ['rev-parse', '--show-toplevel']))
-  await git(root, ['rev-parse', '--verify', 'HEAD^{commit}'])
+  const top = await git(path, ['rev-parse', '--show-toplevel']).catch(error => {
+    if (/not a git repository|must be run in a work tree|cannot change to/i.test(error.stderr ?? '')) {
+      throw new Error(`${path} is not a folder with a Git repository`)
+    }
+    throw error
+  })
+  const root = realpathSync(top)
+  await git(root, ['rev-parse', '--verify', 'HEAD^{commit}']).catch(() => {
+    throw new Error(`The repository in ${root} has no commits yet. Make a first commit, then add it`)
+  })
   const branch = await git(root, ['rev-parse', '--abbrev-ref', 'HEAD'])
   return { path: root, branch }
 }

@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { checkpoint, createWorktree } from '../executor/git.mjs'
+import { checkpoint, createWorktree, git, inspectRepository } from '../executor/git.mjs'
 import { acquireLock, Journal, runningPid } from '../executor/state.mjs'
 import { ingestEvents } from '../server/channel.mjs'
 import { createDatabase, fixtureRepository, Service, until } from './helpers.mjs'
@@ -125,4 +125,15 @@ test('a lock left by another process with the same PID does not count as running
   assert.equal(runningPid(home), null)
   acquireLock(home)()
   rmSync(home, { recursive: true })
+})
+
+test('a folder that cannot be permitted is refused in plain words', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'ns-plain-'))
+  try {
+    await assert.rejects(inspectRepository(directory), /is not a folder with a Git repository/)
+    await git(directory, ['init', '-q'])
+    await assert.rejects(inspectRepository(directory), /has no commits yet/)
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
 })
