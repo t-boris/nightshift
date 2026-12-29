@@ -171,6 +171,7 @@ agents; the price refresh read the live pages. Not verified: workflows with real
 Left for the owner's testing:
 
 - [ ] A real Zoom and Meet call with another participant
-- [ ] GitHub or Google sign-in (needs OAuth apps)
+- [x] GitHub OAuth App and Google OAuth client (project nightshift-519219, testing mode, one test user) configured on production; both providers send the browser to the right client and callback
+- [ ] First sign-up with GitHub or Google by the owner (consent and account creation are theirs)
 - [x] Menu app buttons, driven through accessibility on a local stand: pairing, Add folder, Start and Stop executor, Dictate, Record call with consent, Stop recording, Add file; a folder without Git is now refused in plain words
 - [ ] Watch both agents in the browser during a run
