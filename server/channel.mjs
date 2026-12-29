@@ -2,6 +2,7 @@
 import { acceptUpgrade, rejectUpgrade } from '../shared/websocket.mjs'
 import { EXCHANGE_FRAMES_MAX, canonical, newId, sha256, CHANNEL_PATH, CLOSE_REPLACED, CLOSE_REVOKED, PROTOCOL_VERSION } from '../shared/protocol.mjs'
 import { redeemAccessToken } from './auth.mjs'
+import { blockReason } from '../shared/agents.mjs'
 import { transaction } from './db.mjs'
 import { appendCommand } from './tasks.mjs'
 
@@ -19,24 +20,42 @@ export async function dispatch (pool, deviceId, leaseSeconds) {
     if (!device.rowCount) return false
     const busy = await db.query(`SELECT 1 FROM attempt WHERE device_id = $1 AND state = 'open'`, [deviceId])
     if (busy.rowCount) return false
-    const { rows: [task] } = await db.query(
-      `SELECT t.* FROM task t JOIN repository r ON r.id = t.repository_id
-       WHERE t.status = 'waiting' AND r.device_id = $1 AND r.removed_at IS NULL
-       ORDER BY t.number LIMIT 1 FOR UPDATE OF t SKIP LOCKED`, [deviceId])
+    const task = await nextEligible(db, deviceId)
     if (!task) return false
     const attemptId = newId('att')
     const generation = task.generation + 1
-    await db.query(`INSERT INTO attempt (id, task_id, device_id, generation, lease_expires_at)
-      VALUES ($1,$2,$3,$4, now() + make_interval(secs => $5))`, [attemptId, task.id, deviceId, generation, leaseSeconds])
+    await db.query(`INSERT INTO attempt (id, task_id, device_id, generation, lease_expires_at, agent)
+      VALUES ($1,$2,$3,$4, now() + make_interval(secs => $5), $6)`,
+    [attemptId, task.id, deviceId, generation, leaseSeconds, task.agent])
     await db.query(`UPDATE task SET status = 'assigned', status_reason = NULL, generation = $2, updated_at = now()
       WHERE id = $1`, [task.id, generation])
     await appendCommand(db, deviceId, attemptId, {
       op: 'start', attempt: attemptId, generation, task: task.id, number: Number(task.number),
-      repository: task.repository_id, testCommand: task.test_command, baseRef: task.base_ref,
+      repository: task.repository_id, testCommand: task.test_command, baseRef: task.base_ref, agent: task.agent,
       ...await continuation(db, task)
     })
     return true
   })
+}
+
+/**
+ * The oldest waiting task whose agent can work in its folder. A blocked task says why and lets
+ * the ones behind it run.
+ */
+async function nextEligible (db, deviceId) {
+  const { rows } = await db.query(
+    `SELECT t.*, r.destinations, d.agents, d.name AS device_name FROM task t
+     JOIN repository r ON r.id = t.repository_id JOIN device d ON d.id = r.device_id
+     WHERE t.status = 'waiting' AND r.device_id = $1 AND r.removed_at IS NULL
+     ORDER BY t.number LIMIT 50 FOR UPDATE OF t SKIP LOCKED`, [deviceId])
+  for (const task of rows) {
+    const reason = blockReason(task.agents, task.agent, task.destinations, task.device_name)
+    if (!reason) return task
+    if (task.status_reason !== reason) {
+      await db.query('UPDATE task SET status_reason = $2, updated_at = now() WHERE id = $1', [task.id, reason])
+    }
+  }
+  return null
 }
 
 const CHECK_TAIL = 4000
@@ -50,7 +69,7 @@ async function continuation (db, task) {
     'SELECT body FROM task_message WHERE task_id = $1 ORDER BY created_at, id', [task.id])
   if (!messages.length) return { instruction: task.instruction }
   const { rows: [previous] } = await db.query(
-    `SELECT id, branch, base_commit, thread_id, result FROM attempt WHERE task_id = $1 AND branch IS NOT NULL
+    `SELECT id, agent, branch, base_commit, thread_id, result FROM attempt WHERE task_id = $1 AND branch IS NOT NULL
      ORDER BY generation DESC LIMIT 1`, [task.id])
   const test = previous?.result?.test
   const instruction = [
@@ -64,7 +83,12 @@ async function continuation (db, task) {
   return {
     instruction,
     ...(previous
-      ? { continueFrom: { attempt: previous.id, branch: previous.branch, baseCommit: previous.base_commit, session: previous.thread_id } }
+      ? {
+          continueFrom: {
+            attempt: previous.id, agent: previous.agent, branch: previous.branch,
+            baseCommit: previous.base_commit, session: previous.thread_id
+          }
+        }
       : {})
   }
 }

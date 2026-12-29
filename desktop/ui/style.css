@@ -30,3 +30,6 @@ li > div { min-width: 0; }
 #message.error { color: var(--bad); }
 #message.note { color: var(--good); }
 footer { padding-top: .8rem; }
+.destinations { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+label.check { display: inline-flex; gap: .25rem; align-items: center; margin: 0; width: auto; }
+label.check input { width: auto; margin: 0; }

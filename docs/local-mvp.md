@@ -149,3 +149,38 @@ This starts a throwaway PostgreSQL container and runs the protocol, migration an
 - Several service instances can share one database, which is tested locally. Deployment on Vercel is not part of this stage.
 - One task runs at a time.
 - The live view shows and stops agents. Changing a plan while it runs is not built.
+
+## Agents
+
+NightShift drives Codex, Claude Code, GitHub Copilot, Antigravity and Cline through one interface. Install each agent and sign in to it yourself. Codex is ready as installed. Every other agent is offered only after a check of its installed version on your computer:
+
+```sh
+npm run executor -- agent list
+npm run executor -- agent check claude
+```
+
+The check makes two short real runs, which use a little of your quota: a refused command must not run, and a cancelled run must end. When the program is replaced, check it again.
+
+| Agent | Interface | Where material goes |
+|---|---|---|
+| `codex` | `codex app-server` | from `~/.codex/config.toml`, normally `openai` |
+| `claude` | `claude -p` with stream-JSON permission questions | `anthropic` |
+| `copilot` | Agent Client Protocol | `github` |
+| `antigravity` | Agent Client Protocol | `google` |
+| `cline` | Agent Client Protocol | unknown unless you set `NIGHTSHIFT_CLINE_DESTINATION` |
+
+Each folder names the destinations it permits (`openai` by default). A task whose agent sends elsewhere stays queued and says so:
+
+```sh
+npm run executor -- repo allow /path/to/repository openai,anthropic
+```
+
+What the check proves is limited: the agent asks before shell commands and obeys a refusal. File edits inside the task worktree may happen without a question, depending on the agent, and agent processes other than Codex are not confined by an operating-system sandbox. The test command always runs sandboxed: it writes only in the worktree and temporary directories and has no network unless `NIGHTSHIFT_TEST_NETWORK=1`.
+
+## Using NightShift from an IDE
+
+`executor/cli.mjs mcp` is a local MCP server on stdio. An IDE can list permitted folders, start a task, follow it and cancel it, under the same checks as the Cockpit. It offers no shell and cannot answer approvals.
+
+```json
+{ "mcpServers": { "nightshift": { "command": "node", "args": ["/path/to/nightshift/executor/cli.mjs", "mcp"] } } }
+```

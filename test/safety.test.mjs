@@ -23,6 +23,9 @@ before(async () => {
   await service.call('/api/executor/repositories', {
     method: 'POST', headers: auth, body: { id: 'repo_1', name: 'r', path: '/r', defaultBranch: 'main' }
   })
+  await service.call('/api/executor/agents', {
+    method: 'PUT', headers: auth, body: { agents: [{ id: 'codex', name: 'Codex', available: true, destination: 'openai' }] }
+  })
 })
 
 after(() => service.stop())

@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import pg from 'pg'
 import { createApp } from '../server/app.mjs'
 
-const root = fileURLToPath(new URL('..', import.meta.url))
+export const root = fileURLToPath(new URL('..', import.meta.url))
 
 export async function createDatabase (name) {
   const admin = new pg.Client({ connectionString: process.env.NIGHTSHIFT_TEST_DATABASE_URL })
@@ -97,6 +97,10 @@ export class Executor {
       ...process.env,
       NIGHTSHIFT_HOME: this.home,
       NIGHTSHIFT_CODEX_BIN: join(root, 'test/fake-codex.mjs'),
+      CODEX_HOME: join(this.home, 'codex'),
+      // The tests never touch the agents installed on this computer.
+      ...Object.fromEntries(['CLAUDE', 'COPILOT', 'ANTIGRAVITY', 'CLINE']
+        .map(name => [`NIGHTSHIFT_${name}_BIN`, join(this.home, 'not-installed')])),
       NIGHTSHIFT_FAKE_LOG: this.log
     }
     delete this.env.NODE_TEST_CONTEXT

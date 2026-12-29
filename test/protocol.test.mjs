@@ -43,6 +43,11 @@ before(async () => {
     headers: { authorization: `Bearer ${credential}` },
     body: { id: 'repo_1', name: 'r', path: '/r', defaultBranch: 'main' }
   })
+  await service.call('/api/executor/agents', {
+    method: 'PUT',
+    headers: { authorization: `Bearer ${credential}` },
+    body: { agents: [{ id: 'codex', name: 'Codex', available: true, destination: 'openai' }] }
+  })
   taskId = (await service.submit('protocol-key-01', { repositoryId: 'repo_1', instruction: 'x', testCommand: 'true' })).body.id
 })
 

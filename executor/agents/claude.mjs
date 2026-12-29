@@ -1,0 +1,118 @@
+// Claude Code through its stream-JSON protocol, with every permission question sent to the owner.
+import { randomUUID } from 'node:crypto'
+import { jsonLines } from './process.mjs'
+
+// No web access, no sub-agents and no scheduling: only reading, editing and shell inside the worktree.
+const TOOLS = 'Bash,Read,Edit,Write,Glob,Grep,NotebookEdit'
+// Variables of a surrounding Claude Code session must not leak into the task's session.
+const SESSION_VARIABLES = /^(CLAUDECODE$|CLAUDE_CODE_(ENTRYPOINT|SSE_PORT|SESSION|CHILD|MESSAGING|BRIDGE|EXECPATH))/
+
+export function claudeBinary () { return process.env.NIGHTSHIFT_CLAUDE_BIN || 'claude' }
+
+const usageOf = result => result?.usage && {
+  input: result.usage.input_tokens ?? 0,
+  cacheRead: result.usage.cache_read_input_tokens ?? 0,
+  cacheWrite: result.usage.cache_creation_input_tokens ?? 0,
+  output: result.usage.output_tokens ?? 0,
+  reasoning: result.usage.output_tokens_details?.thinking_tokens ?? 0,
+  totalTokens: (result.usage.input_tokens ?? 0) + (result.usage.cache_read_input_tokens ?? 0) +
+    (result.usage.cache_creation_input_tokens ?? 0) + (result.usage.output_tokens ?? 0),
+  ...(typeof result.total_cost_usd === 'number' ? { reportedCostUsd: result.total_cost_usd } : {}),
+  ...(result.modelUsage ? { models: Object.keys(result.modelUsage) } : {})
+}
+
+export function createSession ({ cwd, resume, hooks }) {
+  let child
+  let session = resume ?? null
+  let summary = ''
+  let cancelled = false
+  let resolveRun
+  let result = null
+  const commands = new Map()
+
+  const finish = outcome => {
+    resolveRun?.({ ...outcome, session, usage: usageOf(result), summary })
+    resolveRun = null
+  }
+
+  async function permission ({ request_id: id, request }) {
+    const input = request.input ?? {}
+    const command = request.tool_name === 'Bash' ? String(input.command ?? '') : null
+    const path = input.file_path ?? input.notebook_path ?? input.path ?? null
+    const decision = await hooks.approve(command === null ? 'file_change' : 'command', {
+      command,
+      cwd,
+      reason: request.description ?? input.description ?? request.decision_reason ?? `${request.tool_name} tool`,
+      files: path ? [path] : null,
+      grantRoot: request.blocked_path ?? null,
+      network: null,
+      // A change the owner approves is shown whole.
+      ...(command === null ? { tool: request.tool_name, input } : {})
+    })
+    child.write({
+      type: 'control_response',
+      response: {
+        subtype: 'success',
+        request_id: id,
+        response: decision === 'accept'
+          ? { behavior: 'allow', updatedInput: input }
+          : { behavior: 'deny', message: 'The owner declined this action' }
+      }
+    })
+  }
+
+  function message (m) {
+    if (m.type === 'control_request' && m.request?.subtype === 'can_use_tool') return permission(m)
+    if (m.type === 'system' && m.subtype === 'init') {
+      session = m.session_id
+      hooks.started(session, session)
+    } else if (m.type === 'assistant') {
+      for (const part of m.message?.content ?? []) {
+        if (part.type === 'text' && part.text?.trim()) {
+          summary = part.text
+          hooks.progress({ type: 'message', text: part.text })
+        } else if (part.type === 'tool_use') commands.set(part.id, part)
+      }
+    } else if (m.type === 'user' && Array.isArray(m.message?.content)) {
+      for (const part of m.message.content) {
+        const call = part.type === 'tool_result' && commands.get(part.tool_use_id)
+        if (!call) continue
+        const status = part.is_error ? 'failed' : 'completed'
+        if (call.name === 'Bash') hooks.progress({ type: 'command', text: call.input.command, exitCode: null, status })
+        else if (['Edit', 'Write', 'NotebookEdit'].includes(call.name)) {
+          hooks.progress({ type: 'file_change', status, text: String(call.input.file_path ?? call.input.notebook_path ?? '') })
+        }
+      }
+    } else if (m.type === 'result') {
+      result = m
+      session = m.session_id ?? session
+      finish(m.subtype === 'success' && !m.is_error
+        ? { status: 'completed' }
+        : { status: cancelled ? 'interrupted' : 'failed', reason: m.result || `Claude Code ended with ${m.subtype}` })
+    }
+  }
+
+  return {
+    run (prompt) {
+      return new Promise(resolve => {
+        resolveRun = resolve
+        const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !SESSION_VARIABLES.test(name)))
+        child = jsonLines(claudeBinary(), [
+          '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
+          '--permission-prompt-tool', 'stdio', '--permission-mode', 'default',
+          // No settings file may pre-approve actions, and no MCP server is inherited.
+          '--setting-sources', '', '--strict-mcp-config', '--tools', TOOLS,
+          ...(resume ? ['--resume', resume] : []),
+          ...(process.env.NIGHTSHIFT_CLAUDE_MODEL ? ['--model', process.env.NIGHTSHIFT_CLAUDE_MODEL] : [])
+        ], { cwd, env, onMessage: message, onExit: reason => finish({ status: 'interrupted', reason }) })
+        child.write({ type: 'control_request', request_id: randomUUID(), request: { subtype: 'initialize' } })
+        child.write({ type: 'user', message: { role: 'user', content: prompt }, parent_tool_use_id: null, session_id: '' })
+      })
+    },
+    cancel () {
+      cancelled = true
+      child?.write({ type: 'control_request', request_id: randomUUID(), request: { subtype: 'interrupt' } })
+    },
+    close: () => child?.close()
+  }
+}

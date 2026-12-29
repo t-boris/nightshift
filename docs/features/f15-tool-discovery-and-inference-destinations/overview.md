@@ -2,7 +2,7 @@
 type: feature
 id: f15-tool-discovery-and-inference-destinations
 title: P1.03 · F15 Tool discovery and inference destinations
-status: backlog
+status: in-progress
 owner: Boris Tsekinovsky
 created: 2026-12-29
 provenance: Created by an AI agent through MarkView from NS-05B · V35 · docs/architecture/agent-adapters.md

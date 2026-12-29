@@ -60,3 +60,5 @@ strong.code { font: 600 1.2rem ui-monospace, monospace; letter-spacing: .15em; }
 .history { list-style: none; padding: 0; }
 .instruction-entry { border-left: 3px solid var(--line); padding-left: .8rem; margin-bottom: 1rem; }
 .instruction-entry small { display: block; }
+.agents { list-style: none; padding: 0; }
+.agents small { display: block; }

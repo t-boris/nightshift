@@ -67,6 +67,8 @@
           <code>npm run executor -- repo add /path/to/repo</code></p>
         <form id="task-form">
           <label>Repository <select id="repository" required></select></label>
+          <label>Agent <select id="agent" required></select></label>
+          <p id="agent-note" class="note" hidden></p>
           <label>Task <textarea id="instruction" rows="4" required maxlength="20000"></textarea></label>
           <label>Test command <input id="test-command" required maxlength="2000" placeholder="npm test"></label>
           <label>Base ref <input id="base-ref" maxlength="200" placeholder="current HEAD"></label>

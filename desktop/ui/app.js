@@ -80,11 +80,14 @@ function render () {
   }
   $('unpair').disabled = Boolean(s.running)
 
-  $('folders').replaceChildren(...(s.repositories.length
-    ? s.repositories.map(r => el('li', {},
-        el('div', {}, el('strong', {}, r.name), el('small', {}, r.path)),
-        el('button', { class: 'plain danger', onclick: () => run(['repo', 'remove', r.path]) }, 'Remove')))
-    : [el('li', { class: 'hint' }, 'No folder is permitted yet.')]))
+  // Redrawn only on a change, so that a checkbox is not replaced under the pointer.
+  const folders = JSON.stringify([s.repositories, usable])
+  if (folders !== drawnFolders) {
+    drawnFolders = folders
+    $('folders').replaceChildren(...(s.repositories.length
+      ? s.repositories.map(folderRow)
+      : [el('li', { class: 'hint' }, 'No folder is permitted yet.')]))
+  }
   $('add-folder').disabled = !usable
 
   const kept = s.worktrees.filter(w => w.exists)
@@ -99,11 +102,45 @@ function render () {
   $('home').textContent = `State: ${s.home}`
 }
 
+const DESTINATIONS = {
+  openai: 'OpenAI', anthropic: 'Anthropic', github: 'GitHub Copilot', google: 'Google', local: 'Local model'
+}
+let drawnFolders = ''
+
+/** A folder with the places its material may be sent. An agent sending elsewhere is not started in it. */
+function folderRow (r) {
+  const allowed = r.destinations ?? ['openai']
+  const boxes = [...new Set([...Object.keys(DESTINATIONS), ...allowed])].map(name => {
+    const box = el('input', { type: 'checkbox', checked: allowed.includes(name) })
+    box.addEventListener('change', () => {
+      const next = box.checked ? [...allowed, name] : allowed.filter(d => d !== name)
+      run(['repo', 'allow', r.path, next.join(',')], { quiet: true })
+    })
+    return el('label', { class: 'check' }, box, ` ${DESTINATIONS[name] ?? name}`)
+  })
+  return el('li', {},
+    el('div', {}, el('strong', {}, r.name), el('small', {}, r.path),
+      el('div', { class: 'destinations' }, el('small', {}, 'May send to:'), boxes)),
+    el('button', { class: 'plain danger', onclick: () => run(['repo', 'remove', r.path]) }, 'Remove'))
+}
+
 function renderTools () {
   $('tools').replaceChildren(...(tools ?? []).map(t => el('li', {},
     el('div', {}, el('strong', {}, t.name),
-      el('small', {}, t.found ? t.version : `Not found. Install it and sign in, then check again (${t.command})`)),
-    el('span', { class: `badge ${t.found ? 'good' : 'bad'}` }, t.found ? 'available' : 'missing'))))
+      el('small', {}, !t.found
+        ? `Not installed (${t.command})`
+        : `${t.version} · sends to ${t.destination}${t.reason ? ` · ${t.reason}` : ''}${t.limited ? ` · ${t.limited}` : ''}`)),
+    t.found && el('button', {
+      class: 'plain',
+      title: 'Two short real runs that use a little of your quota',
+      onclick: async () => {
+        say(`Checking ${t.name}. This takes up to a few minutes…`, false)
+        await run(['agent', 'check', t.id])
+        refresh(true)
+      }
+    }, 'Check'),
+    el('span', { class: `badge ${t.available ? 'good' : t.found ? 'waiting' : 'muted'}` },
+      t.available ? 'ready' : t.found ? 'blocked' : 'missing'))))
 }
 
 async function refresh (withTools = false) {
