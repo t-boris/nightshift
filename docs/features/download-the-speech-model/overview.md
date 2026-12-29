@@ -2,7 +2,7 @@
 type: feature
 id: download-the-speech-model
 title: Download the speech model
-status: backlog
+status: done
 owner: Boris Tsekinovsky
 created: 2026-12-29
 provenance: Created by an AI agent through MarkView from owner, 2026-12-29
