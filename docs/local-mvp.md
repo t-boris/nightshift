@@ -55,7 +55,7 @@ open /Applications/NightShift.app
 A crescent appears in the menu bar. The first start opens **Settings**:
 
 1. Enter the site address and choose **Sign in and pair**. The browser opens; sign in, compare the code and **Approve**. A code from **Create pairing code** also works.
-2. **Add folder…** and choose a Git repository NightShift may work in.
+2. **Working folder → Choose…** and pick the folder that holds your repositories. Every Git repository directly inside it is offered to the site. Group them into projects on the site under **Projects**, where you can also clone a Git address or start a new repository.
 3. **Start executor**.
 
 The menu shows the state and offers **Start** or **Stop executor**, **Pause new work**, **Open Cockpit** and **Settings…**. Pausing lets a running task finish and keeps new ones waiting. Settings also lists the installed Codex and the task worktrees kept on the computer, with **Remove** for finished ones.
@@ -68,7 +68,8 @@ In the repository root, `npm run executor -- pair http://127.0.0.1:4317` opens t
 
 ```sh
 npm run executor -- pair http://127.0.0.1:4317 <code>
-npm run executor -- repo add /path/to/your/repository
+npm run executor -- workspace set /path/to/your/working/folder
+npm run executor -- repo add /path/to/your/repository   # or permit one repository outside it
 npm run executor -- start
 ```
 

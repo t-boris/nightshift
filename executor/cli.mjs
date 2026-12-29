@@ -14,6 +14,7 @@ import { serveMcp } from './mcp.mjs'
 import { git, inspectRepository, removeWorktree } from './git.mjs'
 import { githubRepository } from './ci.mjs'
 import { acquireLock, ensureHome, readJson, runningPid, writeJson } from './state.mjs'
+import { destinationsOf, exclude, reconcile, setWorkspace, workspaceOf } from './workspace.mjs'
 
 const USAGE = `Usage: npm run executor -- <command>
 
@@ -25,6 +26,7 @@ const USAGE = `Usage: npm run executor -- <command>
   repo push <path> <remote> | off             Push task checkpoints and merges to this remote
   repo ci <path> <check,...> | off            Require these CI checks before a merge, read with your gh sign-in
       [--repo owner/name] [--allow-rerun]     The repository on GitHub, and leave to start failed runs again
+  workspace set <folder> | off | show         The working folder: every Git repository in it is offered
   repo list                                   Show permitted repositories
   repo remove <path>                          Withdraw permission
   start                                       Run the executor in this terminal
@@ -96,6 +98,7 @@ async function readStatus (withTools) {
       .map(({ id, title, state, erasure, note }) => ({ id, title, state, erasure, note })),
     speechModel: recordings.modelPath(home),
     repositories: readJson(files.repositories, []),
+    workspace: workspaceOf(home).path,
     worktrees: worktrees().map(({ worktree, ...rest }) => rest),
     ...(withTools ? { tools: await capabilities(home) } : {})
   }
@@ -267,7 +270,7 @@ const commands = {
     const repositories = readJson(files.repositories, [])
     if (action === 'list') {
       if (!repositories.length) return console.log('No permitted repositories')
-      for (const r of repositories) console.log(`${r.name}\t${r.path}\tmay send to: ${(r.destinations ?? DEFAULT_DESTINATIONS).join(', ') || 'nowhere'}`)
+      for (const r of repositories) console.log(`${r.name}\t${r.path}\tmay send to: ${r.destinations ? r.destinations.join(', ') || 'nowhere' : r.auto ? 'every ready agent' : DEFAULT_DESTINATIONS.join(', ')}`)
       return
     }
     if (action === 'push') {
@@ -304,7 +307,7 @@ const commands = {
         credential: pairing.credential,
         body: {
           id: repositoryId(pairing.deviceId, found.path), name: known.name, path: known.path, defaultBranch: known.branch,
-          destinations: known.destinations ?? DEFAULT_DESTINATIONS, ci: known.ci ?? null
+          destinations: destinationsOf(known, await capabilities(home)), ci: known.ci ?? null
         }
       })
       writeJson(files.repositories, repositories)
@@ -332,7 +335,9 @@ const commands = {
         name: name ?? known?.name ?? basename(found.path),
         path: found.path,
         branch: found.branch,
-        destinations: destinations ?? known?.destinations ?? DEFAULT_DESTINATIONS,
+        // Unset for a repository of the working folder, which then follows the ready agents.
+        destinations: destinations ?? known?.destinations ?? (known?.auto ? undefined : DEFAULT_DESTINATIONS),
+        ...(known?.auto ? { auto: true } : {}),
         ...(known?.push ? { push: known.push } : {}),
         ...(known?.ci ? { ci: known.ci } : {})
       }
@@ -341,17 +346,42 @@ const commands = {
         credential: pairing.credential,
         body: {
           id, name: repository.name, path: repository.path, defaultBranch: repository.branch,
-          destinations: repository.destinations,
+          destinations: destinationsOf(repository, await capabilities(home)),
           headCommit: await git(found.path, ['rev-parse', `refs/heads/${repository.branch}`]).catch(() => null)
         }
       })
       writeJson(files.repositories, [...others, repository])
-      console.log(`Permitted ${found.path}. It may send to: ${repository.destinations.join(', ') || 'nowhere'}`)
+      exclude(home, found.path, false)
+      console.log(`Permitted ${found.path}. It may send to: ${repository.destinations?.join(', ') || 'every ready agent'}`)
     } else {
+      if (known?.auto) exclude(home, found.path, true)
       writeJson(files.repositories, others)
       await callService(pairing.site, `/api/executor/repositories/${id}`, { method: 'DELETE', credential: pairing.credential })
       console.log(`Withdrew ${found.path}`)
     }
+  },
+
+  async workspace ([action, path]) {
+    if (action === 'show') return console.log(workspaceOf(home).path ?? 'No working folder is set')
+    if (action !== 'off' && (action !== 'set' || !path)) throw new Error(USAGE)
+    const chosen = setWorkspace(home, action === 'off' ? null : path)
+    // A running executor sends the changes itself. Otherwise they are sent now.
+    const gone = await reconcile(home)
+    const pairing = readJson(files.pairing, null)
+    if (pairing && !pairing.revoked) {
+      const agents = await capabilities(home)
+      const call = (route, options) => callService(pairing.site, route, { credential: pairing.credential, ...options })
+      for (const r of gone) await call(`/api/executor/repositories/${repositoryId(pairing.deviceId, r.path)}`, { method: 'DELETE' })
+      for (const r of readJson(files.repositories, []).filter(r => r.auto)) {
+        await call('/api/executor/repositories', {
+          body: {
+            id: repositoryId(pairing.deviceId, r.path), name: r.name, path: r.path, defaultBranch: r.branch,
+            destinations: destinationsOf(r, agents), ci: r.ci ?? null
+          }
+        })
+      }
+    }
+    console.log(chosen ? `Working folder: ${chosen}` : 'No working folder is set')
   },
 
   async start () {

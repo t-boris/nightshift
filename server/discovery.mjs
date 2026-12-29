@@ -3,6 +3,7 @@
 import { newId, sha256 } from '../shared/protocol.mjs'
 import { transaction } from './db.mjs'
 import { HttpError } from './errors.mjs'
+import { ownedProject } from './projects.mjs'
 import { price } from './pricing.mjs'
 
 const AGENTS = ['claude', 'codex', 'copilot', 'antigravity', 'cline']
@@ -32,14 +33,15 @@ export async function createSpace (pool, accountId, input) {
   const hours = Number(input?.retentionHours ?? 72)
   if (!Number.isInteger(hours) || hours < 1 || hours > 720) throw new HttpError(400, 'Retention is 1 to 720 hours')
   const id = newId('disc')
-  await pool.query('INSERT INTO discovery (id, account_id, title, retention_hours) VALUES ($1,$2,$3,$4)',
-    [id, accountId, title, hours])
+  const projectId = await ownedProject(pool, accountId, input?.projectId)
+  await pool.query('INSERT INTO discovery (id, account_id, title, retention_hours, project_id) VALUES ($1,$2,$3,$4,$5)',
+    [id, accountId, title, hours, projectId])
   return { id }
 }
 
 export async function listSpaces (pool, accountId) {
   const { rows } = await pool.query(
-    `SELECT d.id, d.title, d.retention_hours, d.created_at,
+    `SELECT d.id, d.title, d.retention_hours, d.created_at, d.project_id,
        (SELECT count(*)::int FROM source s WHERE s.discovery_id = d.id) AS sources,
        (SELECT count(*)::int FROM candidate c WHERE c.discovery_id = d.id AND c.status = 'proposed') AS proposed
      FROM discovery d WHERE d.account_id = $1 ORDER BY d.created_at DESC`, [accountId])

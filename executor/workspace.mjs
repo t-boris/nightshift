@@ -1,0 +1,111 @@
+// The working folder: every Git repository directly inside it is offered to the site, and new ones are
+// cloned or created there. Repositories permitted one by one outside it are left alone.
+import { execFile } from 'node:child_process'
+import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { basename, dirname, join } from 'node:path'
+import { promisify } from 'node:util'
+import { isFolderName, isRepositoryAddress } from '../shared/address.mjs'
+import { DEFAULT_DESTINATIONS } from '../shared/agents.mjs'
+import { git, inspectRepository } from './git.mjs'
+import { readJson, writeJson } from './state.mjs'
+
+const run = promisify(execFile)
+const CLONE_MS = 10 * 60 * 1000
+const settingsFile = home => join(home, 'workspace.json')
+const repositoriesFile = home => join(home, 'repositories.json')
+
+export const workspaceOf = home => readJson(settingsFile(home), { path: null, excluded: [] })
+
+export function setWorkspace (home, path) {
+  if (path !== null) {
+    if (!existsSync(path) || !statSync(path).isDirectory()) throw new Error(`${path} is not a folder`)
+    path = realpathSync(path)
+  }
+  writeJson(settingsFile(home), { ...workspaceOf(home), path })
+  return path
+}
+
+/** A repository the owner removed by hand is not picked up again until it is added again. */
+export function exclude (home, path, excluded) {
+  const settings = workspaceOf(home)
+  const others = settings.excluded.filter(p => p !== path)
+  writeJson(settingsFile(home), { ...settings, excluded: excluded ? [...others, path] : others })
+}
+
+/**
+ * Where a repository's material may be sent. One found in the working folder follows the agents that
+ * are ready on this computer, unless the owner narrowed it.
+ */
+export function destinationsOf (repository, agents = []) {
+  if (repository.destinations) return repository.destinations
+  if (!repository.auto) return DEFAULT_DESTINATIONS
+  return [...new Set(agents.filter(a => a.available).map(a => a.destination))]
+}
+
+/** Bring the permitted repositories in line with the folder. Returns those that are no longer there. */
+export async function reconcile (home) {
+  const { path, excluded } = workspaceOf(home)
+  const found = []
+  if (path && existsSync(path)) {
+    for (const entry of readdirSync(path, { withFileTypes: true })) {
+      const child = join(path, entry.name)
+      // Only a folder with its own .git. Git would otherwise report a repository that merely contains it.
+      if (!entry.isDirectory() || entry.name.startsWith('.') || !existsSync(join(child, '.git'))) continue
+      const repository = await inspectRepository(child).catch(() => null)
+      if (repository && !excluded.includes(repository.path)) found.push(repository)
+    }
+  }
+  // Read and written without waiting in between, so that a command run meanwhile is not lost.
+  const known = readJson(repositoriesFile(home), [])
+  const there = new Set(found.map(r => r.path))
+  const gone = known.filter(r => r.auto && !there.has(r.path))
+  const added = found.filter(r => !known.some(k => k.path === r.path))
+    .map(r => ({ name: basename(r.path), path: r.path, branch: r.branch, auto: true }))
+  if (gone.length || added.length) writeJson(repositoriesFile(home), [...known.filter(r => !gone.includes(r)), ...added])
+  return gone
+}
+
+const environment = () => ({
+  ...process.env,
+  // No prompts: the owner's stored Git access is used, or the clone fails and says so.
+  GIT_TERMINAL_PROMPT: '0',
+  GIT_SSH_COMMAND: process.env.GIT_SSH_COMMAND ?? 'ssh -o BatchMode=yes',
+  GIT_ALLOW_PROTOCOL: process.env.NIGHTSHIFT_GIT_PROTOCOLS ?? 'https:ssh'
+})
+
+/** Clone or create one repository inside the working folder. Returns its path. */
+export async function addToWorkspace (home, { kind, url, name }) {
+  const { path: workspace } = workspaceOf(home)
+  if (!workspace) throw new Error('No working folder is set on this computer. Choose one in the NightShift app')
+  if (!isFolderName(name)) throw new Error('That folder name is not allowed')
+  const target = join(workspace, name)
+  if (dirname(target) !== workspace) throw new Error('That folder name is not allowed')
+  if (kind === 'clone' && !isRepositoryAddress(url)) throw new Error('That is not an https or ssh Git address')
+
+  if (existsSync(target)) {
+    // A request answered twice, for example after a restart, finds its own earlier clone.
+    const origin = kind === 'clone' && await git(target, ['config', '--get', 'remote.origin.url']).catch(() => null)
+    if (origin !== url) throw new Error(`${name} already exists in the working folder. Nothing was changed`)
+  } else {
+    try {
+      if (kind === 'clone') {
+        await run('git', ['-c', 'core.hooksPath=/dev/null', 'clone', '--no-recurse-submodules', '--', url, target],
+          { env: environment(), timeout: CLONE_MS, maxBuffer: 8 * 1024 * 1024 })
+      } else {
+        mkdirSync(target)
+        writeFileSync(join(target, 'README.md'), `# ${name}\n`)
+        await git(target, ['init', '-b', 'main'])
+        await git(target, ['add', 'README.md'])
+        await git(target, ['commit', '-m', 'Start the project'])
+      }
+    } catch (error) {
+      // The folder did not exist before, so what is there now is only the unfinished attempt.
+      rmSync(target, { recursive: true, force: true })
+      throw new Error((error.stderr || error.message).trim().split('\n').slice(-3).join(' '))
+    }
+  }
+  const { path } = await inspectRepository(target)
+  exclude(home, path, false)
+  await reconcile(home)
+  return path
+}

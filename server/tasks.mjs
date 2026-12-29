@@ -326,18 +326,18 @@ export async function overview (pool, accountId) {
                   accepting_work AS accepting, slots, hours_from, hours_to, hours_zone, allowed_agents, paused,
                   (SELECT count(*)::int FROM attempt a WHERE a.device_id = device.id AND a.state = 'open') AS load, (revoked_at IS NULL AND coalesce(connected_until > now(), false)) AS online
                 FROM device WHERE account_id = $1 ORDER BY created_at DESC`, [accountId]),
-    pool.query(`SELECT r.id, r.name, r.path, r.default_branch, r.destinations, r.head_commit, r.device_id, d.name AS device
+    pool.query(`SELECT r.id, r.name, r.path, r.default_branch, r.destinations, r.head_commit, r.device_id, r.project_id, d.name AS device
                 FROM repository r JOIN device d ON d.id = r.device_id
                 WHERE d.account_id = $1 AND r.removed_at IS NULL AND d.revoked_at IS NULL
                 ORDER BY r.name, d.name`, [accountId]),
     pool.query(`SELECT t.id, t.number, t.instruction, t.status, t.status_reason, t.priority, t.created_at,
-                  r.name AS repository,
+                  r.name AS repository, t.repository_id,
                   (SELECT count(*)::int FROM approval a JOIN attempt p ON p.id = a.attempt_id
                    WHERE p.task_id = t.id AND a.status = 'pending') AS pending_approvals
                 FROM task t JOIN repository r ON r.id = t.repository_id
                 WHERE t.account_id = $1 AND t.mode <> 'decision' ORDER BY t.number DESC LIMIT 100`, [accountId]),
     // What each agent is doing now: its latest confirmed step, last output and open questions.
-    pool.query(`SELECT t.id, t.number, t.instruction, t.status, a.agent, r.name AS repository, d.name AS device,
+    pool.query(`SELECT t.id, t.number, t.instruction, t.status, a.agent, r.name AS repository, t.repository_id, d.name AS device,
                   a.created_at AS started_at, a.branch,
                   (SELECT e.kind FROM event e WHERE e.device_id = a.device_id AND e.attempt_id = a.id
                      AND e.seq <= d.events_through AND e.kind <> 'progress' ORDER BY e.seq DESC LIMIT 1) AS step,
@@ -414,7 +414,7 @@ export async function searchTasks (pool, accountId, { before, query } = {}) {
   const words = String(query ?? '').trim().slice(0, 200)
   const pattern = `%${words.replace(/[\\%_]/g, '\\$&')}%`
   const { rows } = await pool.query(
-    `SELECT t.id, t.number, t.instruction, t.status, t.created_at, r.name AS repository, 0 AS pending_approvals
+    `SELECT t.id, t.number, t.instruction, t.status, t.created_at, r.name AS repository, t.repository_id, 0 AS pending_approvals
      FROM task t JOIN repository r ON r.id = t.repository_id
      WHERE t.account_id = $1 AND ($2::bigint IS NULL OR t.number < $2)
        AND ($3 = '' OR t.instruction ILIKE $4

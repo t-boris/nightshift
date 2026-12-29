@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NightShift Cockpit: preview of the Projects view</title>
+  <!-- The preview uses the stylesheet of the site itself, so it cannot drift from it. -->
+  <link rel="stylesheet" href="../../../../web/style.css">
+</head>
+<body>
+  <header>
+    <h1 class="brand">NightShift</h1>
+    <nav class="group"><button class="tool" aria-current="page"><span>Tasks</span></button></nav>
+  </header>
+  <main id="projects">
+    <section><h2>New project</h2><label>Name<input></label><button>Create project</button></section>
+    <section class="project-card"><div class="project-head"><input value="Shop"><button class="plain danger">Delete project</button></div>
+      <ul class="item-list"><li><div><strong>shop-web</strong><small class="block">Studio · ~/work/shop-web</small></div><select><option>Shop</option></select></li></ul>
+      <details open><summary>Add a repository</summary><label>Git address to clone (leave empty to start a new repository)<input></label><label>Folder name<input></label><button>Add</button></details></section>
+  </main>
+  <footer id="status-bar"><span class="spacer"></span><span>1 of 1 computers online</span></footer>
+</body>
+</html>
