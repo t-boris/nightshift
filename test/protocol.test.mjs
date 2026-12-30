@@ -164,3 +164,21 @@ test('only the current generation with a live lease may renew or finish', async 
   assert.equal((await service.task(taskId)).status, 'interrupted')
   link.close()
 })
+
+test('a computer is told when the last voice session is gone, so that it can forget the sound', async () => {
+  const link = await connect(0)
+  const opened = await service.call(`/api/computers/${deviceId}/voice`, { method: 'POST', body: { mime: 'audio/webm' } })
+  assert.equal(opened.status, 201, JSON.stringify(opened.body))
+  const { id } = opened.body
+  const sound = await fetch(`${service.url}/api/voice/${id}/chunks/0`,
+    { method: 'PUT', headers: { cookie: service.cookie, 'content-type': 'audio/webm' }, body: Buffer.from('sound') })
+  assert.equal(sound.status, 200)
+  await link.next('voice')
+  // Nothing is pending any more. Over a socket this is the only way the computer learns it: it does not ask again by itself.
+  assert.equal((await service.call(`/api/voice/${id}`, { method: 'DELETE' })).status, 200)
+  await link.next('voice')
+  // A connection with nothing pending is not nudged for nothing.
+  await new Promise(resolve => setTimeout(resolve, 1500))
+  assert.equal(link.frames.filter(f => f.type === 'voice').length, 0)
+  link.close()
+})
