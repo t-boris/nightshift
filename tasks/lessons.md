@@ -47,3 +47,11 @@ The concierge tests always passed the agent. The first run with real agents show
 
 - Test a follow-up with as few fields as the interface may send.
 - Run new agent behaviour once with the real agents before release.
+
+## A stand-in agent cannot prove that a setting reached the real one
+
+The permission mode never reached Claude Code: a function named `permission` shadowed the parameter, and every test
+passed. Only a run with the real agent showed it.
+
+- A setting passed to an external program gets a test that reads what the program was started with.
+- Ask for the mode and models when a new way of running an agent is designed, not after the owner asks.
