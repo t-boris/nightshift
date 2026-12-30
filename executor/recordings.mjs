@@ -260,6 +260,11 @@ async function transcribe (home, record, signal) {
  */
 export async function processRecordings (home, call, { log = () => {} } = {}) {
   for (let record of list(home)) {
+    // The call was deleted on the site: nobody wants this sound or its text any more.
+    if (record.deleted) {
+      wipe(home, record, log)
+      continue
+    }
     if (record.state === 'recording') {
       // A command is starting or stopping it. Until sound is captured nobody is told of it.
       const busy = !record.started
@@ -284,6 +289,10 @@ export async function processRecordings (home, call, { log = () => {} } = {}) {
       if (!transcribed()) {
         record = save(home, { ...record, state: 'transcribing' })
         await report(home, record, call)
+        if (record.deleted) {
+          wipe(home, record, log)
+          continue
+        }
         const abort = new AbortController()
         const timer = setTimeout(() => abort.abort(), Math.max(0, Date.parse(record.deadline) - Date.now()))
         try {
@@ -304,6 +313,10 @@ export async function processRecordings (home, call, { log = () => {} } = {}) {
     if (transcribed() && record.state !== 'transcribed') {
       try {
         await report(home, record, call, { strict: true })
+        if (record.deleted) {
+          wipe(home, record, log)
+          continue
+        }
         await call(`/api/executor/recordings/${record.id}/transcript`,
           { body: readJson(transcriptFile(home, record.id)), timeoutMs: 30000 })
         record = save(home, { ...record, state: 'transcribed' })
@@ -317,6 +330,12 @@ export async function processRecordings (home, call, { log = () => {} } = {}) {
     if (record.state === 'transcribed') rmSync(transcriptFile(home, record.id), { force: true })
     await report(home, record, call)
   }
+}
+
+/** Everything this computer holds of a recording: the sound, the text and the record itself. */
+function wipe (home, record, log) {
+  rmSync(directory(home, record.id), { recursive: true, force: true })
+  log(`"${record.title}" was removed: its call was deleted`)
 }
 
 /** Tell the site at once that a recording waits, so it shows there even while the executor is stopped. */
@@ -339,6 +358,13 @@ async function report (home, record, call, { strict = false } = {}) {
     if (current) writeJson(recordFile(home, record.id), { ...current, reported: signature })
     record.reported = signature
   } catch (error) {
+    // The service does not know the call any more: it was deleted.
+    if (error.status === 404) {
+      record.deleted = true
+      const current = readJson(recordFile(home, record.id), null)
+      if (current) writeJson(recordFile(home, record.id), { ...current, deleted: true })
+      return
+    }
     if (strict) throw error
   }
 }

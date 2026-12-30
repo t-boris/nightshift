@@ -6,6 +6,7 @@ import { transaction } from './db.mjs'
 import { HttpError } from './errors.mjs'
 import { ancestors, normalize, validate } from './graph.mjs'
 import { cancelTask, FINISHED, insertTask, queueAttempt } from './tasks.mjs'
+import { ownedProject } from './projects.mjs'
 import { move } from './work.mjs'
 
 const CONTEXT = 6000
@@ -23,9 +24,19 @@ async function eligibility (db, accountId) {
 
 async function ownedWorkflow (db, accountId, id, lock = false) {
   const { rows: [workflow] } = await db.query(
-    `SELECT * FROM workflow WHERE id = $1 AND account_id = $2 ${lock ? 'FOR UPDATE' : ''}`, [id, accountId])
+    `SELECT * FROM workflow WHERE id = $1 AND account_id = $2 AND removed_at IS NULL ${lock ? 'FOR UPDATE' : ''}`, [id, accountId])
   if (!workflow) throw new HttpError(404, 'Unknown workflow')
   return workflow
+}
+
+/** A name that no other workflow of the same place (the library, or one project) has: "Name", "Name (2)", ... */
+async function freeName (db, accountId, projectId, wanted) {
+  const base = String(wanted ?? '').trim().slice(0, 90) || 'Workflow'
+  const { rows } = await db.query(
+    `SELECT name FROM workflow WHERE account_id = $1 AND project_id IS NOT DISTINCT FROM $2 AND removed_at IS NULL`, [accountId, projectId])
+  const taken = new Set(rows.map(r => r.name))
+  if (!taken.has(base)) return base
+  for (let n = 2; ; n++) if (!taken.has(`${base} (${n})`)) return `${base} (${n})`
 }
 
 export async function saveWorkflow (pool, accountId, id, input = {}) {
@@ -48,14 +59,37 @@ export async function workflowDetail (pool, accountId, id) {
     'SELECT id, number, published_at FROM workflow_version WHERE workflow_id = $1 ORDER BY number DESC', [id])
   return {
     id, name: workflow.name, draft: workflow.draft, versions,
+    projectId: workflow.project_id, sourceId: workflow.source_id, unpublished: workflow.unpublished_at !== null,
+    difference: await differenceFromLibrary(pool, accountId, workflow),
     problems: validate(workflow.draft, await eligibility(pool, accountId))
   }
 }
 
-export async function listWorkflows (pool, accountId) {
+/** For a copy made for a project: how its draft differs from the library workflow it came from (null: no such source). */
+async function differenceFromLibrary (db, accountId, copy) {
+  if (!copy.source_id) return null
+  const { rows: [source] } = await db.query(
+    'SELECT name, draft FROM workflow WHERE id = $1 AND account_id = $2 AND removed_at IS NULL', [copy.source_id, accountId])
+  if (!source) return null
+  const mine = new Map(copy.draft.steps.map(step => [step.id, step]))
+  const theirs = new Map(source.draft.steps.map(step => [step.id, step]))
+  const name = step => step.name || step.id
+  return {
+    library: source.name,
+    added: [...theirs.values()].filter(step => !mine.has(step.id)).map(name),
+    removed: [...mine.values()].filter(step => !theirs.has(step.id)).map(name),
+    changed: [...theirs.values()].filter(step => mine.has(step.id) &&
+      JSON.stringify(step) !== JSON.stringify(mine.get(step.id))).map(name)
+  }
+}
+
+/** The library (no project given) or the copies that belong to one project. */
+export async function listWorkflows (pool, accountId, projectId = null) {
   const [workflows, runs] = await Promise.all([
-    pool.query(`SELECT w.id, w.name, (SELECT max(number) FROM workflow_version v WHERE v.workflow_id = w.id) AS version
-                FROM workflow w WHERE w.account_id = $1 ORDER BY w.created_at`, [accountId]),
+    pool.query(`SELECT w.id, w.name, w.project_id, w.source_id, w.unpublished_at IS NOT NULL AS unpublished,
+                  (SELECT max(number) FROM workflow_version v WHERE v.workflow_id = w.id) AS version
+                FROM workflow w WHERE w.account_id = $1 AND w.removed_at IS NULL AND w.project_id IS NOT DISTINCT FROM $2
+                ORDER BY w.created_at`, [accountId, projectId || null]),
     pool.query(`SELECT r.id, r.number, r.status, r.reason, r.created_at, w.name, v.number AS version,
                   i.title AS item, r.repository_id,
                   EXISTS (SELECT 1 FROM run_step s WHERE s.run_id = r.id AND s.current AND s.status = 'waiting') AS awaits_owner
@@ -75,7 +109,94 @@ export async function publish (pool, accountId, id) {
       `INSERT INTO workflow_version (id, workflow_id, number, definition)
        VALUES ($1, $2, (SELECT coalesce(max(number), 0) + 1 FROM workflow_version WHERE workflow_id = $2), $3)
        RETURNING id, number`, [newId('wfv'), id, workflow.draft])
+    await db.query('UPDATE workflow SET unpublished_at = NULL WHERE id = $1', [id])
     return version
+  })
+}
+
+/** No new run can start on it. Runs that are going keep their version, and publishing again brings it back. */
+export async function unpublish (pool, accountId, id) {
+  return transaction(pool, async db => {
+    const workflow = await ownedWorkflow(db, accountId, id, true)
+    const { rows: [{ versions }] } = await db.query('SELECT count(*)::int AS versions FROM workflow_version WHERE workflow_id = $1', [id])
+    if (!versions) throw new HttpError(409, 'It was never published')
+    await db.query('UPDATE workflow SET unpublished_at = coalesce(unpublished_at, now()) WHERE id = $1', [workflow.id])
+    return { id }
+  })
+}
+
+/** Gone from the lists. Its finished runs stay readable. A run that is still going has to be stopped first. */
+export async function removeWorkflow (pool, accountId, id) {
+  return transaction(pool, async db => {
+    await ownedWorkflow(db, accountId, id, true)
+    const { rows: [{ going }] } = await db.query(
+      `SELECT count(*)::int AS going FROM run r JOIN workflow_version v ON v.id = r.version_id
+       WHERE v.workflow_id = $1 AND r.status = 'running'`, [id])
+    if (going) throw new HttpError(409, 'A run of it is still going. Stop the run first')
+    await db.query('UPDATE workflow SET removed_at = now() WHERE id = $1', [id])
+    return { id }
+  })
+}
+
+/** A library workflow becomes a workflow of the project: its own copy, runnable at once when the library one is published. */
+export async function addToProject (pool, accountId, id, input) {
+  return transaction(pool, async db => {
+    const source = await ownedWorkflow(db, accountId, id, true)
+    if (source.project_id) throw new HttpError(409, 'Only a workflow of the library can be added to a project')
+    const projectId = await ownedProject(db, accountId, input?.projectId)
+    if (!projectId) throw new HttpError(400, 'Choose a project')
+    // A library workflow that is in use brings what was published, so that the copy can run at once.
+    const { rows: [published] } = source.unpublished_at ? { rows: [] } : await db.query(
+      'SELECT definition FROM workflow_version WHERE workflow_id = $1 ORDER BY number DESC LIMIT 1', [id])
+    const copy = newId('wf')
+    const draft = published?.definition ?? source.draft
+    await db.query('INSERT INTO workflow (id, account_id, name, draft, project_id, source_id) VALUES ($1,$2,$3,$4,$5,$6)',
+      [copy, accountId, await freeName(db, accountId, projectId, source.name), draft, projectId, id])
+    if (published) {
+      await db.query('INSERT INTO workflow_version (id, workflow_id, number, definition) VALUES ($1,$2,1,$3)', [newId('wfv'), copy, published.definition])
+    }
+    return { id: copy }
+  })
+}
+
+/** Take the library version of the draft over the copy's own. Nothing is published by it. */
+export async function takeLibraryVersion (pool, accountId, id) {
+  return transaction(pool, async db => {
+    const copy = await ownedWorkflow(db, accountId, id, true)
+    const { rows: [source] } = copy.source_id
+      ? await db.query('SELECT draft FROM workflow WHERE id = $1 AND account_id = $2 AND removed_at IS NULL', [copy.source_id, accountId])
+      : { rows: [] }
+    if (!source) throw new HttpError(409, 'There is no library workflow to take it from')
+    await db.query('UPDATE workflow SET draft = $2 WHERE id = $1', [id, source.draft])
+    return { id }
+  })
+}
+
+const FORMAT = 'nightshift-workflow'
+const FORMAT_VERSION = 1
+
+/** The draft as a file that can be shared: the name and the steps. No ids, computers, runs or settings of this account. */
+export async function exportWorkflow (pool, accountId, id) {
+  const workflow = await ownedWorkflow(pool, accountId, id)
+  return { format: FORMAT, version: FORMAT_VERSION, name: workflow.name, definition: normalize(workflow.draft) }
+}
+
+/** A shared file becomes a draft of the library, or of a project. A name that is taken gets a number. */
+export async function importWorkflow (pool, accountId, document, input = {}) {
+  if (document?.format !== FORMAT) throw new HttpError(400, 'This is not a NightShift workflow file')
+  if (!Number.isInteger(document.version) || document.version < 1) throw new HttpError(400, 'The file has no format version')
+  if (document.version > FORMAT_VERSION) {
+    throw new HttpError(422, `The file is in format ${document.version}. This NightShift reads format ${FORMAT_VERSION}: update it, then import again`)
+  }
+  if (!Array.isArray(document.definition?.steps) || !document.definition.steps.length) throw new HttpError(400, 'The file has no steps')
+  if (document.definition.steps.length > 30) throw new HttpError(400, 'A workflow has 1 to 30 steps')
+  const draft = normalize(document.definition)
+  return transaction(pool, async db => {
+    const projectId = await ownedProject(db, accountId, input?.projectId)
+    const id = newId('wf')
+    await db.query('INSERT INTO workflow (id, account_id, name, draft, project_id) VALUES ($1,$2,$3,$4,$5)',
+      [id, accountId, await freeName(db, accountId, projectId, document.name), draft, projectId])
+    return { id }
   })
 }
 
@@ -88,7 +209,8 @@ export async function startRun (pool, accountId, requestKey, input = {}) {
     const { rows: [known] } = await db.query('SELECT id FROM run WHERE account_id = $1 AND request_key = $2',
       [accountId, requestKey])
     if (known) return { id: known.id, existing: true }
-    await ownedWorkflow(db, accountId, input.workflowId)
+    const workflow = await ownedWorkflow(db, accountId, input.workflowId)
+    if (workflow.unpublished_at) throw new HttpError(409, 'The workflow is unpublished. Publish it first')
     const { rows: [version] } = await db.query(
       'SELECT id, definition FROM workflow_version WHERE workflow_id = $1 ORDER BY number DESC LIMIT 1', [input.workflowId])
     if (!version) throw new HttpError(409, 'Publish the workflow first')
@@ -96,6 +218,10 @@ export async function startRun (pool, accountId, requestKey, input = {}) {
       [input.workItemId, accountId])
     if (!item) throw new HttpError(404, 'Unknown work item')
     if (!['ready', 'implementing'].includes(item.state)) throw new HttpError(409, 'Mark the work item ready first')
+    if (workflow.project_id) {
+      const { rows: [folder] } = await db.query('SELECT project_id FROM repository WHERE id = $1', [item.repository_id])
+      if (folder?.project_id !== workflow.project_id) throw new HttpError(409, 'The work item is not in the project of this workflow')
+    }
     const problems = validate(version.definition, await eligibility(db, accountId))
     if (problems.length) throw new HttpError(409, problems.map(p => p.message).join('; '))
     const id = newId('run')

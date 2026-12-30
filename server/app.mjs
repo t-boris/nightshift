@@ -458,6 +458,9 @@ export async function createApp ({
     if ((match = path.match(/^\/api\/discoveries\/([\w-]+)$/)) && method === 'PATCH') {
       return json(response, 200, await discovery.updateSpace(pool, account, match[1], await readBody(request)))
     }
+    if ((match = path.match(/^\/api\/discoveries\/([\w-]+)$/)) && method === 'DELETE') {
+      return json(response, 200, await discovery.removeSpace(pool, account, match[1]))
+    }
     if ((match = path.match(/^\/api\/discoveries\/([\w-]+)\/project$/)) && method === 'POST') {
       return json(response, 201, await discovery.startProject(pool, account, match[1], await readBody(request)))
     }
@@ -560,15 +563,31 @@ export async function createApp ({
         request.headers['idempotency-key'], await readBody(request)))
     }
     // Workflows and their runs.
-    if (path === '/api/workflows' && method === 'GET') return json(response, 200, await workflows.listWorkflows(pool, account))
+    if (path === '/api/workflows' && method === 'GET') {
+      return json(response, 200, await workflows.listWorkflows(pool, account, new URL(request.url, 'http://localhost').searchParams.get('project')))
+    }
     if (path === '/api/workflows' && method === 'POST') {
       return json(response, 201, await workflows.saveWorkflow(pool, account, null, await readBody(request)))
+    }
+    if (path === '/api/workflows/import' && method === 'POST') {
+      const body = await readBody(request, EXCHANGE_BODY_LIMIT)
+      return json(response, 201, await workflows.importWorkflow(pool, account, body.document, { projectId: body.projectId }))
     }
     if ((match = path.match(/^\/api\/workflows\/([\w-]+)$/))) {
       if (method === 'GET') return json(response, 200, await workflows.workflowDetail(pool, account, match[1]))
       if (method === 'PUT') {
         return json(response, 200, await workflows.saveWorkflow(pool, account, match[1], await readBody(request)))
       }
+      if (method === 'DELETE') return json(response, 200, await workflows.removeWorkflow(pool, account, match[1]))
+    }
+    if ((match = path.match(/^\/api\/workflows\/([\w-]+)\/export$/)) && method === 'GET') {
+      const file = await workflows.exportWorkflow(pool, account, match[1])
+      response.setHeader('Content-Disposition', `attachment; filename="${file.name.replace(/[^\w.-]+/g, '-').slice(0, 60) || 'workflow'}.nightshift-workflow.json"`)
+      return json(response, 200, file)
+    }
+    if ((match = path.match(/^\/api\/workflows\/([\w-]+)\/(unpublish|copy|library)$/)) && method === 'POST') {
+      const work = { unpublish: workflows.unpublish, copy: workflows.addToProject, library: workflows.takeLibraryVersion }[match[2]]
+      return json(response, 200, await work(pool, account, match[1], await readBody(request)))
     }
     if ((match = path.match(/^\/api\/workflows\/([\w-]+)\/publish$/)) && method === 'POST') {
       return json(response, 200, await workflows.publish(pool, account, match[1]))

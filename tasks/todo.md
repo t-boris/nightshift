@@ -725,13 +725,40 @@ filter for calls without a project.
 - [x] Project sections Work items and Workflows; runs started only there (top-level Workflows has no run form; runs outside projects are listed only when they exist)
 - [x] Discovery outside projects only (move to a project or start a project, no creation); Workflows templates only at the top
 - [x] Computers and Settings of a project only configure: no Start menu, no New task, no live agent count (owner's remark of 2026-12-30)
-- [ ] Workflows are shared: export a template as one file (versioned JSON: steps, gates, agents by role, limits; no ids of
+- [x] Workflows are shared: export a template as one file (versioned JSON: steps, gates, agents by role, limits; no ids of
       the account, no computers, no secrets, no run history) and import it from a file as a new template (validated by the
       same rules as a template made on the site; a name that exists gets a suffix; an unknown version or a field the site
       does not know is refused with the reason). Owner's answer, 2026-12-30: templates are edited at the top level.
-- [ ] A library at the top and a copy in each project: a template made at the top is *added to a project* and becomes that
+- [x] A library at the top and a copy in each project: a template made at the top is *added to a project* and becomes that
       project's template (its own copy, editable there without touching the library or other projects; it remembers
       where it came from). Runs are started from the project's templates. Proposal for what the owner did not say: the copy
       is independent (no silent changes of a project's workflow when the library changes); "Update from library" is a
       later button that shows the difference first. A project's template can be exported and imported like any other.
 - [x] 4f-1 tests (full suite 191 of 191, headless pass), released: PR #62 merged, production at 19969c9 (schema 22, no migration); owner test list given. 4f-2 (the two items above) is still to do.
+
+## Stage 4g: controls and the sections of a project (owner's comments after the 4f-1 release, 2026-12-30; branch feat/workflow-controls-and-project-sections)
+
+Owner's comments: no "Edit <step>" button on every step, one Edit on the workflow itself; Publish, Unpublish and Delete
+are missing; a call cannot be deleted; a project's rail holds too much (Repositories, Computers and Costs belong to
+Settings); the Tasks screen must not hold the Computer section; running a workflow in a project is unclear.
+
+Decisions (to disclose in the report; none changes the model or a library):
+- A workflow has one header: Edit (a toggle; in edit mode a click on a step opens its editor and "Add a step" appears),
+  Publish, Unpublish (no new run; runs that are going finish), Export, Delete (two presses; refused while a run of it is going;
+  finished runs keep its name). Import is a button of the list. State is shown: draft, published vN, unpublished.
+- Library at the top (editable there) and a copy in each project: "Add to a project" on a library workflow or "Add from
+  the library" in the project. The copy is independent; it shows how it differs from the library one and "Take the library
+  version into the draft" copies the draft only (never publishes). A project's copies are removed with the project.
+- A run starts from the project's Workflows page: choose the workflow, then the work item; empty states say what to do.
+- Deleting a call erases its words and candidates here and the recording on the computer (the computer learns of it from
+  a 404); the row stays so work items keep their origin and analysis costs stay; refused while recording.
+- Rail of a project: Overview, Agents, Tasks, Work items, Workflows, Calls, Settings. Settings has General,
+  Repositories, Computers, Costs (spend by repository plus the limits). Pairing, limits and removal of a computer moved
+  from the Tasks screen to the Computers page, whose settings panel now holds the limits and the removal.
+
+- [x] Migration 023 (workflow: project, source, unpublished, removed; discovery: removed), server, executor wipe
+- [x] Tests: test/library.test.mjs (9), test/calls.test.mjs (3 more), test/discovery.test.mjs (1 more)
+- [x] Web: workflow header, project copies, run panel, import/export, call delete, Settings sections, Computers page, Tasks screen
+- [x] Headless pass (workflows at the top and in a project, calls, Settings sections, Tasks, Computers): no errors
+- [ ] Full suite, MarkView card, PR, release with migration 023
+

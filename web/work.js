@@ -160,6 +160,7 @@ export async function renderItems () {
   draw('item-list', [items, selectedItem, repositories.map(r => r.id)], () => {
     $('item-list').replaceChildren(
       el('h2', {}, 'Work items'),
+      el('p', { class: 'hint' }, 'A work item is something to build or fix, with what must be true when it is done. A workflow takes it through its steps; each agent step is a task.'),
       el('ul', { class: 'item-list' }, items.map(i => el('li', { class: i.id === selectedItem ? 'selected' : '' },
         el('button', { class: 'plain', onclick: () => { selectedItem = i.id; ui.refresh() } },
           `${i.kind} ${i.number}: ${i.title}`),

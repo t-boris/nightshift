@@ -165,3 +165,18 @@ test('the deadline removes what could not be transcribed, and a failed removal s
   assert.equal((await space(id)).sources.length, 0)
   assert.match((await executor.cli('record', 'retry', stuck.id)).output, /Nothing to retry/)
 })
+
+test('a call that is deleted while its recording waits makes the computer erase the sound and send no text', async () => {
+  await executor.stop()
+  const { id } = await post('discoveries', { title: 'Doomed' })
+  const added = await executor.cli('record', 'add', file('doomed.wav', 'the secret plan\n'), '--space', 'Doomed')
+  assert.match(added.output, /It waits/)
+  const waiting = (await recordings()).find(r => r.spaceId === id)
+  assert.ok(waiting && existsSync(media(waiting.id)))
+  assert.equal((await service.call(`/api/discoveries/${id}`, { method: 'DELETE' })).status, 200)
+
+  executor.start()
+  await until(async () => !existsSync(join(executor.home, 'recordings', waiting.id)), 'the sound and its record erased')
+  const { rows } = await service.app.pool.query('SELECT count(*)::int AS n FROM source WHERE discovery_id = $1', [id])
+  assert.equal(rows[0].n, 0, 'no text of the deleted call arrived')
+})

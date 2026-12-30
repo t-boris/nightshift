@@ -13,6 +13,8 @@ export function setup (helpers) { ui = helpers }
 let selected = null
 let panel = null
 let chosenDay = null
+// A delete is asked for by two presses; the first one is remembered here for a few seconds.
+let armed = { id: null, at: 0 }
 const MODE = 'nightshift.calls-mode'
 const cal = {
   mode: calendar.MODES.includes(localStorage.getItem(MODE)) ? localStorage.getItem(MODE) : matchMedia('(max-width: 800px)').matches ? 'day' : 'week',
@@ -20,7 +22,7 @@ const cal = {
 }
 
 /** Nothing of the earlier project stays open. */
-export function reset () { selected = null; panel = null; chosenDay = null }
+export function reset () { selected = null; panel = null; chosenDay = null; armed = { id: null, at: 0 } }
 /** Open one call, for instance the one that has just been made into a project. */
 export function open (id) { selected = id }
 
@@ -228,6 +230,32 @@ function calendarOf (spaces, now, options = {}) {
   })
 }
 
+/** Deleting a call: two presses, so a click in passing does not do it. A call that is being recorded is stopped first. */
+function removeButton (space, { label = false } = {}) {
+  const { el, act } = ui
+  const sure = armed.id === space.id
+  const going = (space.recording_now ?? space.recordings?.filter(r => r.state === 'recording').length ?? 0) > 0
+  const title = going ? 'A recording is going. Stop it first.' : 'Delete this call and everything said in it'
+  return el('button', {
+    type: 'button', class: sure ? 'danger' : label ? 'plain danger' : 'ib stop', disabled: going, title, 'aria-label': `Delete ${space.title}`,
+    onclick: event => {
+      event.stopPropagation()
+      if (!sure) {
+        armed = { id: space.id, at: Date.now() }
+        setTimeout(() => { if (armed.id === space.id) { armed = { id: null, at: 0 }; ui.refresh() } }, 5000)
+        return ui.refresh()
+      }
+      // A second press right after the first is a double click.
+      if (Date.now() - armed.at < 700) return
+      armed = { id: null, at: 0 }
+      act(async () => {
+        await send(`/api/discoveries/${space.id}`, undefined, 'DELETE')
+        if (selected === space.id) selected = null
+      })
+    }
+  }, icon('trash-2', 14), sure ? ' Press again to delete' : label ? ' Delete' : '')
+}
+
 function callRow (space, now, { project = false } = {}) {
   const { el } = ui
   const [kind, text] = pillOf(space, now)
@@ -239,7 +267,8 @@ function callRow (space, now, { project = false } = {}) {
       onclick: event => { event.stopPropagation(); openCall(space.id) } }, space.title)),
     el('small', {}, [project && owner ? owner.name : null, whenOf(space), venueName(space.venue),
       space.sources ? `${space.sources} ${space.sources === 1 ? 'source' : 'sources'}` : null].filter(Boolean).join(' · '))),
-    el('span', { class: `ws-chip ${kind}`.trim() }, text))
+    el('span', { class: `ws-chip ${kind}`.trim() }, text),
+    removeButton(space))
 }
 
 /** What waits first: calls to come, soonest first, then the rest, newest first. */
@@ -420,10 +449,10 @@ function callPage (space, now) {
     el('div', { class: 'ws-top' },
       el('button', { type: 'button', class: 'plain', onclick: () => { selected = null; ui.refresh() } },
         icon('chevron-left', 14), ui.overview().project ? ' Calls' : ' Discovery'),
-      el('h1', {}, space.title), el('span', { class: `ws-chip ${kind}`.trim() }, text), el('span', { class: 'grow' }), moveControls(space)),
+      el('h1', {}, space.title), el('span', { class: `ws-chip ${kind}`.trim() }, text), el('span', { class: 'grow' }), moveControls(space), removeButton(space, { label: true })),
     el('div', { class: 'ws-card' },
       el('p', { class: 'hint' }, [venueName(space.venue), whenOf({ ...space, heard: space.recordings.filter(r => !['failed', 'expired'].includes(r.state)).length }), owner ? `in ${owner.name}` : 'no project']
-        .filter(Boolean).join(' · ') + `. Private. A recording stays on the computer that made it and is removed once transcribed, at the latest after ${space.retention_hours} hours.`),
+        .filter(Boolean).join(' · ') + `. Private. A recording stays on the computer that made it and is removed once transcribed, at the latest after ${space.retention_hours} hours. Deleting the call erases what was said in it here and on the computer; a work item made from it keeps the line it was made from, without the quotation.`),
       detailsForm(space),
       el('details', { open: fresh, 'data-panel': 'record' }, el('summary', {}, 'Record or add a file'),
         el('p', {}, 'On the computer, open the NightShift menu under Recordings, or run:'),
@@ -467,7 +496,7 @@ export async function renderDiscovery () {
   if (selected) {
     const space = await ui.api(`/api/discoveries/${selected}`)
     const devices = ui.overview().devices.map(d => [d.id, d.online, d.agents?.map(a => a.available)])
-    return draw('discovery-page', ['call', space, devices, ui.overview().repositories, ui.overview().projects.map(p => [p.id, p.name]), clock], () => {
+    return draw('discovery-page', ['call', space, devices, ui.overview().repositories, ui.overview().projects.map(p => [p.id, p.name]), clock, armed.id], () => {
       // Panels and sources that were open stay open over a redraw of the same call.
       const same = page.dataset.call === space.id
       const opened = new Set([...document.querySelectorAll('#discovery-page details[open]')].map(d => d.dataset.panel || d.dataset.source))
@@ -480,9 +509,9 @@ export async function renderDiscovery () {
   const current = ui.overview().projects.find(p => p.id === project)
   if (project && current) {
     const { proposals, total } = await ui.api(`/api/proposals?project=${encodeURIComponent(project)}`)
-    return draw('discovery-page', ['calls', project, current.name, current.color, spaces, proposals, total, cal.mode, cal.anchor.getTime(), panel, clock],
+    return draw('discovery-page', ['calls', project, current.name, current.color, spaces, proposals, total, cal.mode, cal.anchor.getTime(), panel, clock, armed.id],
       () => { delete page.dataset.call; page.replaceChildren(...callsPage(current, spaces, proposals, total, now).filter(Boolean)) })
   }
-  return draw('discovery-page', ['discovery', spaces, ui.overview().projects.map(p => [p.id, p.name, p.color]), cal.mode, cal.anchor.getTime(), panel, chosenDay?.getTime(), clock],
+  return draw('discovery-page', ['discovery', spaces, ui.overview().projects.map(p => [p.id, p.name, p.color]), cal.mode, cal.anchor.getTime(), panel, chosenDay?.getTime(), clock, armed.id],
     () => { delete page.dataset.call; page.replaceChildren(...discoveryPage(spaces, now).filter(Boolean)) })
 }

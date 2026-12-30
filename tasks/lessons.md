@@ -232,3 +232,14 @@ status, so a script error and a lost connection look the same. Order of work for
 filters first (`vercel logs --status-code 5xx --since 2h`), then the same release in a separate git worktree with data of
 the same shape as the owner's (read-only SQL on the real database), then say plainly that it did not reproduce. The
 message should say what failed; that change needs the owner's approval, so it is proposed and not made.
+
+## One control for editing, and every object has its whole life (2026-12-30)
+
+The owner found an "Edit <step>" button for every step and, at the same time, no way to delete a workflow, unpublish it
+or delete a call. A button repeated for every item hides what is missing from the object itself.
+
+Rules: an object that is edited has one Edit control on the object, and the parts are edited by pointing at them in that
+mode. Before a screen with an object is finished, list its life (create, change, publish, take out of use, delete, export,
+import) and check that each step has a control and a rule for what happens to what depends on it (runs, work items, files
+on a computer). Deleting is two presses and is refused while the object is in use.
+
