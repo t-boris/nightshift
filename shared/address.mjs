@@ -10,7 +10,14 @@ const PATTERNS = [
 export const isRepositoryAddress = value =>
   typeof value === 'string' && value.length <= 500 && !value.startsWith('-') && PATTERNS.some(p => p.test(value))
 
-/** A folder name that stays inside the working folder. */
-export const isFolderName = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(value)
+/** A folder name that stays inside the working folder. Letters of any language are fine; separators and dots at the start are not. */
+export const isFolderName = value =>
+  typeof value === 'string' && value === value.normalize('NFC') && /^[\p{L}\p{N}][\p{L}\p{N}._-]{0,63}$/u.test(value)
+
+/** The folder of a project: its name with what a folder name cannot hold turned into dashes. */
+export const projectFolderOf = (name, fallback) => {
+  const folder = String(name ?? '').normalize('NFC').trim().replace(/[^\p{L}\p{N}._-]+/gu, '-').replace(/^[^\p{L}\p{N}]+|[-.]+$/gu, '').slice(0, 64)
+  return isFolderName(folder) ? folder : fallback
+}
 
 export const folderNameOf = url => url.replace(/\/+$/, '').split(/[/:]/).pop().replace(/\.git$/, '')

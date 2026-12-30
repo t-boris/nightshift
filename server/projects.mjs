@@ -1,5 +1,5 @@
 // Projects group repositories. New repositories are cloned or created by the owner's computer on request.
-import { folderNameOf, isFolderName, isRepositoryAddress } from '../shared/address.mjs'
+import { folderNameOf, isFolderName, isRepositoryAddress, projectFolderOf } from '../shared/address.mjs'
 import { newId } from '../shared/protocol.mjs'
 import { HttpError } from './errors.mjs'
 
@@ -86,9 +86,13 @@ export async function request (pool, accountId, input) {
 
 export async function pending (pool, deviceId) {
   const { rows } = await pool.query(
-    `SELECT id, kind, url, name FROM repository_request
-     WHERE device_id = $1 AND status = 'pending' ORDER BY created_at LIMIT 5`, [deviceId])
-  return { requests: rows }
+    `SELECT q.id, q.kind, q.url, q.name, q.project_id, p.name AS project FROM repository_request q
+     LEFT JOIN project p ON p.id = q.project_id
+     WHERE q.device_id = $1 AND q.status = 'pending' ORDER BY q.created_at LIMIT 5`, [deviceId])
+  // The folder of the project, when there is one: the repository goes into it.
+  return { requests: rows.map(({ project, project_id: id, ...request }) => ({
+    ...request, ...(id ? { folder: projectFolderOf(project, id.replace(/[^A-Za-z0-9._-]/g, '-')) } : {})
+  })) }
 }
 
 /** The computer reports once. A repository it added joins the project that asked for it. */

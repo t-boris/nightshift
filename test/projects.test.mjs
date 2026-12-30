@@ -2,10 +2,10 @@
 import test, { after, before } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { folderNameOf, isFolderName, isRepositoryAddress } from '../shared/address.mjs'
+import { folderNameOf, isFolderName, isRepositoryAddress, projectFolderOf } from '../shared/address.mjs'
 import { createDatabase, Executor, fixtureRepository, Service, until } from './helpers.mjs'
 
 let service, executor, source
@@ -56,7 +56,12 @@ test('only addresses without credentials and folder names that stay inside are a
     assert.ok(!isRepositoryAddress(url), url)
   }
   assert.equal(folderNameOf('git@github.com:o/my-app.git'), 'my-app')
-  for (const name of ['..', '.hidden', 'a/b', '']) assert.ok(!isFolderName(name), name)
+  for (const name of ['..', '.hidden', 'a/b', '', 'a b', 'x\u202eyz']) assert.ok(!isFolderName(name), name)
+  // The folder of a project is its name made safe, in any language, and never leaves the working folder.
+  assert.equal(projectFolderOf('Shop', 'p'), 'Shop')
+  assert.equal(projectFolderOf('Мой магазин', 'p'), 'Мой-магазин')
+  assert.equal(projectFolderOf('../etc', 'p'), 'etc')
+  assert.equal(projectFolderOf('///', 'p'), 'p')
 })
 
 test('a repository of the working folder is offered, and follows the ready agents', async () => {
@@ -66,7 +71,7 @@ test('a repository of the working folder is offered, and follows the ready agent
   assert.equal(repository.project_id, null)
 })
 
-test('a project receives the repositories cloned and created for it', async () => {
+test('a project receives the repositories cloned and created for it, in the folder of the project', async () => {
   const { body: { id: projectId } } = await service.call('/api/projects', { method: 'POST', body: { name: 'Shop' } })
   const deviceId = (await overview()).devices[0].id
   const ask = async body => (await service.call('/api/repository-requests', { method: 'POST', body: { deviceId, projectId, ...body } })).body.id
@@ -75,22 +80,69 @@ test('a project receives the repositories cloned and created for it', async () =
   await until(async () => (await request(cloned)).status !== 'pending' && (await request(created)).status !== 'pending', 'both requests')
   assert.equal((await request(cloned)).error, null)
   assert.equal((await request(created)).error, null)
-  assert.deepEqual(readdirSync(workspace).sort(), ['already-there', 'fresh', 'sample'])
+  assert.deepEqual(readdirSync(workspace).sort(), ['Shop', 'already-there'])
+  assert.deepEqual(readdirSync(join(workspace, 'Shop')).sort(), ['fresh', 'sample'])
+  await until(async () => (await overview()).repositories.filter(r => r.project_id === projectId).length === 2, 'both repositories to join')
   const mine = (await overview()).repositories.filter(r => r.project_id === projectId).map(r => r.name).sort()
-  assert.deepEqual(mine, ['fresh', 'sample'])
+  assert.deepEqual(mine, ['Shop/fresh', 'Shop/sample'])
 })
 
-test('an existing folder is not overwritten and a bad address is refused', async () => {
+test('a repository without a project goes where it always went, and a project may have a name in any language', async () => {
   const deviceId = (await overview()).devices[0].id
-  const clash = await service.call('/api/repository-requests', { method: 'POST', body: { deviceId, kind: 'create', name: 'fresh' } })
+  const loose = await service.call('/api/repository-requests', { method: 'POST', body: { deviceId, kind: 'create', name: 'loose' } })
+  const { body: { id: projectId } } = await service.call('/api/projects', { method: 'POST', body: { name: 'Мой магазин' } })
+  const russian = await service.call('/api/repository-requests', { method: 'POST', body: { deviceId, projectId, kind: 'create', name: 'backend' } })
+  await until(async () => (await request(loose.body.id)).status !== 'pending' && (await request(russian.body.id)).status !== 'pending', 'both requests')
+  assert.equal((await request(loose.body.id)).error, null)
+  assert.equal((await request(russian.body.id)).error, null)
+  assert.ok(readdirSync(workspace).includes('loose'))
+  assert.deepEqual(readdirSync(join(workspace, 'Мой-магазин')), ['backend'])
+  await until(async () => (await names()).includes('Мой-магазин/backend'), 'the repository to be offered')
+})
+
+test('a folder that is a repository cannot hold a project, and an existing folder is not overwritten', async () => {
+  const deviceId = (await overview()).devices[0].id
+  const { body: { id: projectId } } = await service.call('/api/projects', { method: 'POST', body: { name: 'already-there' } })
+  const inside = await service.call('/api/repository-requests', { method: 'POST', body: { deviceId, projectId, kind: 'create', name: 'x' } })
+  await until(async () => (await request(inside.body.id)).status === 'failed', 'the refusal')
+  assert.match((await request(inside.body.id)).error, /is a repository itself/)
+  assert.ok(!readdirSync(join(workspace, 'already-there')).includes('x'))
+  const clash = await service.call('/api/repository-requests', { method: 'POST', body: { deviceId, kind: 'create', name: 'already-there' } })
   await until(async () => (await request(clash.body.id)).status === 'failed', 'the refusal')
   assert.match((await request(clash.body.id)).error, /already exists/)
+  const again = await service.call('/api/repository-requests', { method: 'POST', body: { deviceId, projectId: (await overview()).projects.find(p => p.name === 'Shop').id, kind: 'create', name: 'fresh' } })
+  await until(async () => (await request(again.body.id)).status === 'failed', 'the refusal')
+  assert.match((await request(again.body.id)).error, /already exists/)
   const bad = await service.call('/api/repository-requests', { method: 'POST', body: { deviceId, kind: 'clone', url: 'file:///tmp/x' } })
   assert.equal(bad.status, 400)
 })
 
+test('a clone that fails leaves no project folder behind', async () => {
+  const deviceId = (await overview()).devices[0].id
+  const { body: { id: projectId } } = await service.call('/api/projects', { method: 'POST', body: { name: 'Broken' } })
+  const failing = await service.call('/api/repository-requests', { method: 'POST',
+    body: { deviceId, projectId, kind: 'clone', url: 'https://nowhere.example.test/owner/missing.git' } })
+  await until(async () => (await request(failing.body.id)).status === 'failed', 'the failure', 60000)
+  assert.ok(!readdirSync(workspace).includes('Broken'), readdirSync(workspace).join(','))
+})
+
+test('repositories found one level into a folder are offered, and one inside a repository is never entered', async () => {
+  mkdirSync(join(workspace, 'Manual'))
+  execFileSync('git', ['init', '-q', '-b', 'main', join(workspace, 'Manual', 'one')])
+  git(join(workspace, 'Manual', 'one'), '-c', 'user.name=T', '-c', 'user.email=t@example.test', 'commit', '-q', '--allow-empty', '-m', 'one')
+  execFileSync('git', ['init', '-q', '-b', 'main', join(workspace, 'already-there', 'inner')])
+  mkdirSync(join(workspace, 'Deep', 'a', 'b'), { recursive: true })
+  execFileSync('git', ['init', '-q', '-b', 'main', join(workspace, 'Deep', 'a', 'b')])
+  await until(async () => (await names()).includes('Manual/one'), 'the repository in the folder to be offered')
+  await new Promise(resolve => setTimeout(resolve, 1500))
+  const offered = await names()
+  assert.ok(!offered.some(n => n.includes('inner')), `a repository inside a repository: ${offered}`)
+  assert.ok(!offered.some(n => n.includes('Deep')), `two levels down: ${offered}`)
+  assert.ok(offered.includes('already-there') && offered.includes('loose'), 'those at the top stay as they were')
+})
+
 test('projects belong to their account and leave their repositories behind when deleted', async () => {
-  const project = (await overview()).projects[0]
+  const project = (await overview()).projects.find(p => p.name === 'Shop')
   const repository = (await overview()).repositories.find(r => r.project_id === project.id)
   const stranger = await service.call(`/api/projects/${project.id}`, { method: 'DELETE', cookie: '' })
   assert.equal(stranger.status, 401)
@@ -100,9 +152,11 @@ test('projects belong to their account and leave their repositories behind when 
 })
 
 test('a repository removed by hand stays away, and a vanished folder is withdrawn', async () => {
-  assert.equal((await executor.cli('repo', 'remove', join(workspace, 'fresh'))).code, 0)
-  await until(async () => !(await names()).includes('fresh'), 'the removal')
+  assert.equal((await executor.cli('repo', 'remove', join(workspace, 'Shop', 'fresh'))).code, 0)
+  await until(async () => !(await names()).includes('Shop/fresh'), 'the removal')
   rmSync(join(workspace, 'already-there'), { recursive: true, force: true })
   await until(async () => !(await names()).includes('already-there'), 'the withdrawal')
-  assert.deepEqual(await names(), ['sample'])
+  const expected = ['Manual/one', 'Shop/sample', 'loose', 'Мой-магазин/backend'].sort()
+  await until(async () => JSON.stringify(await names()) === JSON.stringify(expected), 'the folders to settle').catch(() => {})
+  assert.deepEqual(await names(), expected)
 })
