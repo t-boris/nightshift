@@ -355,3 +355,16 @@ skills from `--plugin-dir` without loading anyone's settings (our permission set
       gate that opens by itself is now pushed once (the owner agreed), `announce` runs after every workflow pass
 - [ ] Project manager appears in the role list when stage 4 delivers it (it does not exist yet)
 - [ ] Then continue: stage 3 (parked on branch feat/project-folders, unfinished), 4, 5
+
+## Stage 3: project folders (approved order, 2026-12-29)
+
+Owner's plan: a project lives in its own folder of the working folder, `<working folder>/<project>/<repository>`.
+
+- [ ] Service: a pending request carries the folder of its project (the project's name made safe as a folder name)
+- [ ] Executor: clone or create into the project's folder; the folder is created when needed and removed again if
+      the attempt fails and it was new; a project folder that is itself a repository is refused with a clear reason
+- [ ] Executor scan: a direct child with its own `.git` is a repository and is never entered; any other folder is
+      a project folder and the repositories directly in it are offered, named `<folder>/<repository>`
+- [ ] Repositories already in the working folder stay where they are and keep their names
+- [ ] Tests: scan one level deeper, clone and create into the project folder, a repository in the way, the old
+      layout unchanged; docs; release; MarkView card

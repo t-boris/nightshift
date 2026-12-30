@@ -13,4 +13,10 @@ export const isRepositoryAddress = value =>
 /** A folder name that stays inside the working folder. */
 export const isFolderName = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(value)
 
+/** The folder of a project: its name with what a folder name cannot hold turned into dashes. */
+export const projectFolderOf = (name, fallback) => {
+  const folder = String(name ?? '').trim().replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[^A-Za-z0-9]+|[-.]+$/g, '').slice(0, 64)
+  return isFolderName(folder) ? folder : fallback
+}
+
 export const folderNameOf = url => url.replace(/\/+$/, '').split(/[/:]/).pop().replace(/\.git$/, '')

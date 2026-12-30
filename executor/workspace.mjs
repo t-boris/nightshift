@@ -1,5 +1,6 @@
-// The working folder: every Git repository directly inside it is offered to the site, and new ones are
-// cloned or created there. Repositories permitted one by one outside it are left alone.
+// The working folder: every Git repository directly inside it, or directly inside one of its project folders
+// (`<working folder>/<project>/<repository>`), is offered to the site, and new ones are cloned or created there.
+// Repositories permitted one by one outside it are left alone.
 import { execFile } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
@@ -42,17 +43,32 @@ export function destinationsOf (repository, agents = []) {
   return [...new Set(agents.filter(a => a.available).map(a => a.destination))]
 }
 
+/** The folders directly inside one, without hidden ones and without what cannot be read. */
+function folders (path) {
+  try {
+    return readdirSync(path, { withFileTypes: true }).filter(e => e.isDirectory() && !e.name.startsWith('.'))
+  } catch {
+    return []
+  }
+}
+
 /** Bring the permitted repositories in line with the folder. Returns those that are no longer there. */
 export async function reconcile (home) {
   const { path, excluded } = workspaceOf(home)
   const found = []
+  const consider = async (child, name) => {
+    const repository = await inspectRepository(child).catch(() => null)
+    if (repository && !excluded.includes(repository.path)) found.push({ ...repository, name })
+  }
   if (path && existsSync(path)) {
-    for (const entry of readdirSync(path, { withFileTypes: true })) {
+    for (const entry of folders(path)) {
       const child = join(path, entry.name)
       // Only a folder with its own .git. Git would otherwise report a repository that merely contains it.
-      if (!entry.isDirectory() || entry.name.startsWith('.') || !existsSync(join(child, '.git'))) continue
-      const repository = await inspectRepository(child).catch(() => null)
-      if (repository && !excluded.includes(repository.path)) found.push(repository)
+      if (existsSync(join(child, '.git'))) { await consider(child, entry.name); continue }
+      // Any other folder is a project folder: the repositories directly in it belong to the workspace too.
+      for (const inner of folders(child)) {
+        if (existsSync(join(child, inner.name, '.git'))) await consider(join(child, inner.name), `${entry.name}/${inner.name}`)
+      }
     }
   }
   // Read and written without waiting in between, so that a command run meanwhile is not lost.
@@ -60,7 +76,7 @@ export async function reconcile (home) {
   const there = new Set(found.map(r => r.path))
   const gone = known.filter(r => r.auto && !there.has(r.path))
   const added = found.filter(r => !known.some(k => k.path === r.path))
-    .map(r => ({ name: basename(r.path), path: r.path, branch: r.branch, auto: true }))
+    .map(r => ({ name: r.name, path: r.path, branch: r.branch, auto: true }))
   if (gone.length || added.length) writeJson(repositoriesFile(home), [...known.filter(r => !gone.includes(r)), ...added])
   return gone
 }
@@ -74,12 +90,18 @@ const environment = () => ({
 })
 
 /** Clone or create one repository inside the working folder. Returns its path. */
-export async function addToWorkspace (home, { kind, url, name }) {
+export async function addToWorkspace (home, { kind, url, name, folder }) {
   const { path: workspace } = workspaceOf(home)
   if (!workspace) throw new Error('No working folder is set on this computer. Choose one in the NightShift app')
-  if (!isFolderName(name)) throw new Error('That folder name is not allowed')
-  const target = join(workspace, name)
-  if (dirname(target) !== workspace) throw new Error('That folder name is not allowed')
+  if (!isFolderName(name) || (folder !== undefined && !isFolderName(folder))) throw new Error('That folder name is not allowed')
+  // A project's repositories live together in the folder of the project.
+  const parent = folder ? join(workspace, folder) : workspace
+  const target = join(parent, name)
+  if (dirname(target) !== parent || dirname(parent) !== workspace && parent !== workspace) throw new Error('That folder name is not allowed')
+  if (folder && existsSync(join(parent, '.git'))) {
+    throw new Error(`${folder} in the working folder is a repository itself, so it cannot also hold the project. Rename one of them`)
+  }
+  const madeParent = Boolean(folder) && !existsSync(parent)
   if (kind === 'clone' && !isRepositoryAddress(url)) throw new Error('That is not an https or ssh Git address')
 
   if (existsSync(target)) {
@@ -88,6 +110,7 @@ export async function addToWorkspace (home, { kind, url, name }) {
     if (origin !== url) throw new Error(`${name} already exists in the working folder. Nothing was changed`)
   } else {
     try {
+      if (madeParent) mkdirSync(parent)
       if (kind === 'clone') {
         await run('git', ['-c', 'core.hooksPath=/dev/null', 'clone', '--no-recurse-submodules', '--', url, target],
           { env: environment(), timeout: CLONE_MS, maxBuffer: 8 * 1024 * 1024 })
@@ -101,6 +124,7 @@ export async function addToWorkspace (home, { kind, url, name }) {
     } catch (error) {
       // The folder did not exist before, so what is there now is only the unfinished attempt.
       rmSync(target, { recursive: true, force: true })
+      if (madeParent) rmSync(parent, { recursive: true, force: true })
       throw new Error((error.stderr || error.message).trim().split('\n').slice(-3).join(' '))
     }
   }
