@@ -707,7 +707,7 @@ Order:
 - [x] C. Assistant of the call (agent in the call folder, transcript delivered as it grows, lines from the site)
 - [x] D. Files of the call: upload, inline view in a sandbox, sharing by link
 - [x] E. Summary when the call ends, and the call as one dialogue
-- [ ] Release: migrations 024 to 026 first, then the site; docs PR; MarkView card done
+- [x] Release: migrations 024 to 026 first, then the site (production at c7d505d, schema 26, health ready); MarkView card done
 
 ### Stage 4e: what was built (review)
 
