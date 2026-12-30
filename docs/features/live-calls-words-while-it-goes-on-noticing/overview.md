@@ -2,7 +2,7 @@
 type: feature
 id: live-calls-words-while-it-goes-on-noticing
 title: "Live calls: words while it goes on, noticing a call, an assistant, files and a summary"
-status: in-progress
+status: done
 owner: Boris Tsekinovsky
 created: 2026-12-30
 provenance: Created by an AI agent through MarkView
