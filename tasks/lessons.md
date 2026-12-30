@@ -302,3 +302,15 @@ person's computer", my own assumption, where the owner wanted the opposite.
 - Pattern: the invitation form put name, email and password above "Create with Google", as if all were needed.
 - Rule: ask only for what the chosen way in needs. The invitation stands above both ways; the provider buttons come
   next and need nothing else; name, email and password belong only to the password way.
+
+## A screenshot in the MarkView browser is taken in the owner's window, and the window is put back (2026-12-30)
+
+- Pattern: the acceptance stand needed PNG at phone width. I walked the whole accessibility tree of the MarkView window
+  (`entire contents`) to find a browser tab; with a page open that took minutes and stalled the app. The window is shared
+  by every open project, and while MarkView was not the front app it had no window to address at all. The owner wrote
+  "check in this window".
+- Rules: bring the nightshift window to the front (`markview_focus_window`), select the project tab and the browser tab
+  with a targeted walk that skips web content (`~/nightshift-p2-stage1/stand/tab.applescript`), check
+  `visibilityState === 'visible'`, then take the shot. Save the window's position and size before narrowing it and
+  restore them while MarkView is still in front; verify the restored numbers. The window does not go below 900 px
+  (page 659 px): say the reached width, never "phone".
