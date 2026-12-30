@@ -351,3 +351,8 @@ person's computer", my own assumption, where the owner wanted the opposite.
   include a `WHERE table.account_id = EXCLUDED.account_id` ownership predicate; serialize device-revocation checks with
   `FOR SHARE`/`FOR UPDATE` row locks inside the protected transaction; and require an explicit actor on mutating helpers
   like `cancelTask` so automatic background paths never default to attributing work to a person.
+
+## Test independent navigation in two browsing contexts and measure phone layouts (2026-12-30)
+
+- Open two different projects before reloading either one. Then open the same project in both, enter different drafts and filters, and traverse browser history in only one tab. A shared last-project key fails the first check. A shared per-project draft fails the second.
+- A wide window can hide split digits and clipped project names. The MarkView right panel splitter allowed a 400 px browser viewport on this Mac. Record the original panel state and restore it after the run. Compare document scroll width against client width, allowing for the vertical scrollbar. Check actual text line boxes for numeric values in both themes.
