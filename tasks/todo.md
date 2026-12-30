@@ -406,7 +406,7 @@ Steps (one pull request, tests first, then the launch UI)
       nothing to go on was handed to the owner with the manager's reason. Not checked: Codex as manager or worker.
 - [ ] Owner's own test on the real computer (list in the report)
 
-## Stage 4c: the project workspace on the site (owner request, 2026-12-30) — built, in review
+## Stage 4c: the project workspace on the site (owner request, 2026-12-30) — released (PR #53, schema 21)
 
 Owner: the Projects view is "New project" and a list; a project cannot be opened, its repositories and computers cannot
 be seen, and the project chooser is at the top, so project settings do not belong on that page. Wanted: choose the
@@ -466,4 +466,5 @@ Steps (branch `feat/project-workspace`)
 - [x] Settings (schema 21, validation, tests); manager launched from the project uses its defaults
 - [x] Limits of a whole project (schema 20)
 - [x] Real Chrome pass on every screen, every icon and button clicked once, phone width
-- [ ] Full test suite, one PR, independent review, release (schema 21), owner test list
+- [x] Full test suite (166/166), one PR (#53), independent review, release to production (schema 21, revision 08cd87f)
+- [ ] Owner test list (given 2026-12-30); Mac app not rebuilt: the menu app does not share the site page

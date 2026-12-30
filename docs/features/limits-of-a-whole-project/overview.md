@@ -2,7 +2,7 @@
 type: feature
 id: limits-of-a-whole-project
 title: Limits of a whole project
-status: in-progress
+status: done
 owner: Boris Tsekinovsky
 created: 2026-12-30
 provenance: Created by an AI agent through MarkView
