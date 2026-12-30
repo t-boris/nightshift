@@ -95,6 +95,18 @@ export class CodexAppServer {
   get diagnostics () { return this.#stderr }
 }
 
+/** The skills Codex has for a folder: name, description and where its SKILL.md is. */
+export async function codexSkills (cwd) {
+  const codex = new CodexAppServer({ cwd, onNotification () {}, onRequest () {}, onExit () {} })
+  try {
+    await codex.initialize()
+    const { data } = await codex.request('skills/list', { cwds: [cwd] }, 20000)
+    return (data ?? []).flatMap(d => d.skills ?? []).filter(s => s.enabled !== false && s.name && s.path)
+  } finally {
+    await codex.close()
+  }
+}
+
 /** The models this account may use, as Codex lists them. */
 export async function codexModels () {
   const codex = new CodexAppServer({ cwd: process.cwd(), onNotification () {}, onRequest () {}, onExit () {} })

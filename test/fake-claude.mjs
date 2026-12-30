@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Stand-in for `claude -p` with stream-JSON input and output. Behaviour follows words in the instruction.
-import { writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, writeFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
+import { join } from 'node:path'
 
 if (process.argv.includes('--version')) {
   console.log('0.0.0-fake (Claude Code)')
@@ -73,6 +74,15 @@ createInterface({ input: process.stdin }).on('line', line => {
     if (text.startsWith('question')) {
       return send({ type: 'control_request', request_id: 'ask', request: { subtype: 'can_use_tool', tool_name: 'AskUserQuestion',
         input: { questions: [{ question: 'Which colour?', header: 'Colour', options: [{ label: 'Red', description: '' }] }] } } })
+    }
+    // Which skills it was given: the folder of skills, the tool to use them, and the introduction.
+    if (text.startsWith('skills')) {
+      const at = process.argv.indexOf('--plugin-dir')
+      const folder = at > 0 ? join(process.argv[at + 1], 'skills') : null
+      const names = folder && existsSync(folder) ? readdirSync(folder).sort().join(',') : 'none'
+      const tools = process.argv[process.argv.indexOf('--tools') + 1]
+      say(`Plugin skills: ${names}. Skill tool: ${tools.includes('Skill')}. Told: ${/Skills given to you: ([^.]*)\./.exec(given)?.[1] ?? 'nothing'}`)
+      return result('success', 'ok')
     }
     if (text.startsWith('mode')) {
       const mode = process.argv[process.argv.indexOf('--permission-mode') + 1]

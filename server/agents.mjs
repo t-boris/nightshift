@@ -4,6 +4,13 @@ import { HttpError } from './errors.mjs'
 const short = (value, max = 300) => typeof value === 'string' ? value.slice(0, max) : null
 
 /** Keep only the known fields of a capability report. */
+/**
+ * How a concierge works when the owner has not chosen. It looks after the whole computer, so where the owner has
+ * allowed full access for that agent on the computer itself, it gets it; everywhere else it asks.
+ */
+export const conciergeMode = (settings, agents, agent) =>
+  settings?.modes?.[agent] ?? ((agents ?? []).find(a => a.id === agent)?.fullAccess ? 'full' : 'ask')
+
 export async function reportAgents (pool, deviceId, input) {
   if (!Array.isArray(input?.agents) || input.agents.length > 20) throw new HttpError(400, 'A list of agents is required')
   const agents = input.agents.filter(a => /^[a-z][a-z0-9-]{1,30}$/.test(a?.id)).map(a => ({
@@ -17,7 +24,12 @@ export async function reportAgents (pool, deviceId, input) {
     limited: short(a.limited),
     checkedAt: short(a.checkedAt, 40),
     models: Array.isArray(a.models) ? a.models.slice(0, 40).map(m => short(m, 80)).filter(Boolean) : [],
-    fullAccess: a.fullAccess === true
+    fullAccess: a.fullAccess === true,
+    // What can be given to an agent at launch: a name, what it is for and where it comes from.
+    skills: Array.isArray(a.skills)
+      ? a.skills.slice(0, 100).filter(s => /^[\w:.-]{1,80}$/.test(s?.name))
+        .map(s => ({ name: s.name, description: short(s.description, 140) ?? '', source: ['nightshift', 'user', 'plugin', 'agent'].includes(s.source) ? s.source : 'agent' }))
+      : []
   }))
   await pool.query('UPDATE device SET agents = $2 WHERE id = $1', [deviceId, JSON.stringify(agents)])
 }

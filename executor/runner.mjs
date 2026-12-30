@@ -1,5 +1,6 @@
 // One invocation of the fixed sequence: edit with the chosen agent, run the test command, return the evidence.
 import { fullAccessOf, PROMPT } from './concierge.mjs'
+import { chosen as chosenSkills, claudePlugin, lendToCodex } from './skills.mjs'
 import { record } from './live.mjs'
 import { join } from 'node:path'
 import { AGENTS } from './agents/index.mjs'
@@ -269,9 +270,14 @@ export class Runner {
     const { command } = this.invocation
     const concierge = this.#mode === 'concierge'
     const cwd = concierge ? this.repository.path : this.#worktree.directory
+    const { skills, missing } = concierge ? await chosenSkills(this.#agent, command.skills) : { skills: [], missing: [] }
+    for (const name of missing) this.#emit('progress', { type: 'blocked', text: `The skill ${name} is not available on this computer` })
     this.#session = AGENTS[this.#agent].session({
       model: command.model,
       permission: this.#permission(),
+      // Claude Code is given a folder with the chosen skills; Codex finds them in its working folder and is told their names.
+      ...(concierge && this.#agent === 'codex' ? { skills: lendToCodex(cwd, skills) } : {}),
+      ...(skills.length && this.#agent === 'claude' ? { plugin: claudePlugin(this.home, skills) } : {}),
       cwd,
       resume: command.continueFrom?.agent === this.#agent ? command.continueFrom.session : null,
       hooks: {
@@ -291,7 +297,8 @@ export class Runner {
       : 'This is an investigation: answer the question and do not change files unless asked.\nDo not commit.')
     // A continued conversation already knows who it is.
     const resumed = command.continueFrom?.agent === this.#agent && command.continueFrom.session
-    const prompt = !concierge ? task : resumed ? command.instruction : `${PROMPT}\n\n${command.instruction}`
+    const given = skills.length ? `\n\nSkills given to you: ${skills.map(s => s.name).join(', ')}. Use one whenever its description fits what is asked.` : ''
+    const prompt = !concierge ? task : resumed ? command.instruction : `${PROMPT}${given}\n\n${command.instruction}`
     const stopCheckpoints = concierge ? async () => {} : this.#startCheckpoints()
     try {
       return await this.#session.run(prompt)

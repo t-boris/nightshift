@@ -7,6 +7,7 @@ import { existsSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync 
 import { tmpdir } from 'node:os'
 import { delimiter, isAbsolute, join } from 'node:path'
 import { ADAPTER_VERSION, AGENTS } from './agents/index.mjs'
+import { described, skillsOf } from './skills.mjs'
 import { readJson, writeJson } from './state.mjs'
 
 const PROBE_TIMEOUT_MS = 180000
@@ -65,6 +66,7 @@ export async function capability (home, id) {
     found: true,
     version,
     models: reason ? [] : await modelsOf(id, version),
+    skills: reason ? [] : described(await skillsOf(id)),
     fullAccess: fullAccessOf(home).includes(id),
     controls,
     checkedAt: current ? record.checkedAt : null,

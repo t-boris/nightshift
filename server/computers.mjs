@@ -39,7 +39,11 @@ function choices (input) {
   const model = String(input?.model ?? '').trim()
   if (model && !/^[\w.:/-]{1,80}$/.test(model)) throw new HttpError(400, 'Unknown model name')
   if (input?.permission && !PERMISSIONS.includes(input.permission)) throw new HttpError(400, 'The mode is ask, auto or full')
-  return { ...(model ? { model } : {}), ...(input?.permission ? { permission: input.permission } : {}) }
+  const skills = input?.skills
+  if (skills !== undefined && (!Array.isArray(skills) || skills.length > 30 || !skills.every(s => typeof s === 'string' && /^[\w:.-]{1,80}$/.test(s)))) {
+    throw new HttpError(400, 'Skills are a list of names')
+  }
+  return { ...(model ? { model } : {}), ...(input?.permission ? { permission: input.permission } : {}), ...(skills?.length ? { skills: [...new Set(skills)] } : {}) }
 }
 
 /**
@@ -58,15 +62,15 @@ export async function talk (pool, accountId, deviceId, requestKey, input) {
     const { rows: [task] } = input?.fresh
       ? { rows: [] }
       : input?.task
-        ? await db.query('SELECT * FROM task WHERE id = $1 AND repository_id = $2 AND mode = \'concierge\' FOR UPDATE',
+        ? await db.query(`SELECT * FROM task WHERE id = $1 AND repository_id = $2 AND mode = 'concierge' AND NOT ${GONE} FOR UPDATE`,
           [String(input.task), desk.id])
-        : await db.query('SELECT * FROM task WHERE repository_id = $1 AND mode = \'concierge\' ORDER BY number DESC LIMIT 1 FOR UPDATE',
+        : await db.query(`SELECT * FROM task WHERE repository_id = $1 AND mode = 'concierge' AND NOT ${GONE} ORDER BY number DESC LIMIT 1 FOR UPDATE`,
           [desk.id])
     if (input?.task && !input?.fresh && !task) throw new HttpError(404, 'Unknown agent on this computer')
     // The computer's concierge, unless this message names another. Left undecided, the conversation keeps its agent.
     const agent = input?.agent || (task ? undefined : desk.settings.agent) || undefined
-    // A conversation keeps the model and mode it was launched with.
-    const data = { ...(task ? { model: task.data?.model, permission: task.data?.permission } : {}), ...chosen,
+    // A conversation keeps the model, mode and skills it was launched with.
+    const data = { ...(task ? { model: task.data?.model, permission: task.data?.permission, skills: task.data?.skills } : {}), ...chosen,
       ...(input?.note === true ? { note: true } : {}) }
     for (const key of Object.keys(data)) if (data[key] === undefined) delete data[key]
     if (!task) {
@@ -83,6 +87,40 @@ export async function talk (pool, accountId, deviceId, requestKey, input) {
     }
     return { id: task.id }
   })
+}
+
+/** Whether the owner has taken a conversation off the list. */
+export const GONE = `(data @> '{"dismissed": true}')`
+
+/**
+ * Take agents off the list of a computer: the one named, once it is not working, or all that have stopped (failed,
+ * stopped or interrupted; one that is only idle, waiting for the next word, is not stopped). Nothing is erased. What an
+ * agent did stays in the log and in the costs; it only stops being shown, and the conversation cannot be continued.
+ */
+export async function dismiss (pool, accountId, deviceId, taskId) {
+  const { rows: [desk] } = await pool.query(
+    `SELECT r.id FROM repository r JOIN device d ON d.id = r.device_id
+     WHERE d.id = $1 AND d.account_id = $2 AND d.revoked_at IS NULL AND r.kind = 'concierge'`, [deviceId, accountId])
+  if (!desk) throw new HttpError(404, 'Unknown computer')
+  if (taskId) {
+    const { rows: [task] } = await pool.query(
+      'SELECT status FROM task WHERE id = $1 AND repository_id = $2 AND mode = \'concierge\'', [taskId, desk.id])
+    if (!task) throw new HttpError(404, 'Unknown agent on this computer')
+    if (!FINISHED.includes(task.status)) throw new HttpError(409, 'Stop the agent first')
+  }
+  const { rowCount } = await pool.query(
+    `UPDATE task SET data = data || '{"dismissed": true}'
+     WHERE repository_id = $1 AND mode = 'concierge' AND NOT ${GONE} AND status = ANY($2) AND ($3::text IS NULL OR id = $3)`,
+    [desk.id, taskId ? FINISHED : FINISHED.filter(status => status !== 'succeeded'), taskId ?? null])
+  return { dismissed: rowCount }
+}
+
+/** The skills each agent on a computer can be given. */
+export async function skills (pool, accountId, deviceId) {
+  const { rows: [device] } = await pool.query(
+    'SELECT agents FROM device WHERE id = $1 AND account_id = $2 AND revoked_at IS NULL', [deviceId, accountId])
+  if (!device) throw new HttpError(404, 'Unknown computer')
+  return { agents: Object.fromEntries((device.agents ?? []).filter(a => a.available).map(a => [a.id, a.skills ?? []])) }
 }
 
 const REPORT = measures => [

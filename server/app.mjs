@@ -271,7 +271,7 @@ export async function createApp ({
       // The credential is checked before the larger exchange body is read.
       const deviceId = await auth.requireDevice(pool, request)
       const transcript = path.match(/^\/api\/executor\/recordings\/([\w-]+)\/transcript$/)
-      const body = await readBody(request, exchange || transcript ? EXCHANGE_BODY_LIMIT : BODY_LIMIT)
+      const body = await readBody(request, exchange || transcript || path === '/api/executor/agents' ? EXCHANGE_BODY_LIMIT : BODY_LIMIT)
       if (path === '/api/executor/repository-requests' && method === 'GET') {
         return json(response, 200, await projects.pending(pool, deviceId))
       }
@@ -599,6 +599,12 @@ export async function createApp ({
     if ((match = path.match(/^\/api\/computers\/([\w-]+)\/concierge$/)) && method === 'POST') {
       return json(response, 201, await computers.talk(pool, account, match[1],
         request.headers['idempotency-key'], await readBody(request)))
+    }
+    if ((match = path.match(/^\/api\/computers\/([\w-]+)\/agents(?:\/([\w-]+))?$/)) && method === 'DELETE') {
+      return json(response, 200, await computers.dismiss(pool, account, match[1], match[2]))
+    }
+    if ((match = path.match(/^\/api\/computers\/([\w-]+)\/skills$/)) && method === 'GET') {
+      return json(response, 200, await computers.skills(pool, account, match[1]))
     }
     if ((match = path.match(/^\/api\/computers\/([\w-]+)\/voice$/)) && method === 'POST') {
       return json(response, 201, await voice.open(pool, account, match[1], await readBody(request)))

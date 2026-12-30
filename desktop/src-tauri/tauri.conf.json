@@ -38,7 +38,8 @@
     ],
     "resources": {
       "../../executor": "executor",
-      "../../shared": "shared"
+      "../../shared": "shared",
+      "../../skills": "skills"
     }
   }
 }

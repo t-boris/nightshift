@@ -12,6 +12,7 @@ const CHECK = 'Check that this computer has everything NightShift needs: Node 22
   'email, and the coding agents (Codex, Claude Code) installed and signed in. Report free disk space and memory. ' +
   'Offer to install what is missing.'
 const MODES = [['ask', 'Ask: every command and change'], ['auto', 'Auto: only risky ones'], ['full', 'Full access: never']]
+const MODE_NAMES = { ask: 'ask', auto: 'auto', full: 'full access' }
 // What the commands of each task printed, fetched once and kept.
 const printed = new Map()
 let device = localStorage.getItem(REMEMBERED)
@@ -19,8 +20,25 @@ let device = localStorage.getItem(REMEMBERED)
 let chosen = null
 let launching = false
 let configuring = false
+// The first press on "delete all stopped" asks to be pressed again.
+let clearing = false
+// What is being chosen in the launch form survives the redraws that measurements and polling cause.
+const draft = { agent: null, model: null, mode: null, skills: new Set() }
+// The skills of each computer's agents, fetched when a launch is being prepared.
+const skillLists = new Map()
+const fetching = new Set()
+const SKILLED = ['claude', 'codex']
 
-export function setup (helpers) { ui = helpers; voice.setup(helpers) }
+export function setup (helpers) {
+  ui = helpers
+  voice.setup(helpers)
+  // Escape leaves the full-screen terminal, unless something else is being closed first.
+  document.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || event.defaultPrevented || !chosen || $('computers').hidden) return
+    chosen = null
+    ui.refresh()
+  })
+}
 
 /** Show one computer. */
 export function choose (id) {
@@ -135,24 +153,84 @@ function sender (computer, task) {
   return null
 }
 
+function openLaunch (open, computer) {
+  launching = open
+  configuring = false
+  if (open) {
+    Object.assign(draft, { agent: null, model: null, mode: null })
+    draft.skills.clear()
+    skillLists.delete(computer.id)
+  }
+  ui.refresh()
+}
+
+function fetchSkills (id) {
+  if (fetching.has(id)) return
+  fetching.add(id)
+  ui.api(`/api/computers/${id}/skills`)
+    .then(found => skillLists.set(id, { ...found, at: Date.now() }))
+    .catch(() => skillLists.set(id, { agents: {}, at: Date.now() }))
+    .finally(() => { fetching.delete(id); ui.refresh() })
+}
+
+/** The skills this agent can be given on this computer: NightShift's own in plain sight, the agent's own behind a filter. */
+function skillPicker (computer, agentId) {
+  const { el } = ui
+  if (!SKILLED.includes(agentId)) return null
+  const known = skillLists.get(computer.id)?.agents?.[agentId]
+  if (!known) {
+    fetchSkills(computer.id)
+    return el('p', { class: 'hint' }, 'Loading skills…')
+  }
+  const choice = skill => {
+    const box = el('input', { type: 'checkbox', 'aria-label': skill.name, checked: draft.skills.has(skill.name) })
+    box.addEventListener('change', () => box.checked ? draft.skills.add(skill.name) : draft.skills.delete(skill.name))
+    return el('label', { class: 'skill', title: skill.description || skill.name, 'data-skill': skill.name }, box, el('span', {}, skill.name))
+  }
+  const own = known.filter(s => s.source === 'nightshift')
+  const others = known.filter(s => s.source !== 'nightshift')
+  const filter = el('input', { type: 'search', placeholder: 'Find a skill', 'aria-label': 'Find a skill' })
+  const list = el('div', { class: 'skill-list' }, others.map(choice))
+  filter.addEventListener('input', () => {
+    const word = filter.value.trim().toLowerCase()
+    for (const label of list.children) {
+      label.hidden = Boolean(word) && !`${label.dataset.skill} ${label.title}`.toLowerCase().includes(word)
+    }
+  })
+  return el('div', { class: 'skills' },
+    el('span', { class: 'hint' }, own.length || others.length ? 'Skills: what this agent can do, beyond what it knows' : 'This agent has no skills on this computer.'),
+    own.length > 0 && el('div', { class: 'skill-own' }, own.map(choice)),
+    others.length > 0 && el('details', { open: [...draft.skills].some(n => others.some(s => s.name === n)) },
+      el('summary', {}, `More skills of ${ui.agentName(agentId)} (${others.length})`), filter, list))
+}
+
 /** A launch starts a new agent of the chosen kind. The computer's own settings give the defaults. */
 function launchForm (computer) {
   const { el, act, agentName } = ui
   const saved = computer.concierge_settings ?? {}
   const agents = (computer.agents ?? []).filter(a => a.available)
   const agent = el('select', { 'aria-label': 'Agent' }, agents.map(a => el('option', { value: a.id }, agentName(a.id))))
-  agent.value = agents.some(a => a.id === saved.agent) ? saved.agent : agents[0]?.id ?? ''
+  agent.value = agents.some(a => a.id === draft.agent) ? draft.agent : agents.some(a => a.id === saved.agent) ? saved.agent : agents[0]?.id ?? ''
   const model = el('select', { 'aria-label': 'Model' })
   const mode = el('select', { 'aria-label': 'Mode' })
+  const picker = el('div', {})
   const fill = () => {
     const found = agents.find(a => a.id === agent.value)
     model.replaceChildren(el('option', { value: '' }, 'Default model'), ...(found?.models ?? []).map(m => el('option', { value: m }, m)))
-    model.value = saved.models?.[found?.id] ?? ''
+    model.value = draft.model ?? saved.models?.[found?.id] ?? ''
     mode.replaceChildren(...MODES.map(([id, text]) => el('option', { value: id, disabled: id === 'full' && !found?.fullAccess }, text)))
-    const wanted = saved.modes?.[found?.id] ?? 'ask'
+    const wanted = draft.mode ?? saved.modes?.[found?.id] ?? (found?.fullAccess ? 'full' : 'ask')
     mode.value = wanted === 'full' && !found?.fullAccess ? 'ask' : wanted
+    picker.replaceChildren(...[skillPicker(computer, found?.id)].filter(Boolean))
   }
-  agent.addEventListener('change', fill)
+  agent.addEventListener('change', () => {
+    // Another agent has other models and other skills.
+    Object.assign(draft, { agent: agent.value, model: null, mode: null })
+    draft.skills.clear()
+    fill()
+  })
+  model.addEventListener('change', () => { draft.model = model.value })
+  mode.addEventListener('change', () => { draft.mode = mode.value })
   fill()
   const text = el('textarea', { rows: 3, maxlength: 20000, required: true, 'aria-label': 'First message', 'data-keep': `launch.${computer.id}` })
   text.value = CHECK
@@ -160,6 +238,7 @@ function launchForm (computer) {
     el('div', { class: 'row' }, el('b', {}, 'Launch an agent'), tool('x', 'Close', () => { launching = false; ui.refresh() })),
     el('label', {}, 'Role', el('select', { 'aria-label': 'Role' }, el('option', { value: 'concierge' }, 'Concierge: looks after this computer'))),
     el('div', { class: 'fields' }, el('label', {}, 'Agent', agent), el('label', {}, 'Model', model), el('label', {}, 'Mode', mode)),
+    picker,
     el('label', {}, 'First message', text),
     el('div', { class: 'row' }, !agents.length && el('span', { class: 'hint' }, 'No agent is ready on this computer.'),
       voice.microphone(computer, `launch.${computer.id}`),
@@ -167,11 +246,12 @@ function launchForm (computer) {
   form.addEventListener('submit', event => {
     event.preventDefault()
     act(async () => {
-      const { id } = await post(`/api/computers/${computer.id}/concierge`, {
-        text: text.value, fresh: true, agent: agent.value, model: model.value || undefined, permission: mode.value
+      await post(`/api/computers/${computer.id}/concierge`, {
+        text: text.value, fresh: true, agent: agent.value, model: model.value || undefined, permission: mode.value,
+        skills: skillLists.get(computer.id)?.agents?.[agent.value]?.length ? [...draft.skills] : undefined
       })
-      chosen = id
       launching = false
+      draft.skills.clear()
     })
   })
   return form
@@ -203,7 +283,7 @@ function settingsPanel (computer) {
         ? select(`Model of ${agentName(a.id)}`, saved.models?.[a.id] ?? '',
           [['', 'Default model'], ...a.models.map(m => [m, m])], model => change('models', a.id, model))
         : el('small', {}, 'Its own default model'),
-      select(`Mode of ${agentName(a.id)}`, saved.modes?.[a.id] ?? 'ask',
+      select(`Mode of ${agentName(a.id)}`, saved.modes?.[a.id] ?? (a.fullAccess ? 'full' : 'ask'),
         MODES.map(([id, text]) => [id, text, id === 'full' && !a.fullAccess]), mode => change('modes', a.id, mode)),
       !a.fullAccess && el('small', { class: 'block' }, 'Full access is first allowed on the computer: NightShift app → This computer.')),
     ),
@@ -273,7 +353,7 @@ function card (computer, task) {
   say?.addEventListener('submit', event => {
     event.preventDefault()
     const text = input.value
-    if (text.trim()) act(async () => { await send(text); if (text === input.value) input.value = ''; chosen = task.id })
+    if (text.trim()) act(async () => { await send(text); if (text === input.value) input.value = '' })
   })
   const tail = (task.tail ?? []).join('\n')
   const returned = !live && task.result ? task.result.replace(/\s+/g, ' ').slice(0, 140) : null
@@ -282,15 +362,18 @@ function card (computer, task) {
       el('span', { class: 'pill' }, el('i', { class: `dot ${level}` }), word),
       tool('maximize-2', 'Open the terminal', () => { chosen = task.id; ui.refresh() }),
       live && task.status !== 'cancelling' && tool('square', 'Stop', () => act(() => stop(task)), 'stop'),
+      !ACTIVE.includes(task.status) && tool('trash-2', 'Delete this agent from the list', () => act(() => api(`/api/computers/${computer.id}/agents/${task.id}`, { method: 'DELETE' }))),
       !live && task.mode === 'concierge' && task.status !== 'succeeded' && tool('rotate-ccw', 'Start again', () => act(async () => {
-        const { id } = await post(`/api/computers/${computer.id}/concierge`, {
-          text: task.instruction, fresh: true, agent: task.agent, model: task.model ?? undefined, permission: task.permission ?? undefined
+        // What the launch asked for is asked again; the rest is as the computer is set up now.
+        await post(`/api/computers/${computer.id}/concierge`, {
+          text: task.instruction, fresh: true, agent: task.agent, model: task.model ?? undefined,
+          permission: task.permission ?? undefined, skills: task.skills?.length ? task.skills : undefined
         })
-        chosen = id
       }), 'go')),
     el('div', { class: 'meta' },
       el('span', {}, `${agentName(task.agent)} · ${task.model ?? 'default model'}`),
-      task.mode === 'concierge' && el('span', {}, task.permission ?? 'ask'),
+      task.works_as && el('span', {}, MODE_NAMES[task.works_as] ?? task.works_as),
+      task.skills?.length > 0 && el('span', { title: task.skills.join(', ') }, icon('sparkles', 12), `${task.skills.length} ${task.skills.length === 1 ? 'skill' : 'skills'}`),
       took && el('span', {}, icon('clock', 12), live ? `running ${took}` : `ran ${took}`),
       task.steps > 0 && el('span', {}, `${task.steps} ${task.steps === 1 ? 'step' : 'steps'}`),
       task.status === 'failed' && task.status_reason && el('span', { class: 'bad' }, task.status_reason.slice(0, 80)),
@@ -334,7 +417,7 @@ export async function renderComputers () {
   const shown = [...here.filter(isLive), ...here.filter(c => !isLive(c)).slice(0, 8)]
   if (chosen && !here.some(t => t.id === chosen)) chosen = null
   const current = here.find(t => t.id === chosen)
-  $('computers').classList.toggle('no-terminal', !current)
+  $('computers').classList.toggle('terminal-open', Boolean(current))
 
   draw('computer-list', [paired.map(d => [d.id, d.name, d.online]), device,
     conversations.map(c => [c.device_id, c.status, c.note])], () => {
@@ -352,22 +435,32 @@ export async function renderComputers () {
   })
 
   const minute = Math.floor(Date.now() / 30000)
-  draw('computer-agents', [device, chosen, launching, configuring, asking, minute, voice.voiceState(), computer && [computer.online, computer.paused, computer.concierge,
-    computer.concierge_settings, computer.allow_rules, computer.agents, computer.stats, computer.note], shown.map(t => [t.id, t.status, t.steps, t.tail, t.pending_approvals, t.model, t.permission, t.result])], () => {
+  draw('computer-agents', [device, chosen, launching, configuring, clearing, asking, minute, voice.voiceState(), skillLists.get(device)?.at, computer && [computer.online, computer.paused, computer.concierge,
+    computer.concierge_settings, computer.allow_rules, computer.agents, computer.stats, computer.note], shown.map(t => [t.id, t.status, t.steps, t.tail, t.pending_approvals, t.model, t.works_as, t.result])], () => {
     if (!computer) return $('computer-agents').replaceChildren()
     const active = here.filter(c => ACTIVE.includes(c.status) && c.status !== 'cancelling')
+    const stopped = here.filter(c => !ACTIVE.includes(c.status) && c.status !== 'succeeded')
     const note = computer.note
     $('computer-agents').replaceChildren(...[
       el('div', { class: 'bar-top' },
         el('h1', {}, icon('monitor', 20), computer.name,
           el('span', { class: 'pill' }, el('i', { class: `dot ${computer.online ? 'ok' : 'off'}` }),
             computer.online ? computer.paused ? 'paused' : 'online' : 'offline')),
-        computer.concierge && tool('plus', 'Launch an agent', () => { launching = !launching; configuring = false; ui.refresh() }, 'go'),
+        computer.concierge && tool('plus', 'Launch an agent', () => openLaunch(!launching, computer), 'go'),
         computer.concierge && tool('refresh-cw', asking ? 'The concierge is writing its comment' : 'Ask the concierge to comment on this computer',
           () => act(() => post(`/api/computers/${computer.id}/report`, {})), asking ? 'on' : ''),
         tool(computer.paused ? 'play' : 'pause', computer.paused ? 'Resume the computer' : 'Pause the computer: nothing new starts',
           () => act(() => api(`/api/devices/${computer.id}/limits`, { method: 'PATCH', body: { paused: !computer.paused } }))),
         active.length > 0 && tool('square', 'Stop all agents', () => act(() => Promise.all(active.map(stop))), 'stop'),
+        stopped.length > 0 && tool('trash-2', clearing ? `Press again to delete ${stopped.length} stopped ${stopped.length === 1 ? 'agent' : 'agents'}` : 'Delete all stopped agents', () => {
+          if (!clearing) {
+            clearing = true
+            setTimeout(() => { clearing = false; ui.refresh() }, 5000)
+            return ui.refresh()
+          }
+          clearing = false
+          act(() => api(`/api/computers/${computer.id}/agents`, { method: 'DELETE' }))
+        }, clearing ? 'stop' : ''),
         tool('sliders-horizontal', 'Defaults and permissions', () => { configuring = !configuring; launching = false; ui.refresh() }, configuring ? 'on' : '')),
       !computer.online && el('p', { class: 'hint' }, `Offline${computer.last_seen_at ? `, last seen ${ago(computer.last_seen_at)}` : ''}. Messages wait until it is back.`),
       !computer.concierge && el('p', { class: 'hint' }, 'This computer offers no concierge: NightShift there must be up to date and running, ' +
@@ -380,7 +473,7 @@ export async function renderComputers () {
           note?.at && el('small', {}, `Concierge · ${ago(note.at)}`))),
       el('div', { class: 'cards' }, shown.map(t => card(computer, t)),
         computer.concierge && el('button', { class: 'card add', title: 'Launch an agent', 'aria-label': 'Launch an agent',
-          onclick: () => { launching = true; configuring = false; ui.refresh() } }, el('span', { class: 'ib go' }, icon('plus', 20))))
+          onclick: () => openLaunch(true, computer) }, el('span', { class: 'ib go' }, icon('plus', 20))))
     ].filter(Boolean))
   })
 
@@ -397,7 +490,7 @@ export async function renderComputers () {
     const log = el('div', { class: 'terminal', 'data-of': String(detail.id) }, transcript(detail, outputs))
     $('computer-talk').replaceChildren(
       el('div', { class: 'head' }, el('h2', {}, current.mode === 'concierge' ? `Concierge of ${computer.name}` : `Task #${current.number}`),
-        tool('x', 'Close the terminal', () => { chosen = null; ui.refresh() })),
+        tool('minimize-2', 'Back to all the agents (Esc)', () => { chosen = null; ui.refresh() })),
       log,
       ...pending.map(a => inbox.card(a, ui.agentName(detail.agent), 'computer')),
       composer(computer, current))

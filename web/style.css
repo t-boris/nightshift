@@ -228,9 +228,12 @@ strong.code { font: 600 1.3rem var(--mono); letter-spacing: .15em; color: var(--
 @media (max-width: 560px) { #project { max-width: 5rem; } }
 
 /* Computers: a control centre. Computers, then the chosen one with all its agents, then one terminal */
-#computers { display: grid; grid-template-columns: 14rem minmax(0, 1fr) 27rem; min-height: 0; overflow: hidden; }
-#computers.no-terminal { grid-template-columns: 14rem minmax(0, 1fr); }
-#computers.no-terminal #computer-talk { display: none; }
+#computers { display: grid; grid-template-columns: 14rem minmax(0, 1fr); min-height: 0; overflow: hidden; }
+#computers #computer-talk { display: none; }
+/* An agent opened to talk to fills the whole screen; the way back is its icon, or Escape. */
+#computers.terminal-open { grid-template-columns: minmax(0, 1fr); }
+#computers.terminal-open #computer-talk { display: flex; }
+#computers.terminal-open #computer-list, #computers.terminal-open #computer-agents { display: none; }
 #computers > aside, #computers > section { overflow: auto; border-right: 1px solid var(--line); }
 #computers > section:last-child { border-right: 0; }
 #computer-list { padding: 10px; }
@@ -253,7 +256,7 @@ strong.code { font: 600 1.3rem var(--mono); letter-spacing: .15em; color: var(--
 .ib.mic.on { color: var(--red); border-color: var(--red); animation: listening 1.4s ease-in-out infinite; }
 .ib.busy svg { animation: turning 1s linear infinite; }
 .ib:disabled { opacity: 0.45; cursor: not-allowed; }
-.mic { display: inline-flex; align-items: center; gap: 4px; }
+.voice { display: inline-flex; align-items: center; gap: 4px; }
 .mic-time { min-width: 34px; text-align: right; font-variant-numeric: tabular-nums; color: var(--red); font-size: 12px; }
 @keyframes listening { 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--red) 25%, transparent); } }
 @keyframes turning { to { transform: rotate(360deg); } }
@@ -298,8 +301,9 @@ strong.code { font: 600 1.3rem var(--mono); letter-spacing: .15em; color: var(--
 .panel select, .panel textarea { width: 100%; margin: 0; }
 .panel .row { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
 .panel .row b { margin-right: auto; }
-#computer-talk { display: flex; flex-direction: column; gap: 8px; min-height: 0; padding: 12px 14px; }
-#computer-talk .head h2 { margin: 0 auto 0 0; font-size: 14px; }
+#computer-talk { flex-direction: column; gap: 8px; min-height: 0; padding: 14px clamp(14px, 3vw, 40px); }
+#computer-talk .head h2 { margin: 0 auto 0 0; font-size: 15px; }
+#computer-talk .terminal { font-size: 13px; }
 #computer-talk .terminal { flex: 1; min-height: 12rem; }
 .hint { color: var(--dim); }
 .terminal { flex: 1; min-height: 12rem; }
@@ -315,7 +319,7 @@ strong.code { font: 600 1.3rem var(--mono); letter-spacing: .15em; color: var(--
 .composer textarea { width: 100%; margin: 0; }
 .composer .actions { align-items: center; }
 .composer select, .composer input { width: auto; margin: 0; }
-@media (max-width: 800px) { #computers, #computers.no-terminal { display: block; overflow: auto; } #computers > aside, #computers > section { border-right: 0; overflow: visible; } #computer-talk .terminal { max-height: 65vh; } }
+@media (max-width: 800px) { #computers { display: block; overflow: auto; } #computers > aside, #computers > section { border-right: 0; overflow: visible; } #computers.terminal-open { display: flex; flex-direction: column; } #computer-talk .terminal { max-height: none; } }
 
 .settings { padding: 0 10px 10px; font-size: 12px; }
 .settings summary { cursor: pointer; font-weight: 600; margin: 4px 0; }
@@ -325,3 +329,15 @@ strong.code { font: 600 1.3rem var(--mono); letter-spacing: .15em; color: var(--
 .settings li { justify-content: space-between; overflow-wrap: anywhere; }
 
 .grow { flex: 1; }
+
+.skills { display: grid; gap: 6px; }
+.skill-own { display: flex; flex-wrap: wrap; gap: 6px; }
+.skills .skill { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; margin: 0; padding: 3px 9px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg-side); font-size: 12px; color: var(--text); cursor: pointer; }
+.skills .skill input { display: inline-block; width: auto; margin: 0; }
+.skills .skill:has(input:checked) { border-color: var(--blue); color: var(--bright); }
+.skills details { border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
+.skills summary { cursor: pointer; font-size: 12px; color: var(--dim); }
+.skills details input[type=search] { margin: 6px 0; }
+.skill-list { display: grid; gap: 4px; max-height: 190px; overflow: auto; }
+.skills .skill-list .skill { border-radius: 6px; }
+.skills .skill[hidden] { display: none; }
