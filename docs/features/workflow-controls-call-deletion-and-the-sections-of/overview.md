@@ -2,7 +2,7 @@
 type: feature
 id: workflow-controls-call-deletion-and-the-sections-of
 title: Workflow controls, call deletion and the sections of a project
-status: in-progress
+status: done
 owner: Boris Tsekinovsky
 created: 2026-12-30
 provenance: Created by an AI agent through MarkView from owner's comments after the release of the top level of the site, 2026-12-30
