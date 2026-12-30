@@ -259,8 +259,9 @@ export async function cancelTask (pool, accountId, taskId) {
     if (task.status !== 'assigned' && task.status !== 'running') throw new HttpError(409, `The task is already ${task.status}`)
     const { rows: [attempt] } = await db.query(
       `SELECT id, device_id, generation FROM attempt WHERE task_id = $1 AND state = 'open'`, [taskId])
-    // The attempt moved to another computer between the lookup and the lock: not worth a wrong order, ask again.
-    if (locked !== null && attempt.device_id !== locked) throw new HttpError(409, 'The task has moved to another computer. Try again')
+    // The task was started, or moved to another computer, between the lookup and the lock. Taking that computer now would be the
+    // wrong order, so ask again.
+    if (attempt.device_id !== locked) throw new HttpError(409, 'The task changed while it was being cancelled. Try again')
     await db.query(`UPDATE task SET status = 'cancelling', status_reason = 'Waiting for the executor to confirm the stop',
       cancel_requested_at = now(), updated_at = now() WHERE id = $1`, [taskId])
     await db.query(`UPDATE approval SET status = 'expired' WHERE attempt_id = $1 AND status = 'pending'`, [attempt.id])
