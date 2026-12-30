@@ -853,7 +853,8 @@ The owner tried a real Google Meet call and wrote three things.
       of that computer; an open question of another origin never makes this computer record.
 - [x] One helper only (`#opening` guard); `record watch ignore <name>` for programs that are not calls; slower polling.
 - [x] Tests in `test/callnotice.test.mjs` (10 pass).
-- [ ] Owner: a real Meet call after the new Mac app is installed. Run `record watch ignore MarkView` once.
+- [x] Released with PR #71 (production 3e7b9f6, schema 27); the Mac app was rebuilt, installed and restarted: one helper listens, connected.
+- [ ] Owner: a real Meet call with the new Mac app (the title should show `● CALL?`). `record watch ignore MarkView` once, so that MarkView is not taken for a call.
 
 ### Agents work with full access everywhere (owner's decision)
 

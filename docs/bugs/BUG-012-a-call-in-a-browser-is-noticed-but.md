@@ -2,7 +2,7 @@
 type: bug
 id: BUG-012
 title: A call in a browser is noticed, but the owner is not told on the computer, and a second watcher leaks
-status: in-progress
+status: done
 severity: high
 reporter: Boris Tsekinovsky
 created: 2026-12-30
