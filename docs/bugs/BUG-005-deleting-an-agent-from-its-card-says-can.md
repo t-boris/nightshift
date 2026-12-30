@@ -2,7 +2,7 @@
 type: bug
 id: BUG-005
 title: "Deleting an agent from its card says \"Can't find variable: api\""
-status: in-progress
+status: done
 severity: high
 reporter: Boris Tsekinovsky
 created: 2026-12-30
