@@ -2,7 +2,7 @@
 type: bug
 id: BUG-007
 title: A voice session that was given up stays on the computer after a failed run
-status: in-progress
+status: done
 severity: medium
 reporter: Boris Tsekinovsky
 created: 2026-12-30

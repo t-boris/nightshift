@@ -2,7 +2,7 @@
 type: bug
 id: BUG-008
 title: A repository removed by hand comes back on the site after a concurrent sync
-status: in-progress
+status: done
 severity: low
 reporter: Boris Tsekinovsky
 created: 2026-12-30
