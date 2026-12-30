@@ -1,7 +1,7 @@
 ---
 type: feature
 id: f38-github-and-jira-synchronization
-title: P2.22 · F38 GitHub issues and work items
+title: P2.23 · F38 GitHub issues and work items
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-29
@@ -24,11 +24,11 @@ priority: high
 updated: 2026-12-30
 ---
 
-# P2.22 · F38 GitHub issues and work items
+# P2.23 · F38 GitHub issues and work items
 
 ## Idea
 
-**Delivery**  P2.22 · Team platform · Stage 3 · From an issue to a merged pull request
+**Delivery**  P2.23 · Team platform · Stage 3 · From an issue to a merged pull request
 
 **Requires**  [F36](../f36-project-repository-and-multi-repository-map/overview.md) · [F35](../f35-work-items-and-evidence-links/overview.md) · [F64](../f64-test-selection-and-ci-permissions/overview.md)
 

@@ -1,7 +1,7 @@
 ---
 type: feature
 id: f07-team-admission-and-voting
-title: P2.12 · F07 Removing a member by vote
+title: P2.13 · F07 Removing a member by vote
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-29
@@ -24,11 +24,11 @@ priority: critical
 updated: 2026-12-30
 ---
 
-# P2.12 · F07 Removing a member by vote
+# P2.13 · F07 Removing a member by vote
 
 ## Idea
 
-**Delivery**  P2.12 · Team platform · Stage 2 · People and shared computers
+**Delivery**  P2.13 · Team platform · Stage 2 · People and shared computers
 
 **Requires**  [F06](../f06-permission-templates-and-resource-boundaries/overview.md)
 

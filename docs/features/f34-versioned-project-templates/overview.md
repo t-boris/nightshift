@@ -1,7 +1,7 @@
 ---
 type: feature
 id: f34-versioned-project-templates
-title: P2.26 · F34 Project defaults and templates
+title: P2.27 · F34 Project defaults and templates
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-29
@@ -24,11 +24,11 @@ priority: high
 updated: 2026-12-30
 ---
 
-# P2.26 · F34 Project defaults and templates
+# P2.27 · F34 Project defaults and templates
 
 ## Idea
 
-**Delivery**  P2.26 · Team platform · Stage 3 · From an issue to a merged pull request
+**Delivery**  P2.27 · Team platform · Stage 3 · From an issue to a merged pull request
 
 **Requires**  [F53](../f53-visual-workflow-editor-and-graph-validation/overview.md)
 

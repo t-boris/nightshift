@@ -1,7 +1,7 @@
 ---
 type: feature
 id: f20-delegation-and-execution-isolation
-title: P2.25 · F20 Rules for delivery actions
+title: P2.26 · F20 Rules for delivery actions
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-29
@@ -24,11 +24,11 @@ priority: high
 updated: 2026-12-30
 ---
 
-# P2.25 · F20 Rules for delivery actions
+# P2.26 · F20 Rules for delivery actions
 
 ## Idea
 
-**Delivery**  P2.25 · Team platform · Stage 3 · From an issue to a merged pull request
+**Delivery**  P2.26 · Team platform · Stage 3 · From an issue to a merged pull request
 
 **Requires**  [F61](../f61-merge-decisions-and-multi-repository-integration/overview.md) · [F59](../f59-automatic-checkpoints-cancellation-and-handoff/overview.md) · [F06](../f06-permission-templates-and-resource-boundaries/overview.md)
 

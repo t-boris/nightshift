@@ -1,7 +1,7 @@
 ---
 type: feature
 id: the-agents-of-the-team-seen-and-written
-title: P2.17 · F114 The agents of the team, seen and written to by every member
+title: P2.18 · F114 The agents of the team, seen and written to by every member
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-30
@@ -23,11 +23,11 @@ ui_change: yes
 priority: critical
 ---
 
-# P2.17 · F114 The agents of the team, seen and written to by every member
+# P2.18 · F114 The agents of the team, seen and written to by every member
 
 ## Idea
 
-**Delivery**  P2.17 · Team platform · Stage 2 · People and shared computers
+**Delivery**  P2.18 · Team platform · Stage 2 · People and shared computers
 
 **Requires**  F05 · F86 · Keep secrets out of stored agent output · Agent terminals and computer operations (delivered)
 

@@ -1,7 +1,7 @@
 ---
 type: feature
 id: nightshift-is-tested-on-github-and-released-with
-title: P2.29 · F85 NightShift is tested on GitHub and released with one command
+title: P2.30 · F85 NightShift is tested on GitHub and released with one command
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-30
@@ -23,11 +23,11 @@ ui_change: no
 priority: high
 ---
 
-# P2.29 · F85 NightShift is tested on GitHub and released with one command
+# P2.30 · F85 NightShift is tested on GitHub and released with one command
 
 ## Idea
 
-**Delivery**  P2.29 · Team platform · Stage 3 · From an issue to a merged pull request
+**Delivery**  P2.30 · Team platform · Stage 3 · From an issue to a merged pull request
 
 **Requires**  F03 · F10 · F65 (delivered)
 

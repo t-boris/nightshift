@@ -858,8 +858,9 @@ inside the team (calls, screen sharing, video and audio conferences on an open-s
 
 ### Result: three waves
 
-- **P2 · Team platform** (28 cards, critical then high). Stage 1 foundations for sharing (access function, addresses,
-  one repository on many computers, model/mode/skills on tasks and steps, always allow per project, Linux, the rest of
+- **P2 · Team platform** (31 cards, critical then high). Stage 1 foundations for sharing (access function, addresses,
+  one repository on many computers, model/mode/skills on tasks and steps, roles with prompts that are edited in Settings,
+  always allow per project, Linux, the rest of
   the installer, secrets, subscription limits). Stage 2 people and shared computers (share a project, rights, own
   manager, isolation, **lend a computer within a limit**, a share of a subscription, second factor, notifications,
   catch-up, hand-over). Stage 3 from an issue to a merged pull request (issues, pull request, **a run that starts by
@@ -897,10 +898,8 @@ inside the team (calls, screen sharing, video and audio conferences on an open-s
 - [x] Who answers the questions of an agent that a guest started on a lent computer: the guest (owner, 2026-12-30; F23 DEC-001)
 - [x] The owner of a project is a role that is handed to another member: while held it cannot be removed by vote; after the
       handover the former owner is an ordinary member who can be voted out (owner, 2026-12-30; F07 DEC-001, REQ-004, Q-001)
-- [ ] Agent roles with an editable system prompt (card agent-roles-with-a-system-prompt-that-is, not yet in the backlog table):
-      where it stands (recommended: P2 Stage 1 right after F82), whether the supervisor only is a role or also launches
-      agents (recommended: a role only), and whether starter roles are edited in place or copied (recommended: in place,
-      with "reset to the original")
+- [x] Agent roles with an editable system prompt (F115, P2.05 right after F82; the supervisor is only a role, launching of
+      agents by an agent is later; starter roles are edited in place with "reset to the original") (owner, 2026-12-30)
 - [ ] The media server for team calls: LiveKit (proposed) or Jitsi, and where it runs (a new service and a library)
 - [ ] Windows in P3, or earlier
 - [ ] May members read each other's agent output by default (cards say no: a switch per member)
@@ -949,6 +948,9 @@ The owner tried a real Google Meet call and wrote three things.
 - A member is removed only by a vote of all the others (F07, moved into P2 beside F05). Ownership is a role, first the
   creator's: not removable by vote while held; it is handed to a member who accepts, after which the former owner can be
   voted out (owner's decision, 2026-12-30).
+- Agent roles (supervisor, project manager, coder, tester, UI designer, staff engineer, ...) with a system prompt that is
+  seen and edited in Settings: new card F115 at P2.05; the cards from P2.05 up moved down by one (P2 holds 31). The three
+  prompts built into the program become its first roles; the lines NightShift reads stay fixed and read-only.
 - Members see every agent of the team and may write to it: new card F114, after the removal of secrets (F87).
 - Communication is a chat first: project chat, direct chats, files, voice messages, "share with the team" (F41,
   rewritten). Calls of our own (F109) and following a screen (F47) are last in P4; Zoom until then.

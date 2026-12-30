@@ -1,7 +1,7 @@
 ---
 type: feature
 id: each-member-s-own-project-manager
-title: P2.13 · F90 Each member's own project manager
+title: P2.14 · F90 Each member's own project manager
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-30
@@ -23,11 +23,11 @@ ui_change: yes
 priority: critical
 ---
 
-# P2.13 · F90 Each member's own project manager
+# P2.14 · F90 Each member's own project manager
 
 ## Idea
 
-**Delivery**  P2.13 · Team platform · Stage 2 · People and shared computers
+**Delivery**  P2.14 · Team platform · Stage 2 · People and shared computers
 
 **Requires**  A project manager answers the questions of its workers (delivered) · F05
 

@@ -1,7 +1,7 @@
 ---
 type: feature
 id: f78-end-to-end-f17-release-qualification
-title: P2.30 · F78 Qualification on real computers and agents
+title: P2.31 · F78 Qualification on real computers and agents
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-29
@@ -24,11 +24,11 @@ priority: high
 updated: 2026-12-30
 ---
 
-# P2.30 · F78 Qualification on real computers and agents
+# P2.31 · F78 Qualification on real computers and agents
 
 ## Idea
 
-**Delivery**  P2.30 · Team platform · Stage 3 · From an issue to a merged pull request
+**Delivery**  P2.31 · Team platform · Stage 3 · From an issue to a merged pull request
 
 **Requires**  [F65](../f65-build-verification-deployment-and-rollback/overview.md) · [F77](../f77-operational-diagnostics-and-outage-recovery/overview.md)
 

@@ -1,7 +1,7 @@
 ---
 type: feature
 id: a-second-confirmation-before-the-site-commands-a
-title: P2.18 · F88 A second confirmation before the site commands a computer
+title: P2.19 · F88 A second confirmation before the site commands a computer
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-30
@@ -23,11 +23,11 @@ ui_change: yes
 priority: critical
 ---
 
-# P2.18 · F88 A second confirmation before the site commands a computer
+# P2.19 · F88 A second confirmation before the site commands a computer
 
 ## Idea
 
-**Delivery**  P2.18 · Team platform · Stage 2 · People and shared computers
+**Delivery**  P2.19 · Team platform · Stage 2 · People and shared computers
 
 **Requires**  F04 · Computers view, concierge and speaking to agents (delivered) · F86
 

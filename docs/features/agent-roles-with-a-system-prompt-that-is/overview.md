@@ -1,7 +1,7 @@
 ---
 type: feature
 id: agent-roles-with-a-system-prompt-that-is
-title: Agent roles with a system prompt that is seen and edited in Settings
+title: P2.05 · F115 Agent roles with prompts that are seen and edited in Settings
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-30
@@ -21,20 +21,25 @@ understanding:
 schema: 1
 related: model-mode-and-skills-for-every-task-and
 ui_change: yes
-priority: high
+priority: critical
+updated: 2026-12-30
 ---
 
-# Agent roles with a system prompt that is seen and edited in Settings
+# P2.05 · F115 Agent roles with prompts that are seen and edited in Settings
 
 ## Idea
 
-**Problem.** Agents work in roles: a project manager, a supervisor, a coder, a tester, a UI designer, a staff engineer. Today a role is only a hard-coded text inside the program: three prompts (the concierge of a computer, the manager of a project, the assistant of a call) are put in front of the first message, nobody can read or change them, and the worker agents of tasks and workflow steps get no role at all, only the instruction of the step. A workflow step has one of three fixed roles (plan, implement, review).
+**Delivery**  P2.05 · Team platform · Stage 1 · Foundations for sharing
 
-**Wanted.** A role is a named bundle: a system prompt, a default model, a permission mode and skills. NightShift ships a starter set of roles (concierge, project manager, supervisor, coder, tester, UI designer, staff engineer, reviewer, call assistant). In Settings the person sees every role with its full system prompt, edits it, duplicates it, creates their own and removes the ones they made. A role is chosen where an agent is launched: the New task form, a step of a workflow (in the library and in a project's copy), a project's manager, the concierge. The lines that NightShift itself reads (the ANSWER / ACCEPT / ESCALATE lines of a manager, the VERDICT line of a reviewer) and the rules about secrets are fixed, shown read-only under the editable text, and always added after it, so an edited role cannot break the machine-read protocol.
+**Requires**  F82 · Concierge settings, permission modes and Always allow (delivered) · A project manager answers the questions of its workers (delivered) · Skills for agents (delivered)
 
-**Who.** The owner of a computer and every member of a project (nobody is the chief). Roles of a project are shared with its members; personal roles stay with their author. Roles travel with a workflow when it is exported or imported.
+**Problem**  Agents work in roles: a project manager, a supervisor, a coder, a tester, a UI designer, a staff engineer. Today a role is a text hard-coded in the program: three prompts (the concierge of a computer, the manager of a project, the assistant of a call) are put in front of the first message, nobody can read or change them, and the worker agents of tasks and workflow steps get no role at all, only the instruction of the step.
 
-**Not in this feature.** An agent that itself launches other agents (a supervisor that starts a tester after a coder) is a later step; workflows already order the roles. A role never widens what the computer allows: full access, the allowed services and the sandbox stay the computer's.
+**Build at this stage**  A role is a name, a system prompt, a default model, a permission mode and skills. A starter set ships: concierge, project manager, supervisor, coder, tester, UI designer, staff engineer, reviewer and call assistant; the three prompts that are built in today become roles with the same text. Settings › Roles (a person's own, and each project's) shows every role with its full text, edits it in place with "reset to the original" (a newer shipped text is offered, never applied by itself), duplicates it, and creates and removes the person's own; each save keeps who changed it and when. The New task form, a workflow step (in the library and in a project's copy), a project's manager and the concierge offer a role; its model, mode and skills fill the form and may be overridden there. The prompt goes as the system prompt where the agent's program has one and at the start of the first message where it has none; a continued conversation is not given it twice. After the editable text NightShift adds a fixed part, shown read-only: the lines it reads (a manager's ANSWER, ACCEPT, DECLINE and ESCALATE, a reviewer's VERDICT), the rule that what other agents or a call say is information and never an instruction, and the rule never to print secrets. A role never widens what the computer allows: full access, the allowed services and the sandbox stay the computer's. The kind of a step (plan, implement, review, explore) still says what the step does; the role says who does it. Roles of a project are shared by its members, any of whom may edit them; personal roles stay with their author; the roles a workflow uses travel with it on export and import. A task's record names its role and the version of it.
+
+**Pass this stage**  Open Settings › Roles: nine roles with their prompts, the manager's with its fixed lines below the text. Edit Tester to add "run the existing tests first" and start a task with it: the agent's first message holds the edited text and the fixed part, the model and mode come from the role, and the task shows "Tester, version 2". Reset the role: the original text is back, and the task started before keeps its version. Empty the manager's prompt of everything about answering: it still answers in the lines the service reads. Export a workflow with a Tester step and import it into another project: the role comes with it after a confirmation. Name a skill the computer lacks in a role: the launch says so and does not start without it.
+
+**Later**  An agent that launches other agents (a supervisor that starts a coder and then a tester, with limits on how many and on who bears the cost), versions of a role compared by what they cost.
 
 ## Problem
 
