@@ -369,3 +369,30 @@ Owner's plan: a project lives in its own folder of the working folder, `<working
 - [x] Repositories already in the working folder stay where they are and keep their names
 - [x] Tests: scan one level deeper, clone and create into the project folder, a repository in the way, the old
       layout unchanged; docs; release; MarkView card
+
+## Stage 4: project manager and routing (2026-12-30, owner: "continue, ask me only when there are questions")
+
+Owner's earlier decisions: the manager answers questions and permission requests; notifications also arrive when the
+site is closed; worker -> manager -> person, the answer's author is shown.
+
+Design (no new libraries, same architecture):
+- A manager is a concierge-mode conversation on a chosen computer with `task.data.manager = {project, folder}`; the
+  computer runs it in `<working folder>/<project folder>/` with a manager prompt. One live manager per project.
+- Routing: when a worker's question (or a plain command / file-change request, never one that needs network or a new
+  root) arrives and its repository's project has a live manager on an online computer, the approval is marked
+  `routed_to = 'manager'` and the manager is sent a message naming the request `[#id]`. While routed, the owner is not
+  pushed and the request is listed as "with the manager"; the owner may still answer it at any time.
+- The manager answers with lines the service reads (`ANSWER [#id] q1: text`, `ACCEPT [#id]`, `DECLINE [#id]: why`,
+  `ESCALATE [#id]: why`), in any of its messages. An answer is applied as the owner's click would be, with
+  `answered_by = 'manager'`; never "always allow".
+- Escalation: the manager says so, finishes without answering, is stopped, or does not answer within
+  `NIGHTSHIFT_MANAGER_SECONDS` (default 300): the request goes to the owner with the manager's note and is pushed then.
+- Schema 19: approval.routed_to, routed_task, routed_at, answered_by, manager_note.
+
+Steps (one pull request, tests first, then the launch UI)
+- [x] 4a. Schema, routing, resolving, escalation, sweep; manager launch in `talk()`; the computer's folder and prompt
+- [x] 4a. Tests with a fake manager (test/manager.test.mjs, 11): answers a question, accepts/declines a command, escalates,
+      finishes silently, times out, is stopped, owner answers meanwhile, concierge requests never routed, one manager per project
+- [x] 4b. Launch form: Project manager role; cards "Manager · <project>", "asked the manager"; the terminal shows who
+      answered; the inbox leaves out what the manager has (checked in real Chrome)
+- [ ] Docs, MarkView cards, release (schema 19), rebuilt Mac app, owner test list

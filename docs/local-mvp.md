@@ -325,6 +325,20 @@ risky ones, **Full access** about nothing. Full access works only for an agent a
 (`npm run executor -- concierge full-access codex on`). Someone signed in to your account can still instruct the
 concierge and allow its requests one by one.
 
+**Project managers.** A project can have a manager: choose *Project manager* as the role when you launch an agent with the
+`+` icon, then the project, the agent, the model and the mode. It runs on that computer in the folder of the project
+(`<working folder>/<project>/`, made when needed; the computer needs a working folder), and a project has one live
+manager. When an agent working on a repository of the project asks a question, or asks to run a plain command or change
+files, the request goes to the manager first, in a message that names it. The manager decides by writing lines that
+NightShift reads: `ANSWER [#id] q1: …`, `ACCEPT [#id]`, `DECLINE [#id]: why` or `ESCALATE [#id]: why`. Its decision is
+applied exactly as your own click would be (an `ACCEPT` allows that one request, never a standing rule), and the record
+shows who decided. While the manager has a request you are not counted or notified; it is marked on the agent's card
+(*asked the manager*) and you can still answer it yourself at any time. A request goes to you, with the manager's
+reason and with a notification, when the manager passes it on, finishes its turn without deciding, is stopped or
+unreachable, or has not decided in 5 minutes (`NIGHTSHIFT_MANAGER_SECONDS` on the service). Requests that need network
+access or write access outside the agent's folder, and requests of the concierge and of the manager itself, always go
+straight to you.
+
 **Always allow** on a request makes a rule for that computer: the program and what it was asked to do (`brew install`),
 or, for compound commands and programs that run anything, that exact command. Rules are listed with the settings and can
 be removed.

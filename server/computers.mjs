@@ -1,5 +1,6 @@
 // The owner's conversations with the agents on their computers: the concierge of each computer, and a word
 // into any agent that is working.
+import { projectFolderOf } from '../shared/address.mjs'
 import { newId, sha256 } from '../shared/protocol.mjs'
 import { transaction } from './db.mjs'
 import { HttpError } from './errors.mjs'
@@ -12,7 +13,7 @@ const words = value => {
 }
 
 /** Pass a message into the running attempt of a task, inside the caller's transaction. */
-async function deliver (db, taskId, text) {
+export async function deliver (db, taskId, text) {
   const { rows: [attempt] } = await db.query(
     `SELECT a.id, a.device_id, a.generation FROM attempt a JOIN device d ON d.id = a.device_id
      WHERE a.task_id = $1 AND a.state = 'open' AND d.revoked_at IS NULL`, [taskId])
@@ -51,8 +52,11 @@ function choices (input) {
  * conversation; `fresh` starts a new one, and `task` names the conversation to continue.
  */
 export async function talk (pool, accountId, deviceId, requestKey, input) {
-  const text = words(input?.text)
+  const manager = input?.manager
+  // A manager starts with nothing to do: the requests of its workers are its work.
+  const text = manager && !input?.text ? MANAGER_START : words(input?.text)
   const chosen = choices(input)
+  if (manager && !input?.fresh) throw new HttpError(400, 'A manager is launched, not continued from here: name the conversation to continue')
   return transaction(pool, async db => {
     const { rows: [desk] } = await db.query(
       `SELECT r.id, d.concierge_settings AS settings FROM repository r JOIN device d ON d.id = r.device_id
@@ -64,14 +68,16 @@ export async function talk (pool, accountId, deviceId, requestKey, input) {
       : input?.task
         ? await db.query(`SELECT * FROM task WHERE id = $1 AND repository_id = $2 AND mode = 'concierge' AND NOT ${GONE} FOR UPDATE`,
           [String(input.task), desk.id])
-        : await db.query(`SELECT * FROM task WHERE repository_id = $1 AND mode = 'concierge' AND NOT ${GONE} ORDER BY number DESC LIMIT 1 FOR UPDATE`,
+        // The computer's own concierge: a project's manager is another conversation and is named when it is meant.
+        : await db.query(`SELECT * FROM task WHERE repository_id = $1 AND mode = 'concierge' AND NOT ${GONE} AND NOT (data ? 'manager') ORDER BY number DESC LIMIT 1 FOR UPDATE`,
           [desk.id])
     if (input?.task && !input?.fresh && !task) throw new HttpError(404, 'Unknown agent on this computer')
     // The computer's concierge, unless this message names another. Left undecided, the conversation keeps its agent.
     const agent = input?.agent || (task ? undefined : desk.settings.agent) || undefined
-    // A conversation keeps the model, mode and skills it was launched with.
-    const data = { ...(task ? { model: task.data?.model, permission: task.data?.permission, skills: task.data?.skills } : {}), ...chosen,
-      ...(input?.note === true ? { note: true } : {}) }
+    const lead = manager ? await managerLaunch(db, accountId, manager) : null
+    // A conversation keeps the model, mode and skills it was launched with, and a manager its project.
+    const data = { ...(task ? { model: task.data?.model, permission: task.data?.permission, skills: task.data?.skills, manager: task.data?.manager } : {}), ...chosen,
+      ...(lead ? { manager: lead } : {}), ...(input?.note === true ? { note: true } : {}) }
     for (const key of Object.keys(data)) if (data[key] === undefined) delete data[key]
     if (!task) {
       const created = await insertTask(db, accountId, requestKey,
@@ -87,6 +93,21 @@ export async function talk (pool, accountId, deviceId, requestKey, input) {
     }
     return { id: task.id }
   })
+}
+
+const MANAGER_START = 'You are now the manager of this project. Wait for requests from its workers.'
+
+/** The project a manager is launched for: the owner's own, without a manager already, and the folder it works in. */
+async function managerLaunch (db, accountId, input) {
+  const id = String(input?.project ?? '')
+  const { rows: [project] } = await db.query('SELECT id, name FROM project WHERE id = $1 AND account_id = $2', [id, accountId])
+  if (!project) throw new HttpError(400, 'Unknown project')
+  const { rows: [existing] } = await db.query(
+    `SELECT d.name FROM task t JOIN repository r ON r.id = t.repository_id JOIN device d ON d.id = r.device_id
+     WHERE t.account_id = $1 AND t.mode = 'concierge' AND t.data->'manager'->>'project' = $2 AND NOT (t.data @> '{"dismissed": true}')
+       AND t.status IN ('assigned', 'running', 'waiting', 'succeeded') LIMIT 1`, [accountId, project.id])
+  if (existing) throw new HttpError(409, `${project.name} already has a manager, on ${existing.name}. Stop or delete it first`)
+  return { project: project.id, folder: projectFolderOf(project.name, project.id.replace(/[^A-Za-z0-9._-]/g, '-')) }
 }
 
 /** Whether the owner has taken a conversation off the list. */

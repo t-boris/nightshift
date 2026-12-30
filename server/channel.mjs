@@ -9,6 +9,7 @@ import { covered, ruleFor } from './rules.mjs'
 import { price } from './pricing.mjs'
 import { lockDevice, nextEligible } from './scheduler.mjs'
 import { advanceRuns } from './workflow.mjs'
+import { finish as manager_finish, resolve as manager_resolve, route, safely, sweep } from './manager.mjs'
 import { appendCommand } from './tasks.mjs'
 import { conciergeMode } from './agents.mjs'
 
@@ -239,6 +240,12 @@ async function applyEvent (db, deviceId, event) {
     return false
   }
 
+  // What a project manager says is read for its decisions as it says it, and again when its turn ends.
+  if (event.kind === 'progress' && attempt.mode === 'concierge' && data.type === 'message') {
+    await safely(db, () => manager_resolve(db, attempt.task_id, data.text))
+    return true
+  }
+
   switch (event.kind) {
     case 'started':
       await db.query(`UPDATE attempt SET invocation_id = $2, branch = $3, base_commit = $4, worktree = $5 WHERE id = $1`,
@@ -258,10 +265,11 @@ async function applyEvent (db, deviceId, event) {
         [attempt.id])
       // Allowed before with "Always allow": answered at once and kept in the history as such.
       const allowed = covered(computer.allow_rules, kind, detail)
-      const inserted = await db.query(`INSERT INTO approval (id, attempt_id, question, revision, kind, detail, status, decision, answered_at)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,CASE WHEN $8::text IS NULL THEN NULL ELSE now() END)
+      const approvalId = newId('apr')
+      const inserted = await db.query(`INSERT INTO approval (id, attempt_id, question, revision, kind, detail, status, decision, answered_at, answered_by)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,CASE WHEN $8::text IS NULL THEN NULL ELSE now() END, CASE WHEN $8::text IS NULL THEN NULL ELSE 'rule' END)
         ON CONFLICT (attempt_id, question) DO NOTHING`,
-      [newId('apr'), attempt.id, String(data.question), data.revision ?? 1, kind,
+      [approvalId, attempt.id, String(data.question), data.revision ?? 1, kind,
         allowed ? { ...detail, byRule: true } : rule ? { ...detail, always: rule } : detail,
         allowed ? 'answered' : 'pending', allowed ? 'accept' : null])
       if (allowed && inserted.rowCount) {
@@ -269,6 +277,9 @@ async function applyEvent (db, deviceId, event) {
           op: 'answer', attempt: attempt.id, generation: computer.generation,
           question: String(data.question), revision: data.revision ?? 1, decision: 'accept'
         })
+      } else if (inserted.rowCount) {
+        // A project's manager is asked first, when it has one that can be reached.
+        await safely(db, () => route(db, attempt.id, approvalId, kind, detail))
       }
       return true
     }
@@ -286,6 +297,12 @@ async function applyEvent (db, deviceId, event) {
       await account(db, attempt, data)
       // A requested stop that lost the race with completion is reported truthfully.
       await setTask(db, attempt.task_id, status, data.reason ?? null)
+      if (attempt.mode === 'concierge') {
+        await safely(db, async () => {
+          await manager_resolve(db, attempt.task_id, data.summary)
+          await manager_finish(db, attempt.task_id)
+        })
+      }
       // The answer to a request for a comment on the computer becomes its note.
       if (status === 'succeeded' && typeof data.summary === 'string' && data.summary.trim()) {
         await db.query(`UPDATE device SET note = jsonb_build_object('text', left($2::text, 1200), 'at', now())
@@ -387,6 +404,7 @@ export function createChannel ({ pool, leaseSeconds, tickMs = 1000, isReady, web
         await expireLeases(pool)
         await dropRevoked()
         await advanceRuns(pool)
+        await sweep(pool).catch(error => console.error(error.message))
         // A gate that a run has just reached waits for the owner without any agent having asked.
         await announce(pool).catch(error => console.error(error.message))
         for (const [deviceId, session] of sessions) {

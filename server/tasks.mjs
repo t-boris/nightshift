@@ -290,13 +290,18 @@ export async function answerApproval (pool, accountId, approvalId, { decision, r
       await db.query(`UPDATE device SET allow_rules = allow_rules || $2::jsonb
         WHERE id = $1 AND NOT allow_rules @> $2::jsonb`, [approval.device_id, JSON.stringify([approval.detail.always])])
     }
-    await db.query('UPDATE approval SET status = \'answered\', decision = $2, answers = $3, answered_at = now() WHERE id = $1',
-      [approvalId, decision, given])
-    await appendCommand(db, approval.device_id, approval.attempt_id, {
-      op: 'answer', attempt: approval.attempt_id, generation: approval.attempt_generation,
-      question: approval.question, revision: approval.revision, decision, ...(given ? { answers: given } : {})
-    })
+    await settle(db, approval, decision, given, 'owner')
     return { decision }
+  })
+}
+
+/** Record a decision on a pending request and hand it to the computer. `by` is who decided: owner, manager or rule. */
+export async function settle (db, approval, decision, given, by) {
+  await db.query(`UPDATE approval SET status = 'answered', decision = $2, answers = $3, answered_at = now(), answered_by = $4
+    WHERE id = $1`, [approval.id, decision, given, by])
+  await appendCommand(db, approval.device_id, approval.attempt_id, {
+    op: 'answer', attempt: approval.attempt_id, generation: approval.attempt_generation,
+    question: approval.question, revision: approval.revision, decision, ...(given ? { answers: given } : {})
   })
 }
 
@@ -393,7 +398,7 @@ export async function overview (pool, accountId) {
                   (SELECT (e.body->'data') - 'output' FROM event e WHERE e.device_id = a.device_id AND e.attempt_id = a.id
                      AND e.seq <= d.events_through AND e.kind = 'progress' ORDER BY e.seq DESC LIMIT 1) AS output,
                   (SELECT coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'kind', p.kind, 'detail', p.detail,
-                       'revision', p.revision) ORDER BY p.created_at), '[]'::jsonb)
+                       'revision', p.revision, 'routed_to', p.routed_to, 'manager_note', p.manager_note) ORDER BY p.created_at), '[]'::jsonb)
                    FROM approval p WHERE p.attempt_id = a.id AND p.status = 'pending') AS approvals
                 FROM task t JOIN repository r ON r.id = t.repository_id
                 JOIN attempt a ON a.task_id = t.id AND a.generation = t.generation
@@ -407,6 +412,8 @@ export async function overview (pool, accountId) {
     pool.query(`SELECT t.id, t.number, t.instruction, t.status, t.status_reason, t.mode, t.agent, r.name AS repository,
                   t.repository_id, r.device_id, t.created_at, t.updated_at,
                   t.data->>'model' AS model, t.data->>'permission' AS permission, coalesce(t.data->'skills', '[]'::jsonb) AS skills, (t.data @> '{"note": true}') AS note,
+                  t.data->'manager'->>'project' AS manager_project,
+                  (SELECT p.name FROM project p WHERE p.id = t.data->'manager'->>'project') AS manager_project_name,
                   a.created_at AS started_at, a.finished_at, a.result->>'summary' AS result,
                   (SELECT count(*)::int FROM event e WHERE e.device_id = a.device_id AND e.attempt_id = a.id
                      AND e.kind = 'progress' AND e.seq <= d.events_through) AS steps,
@@ -416,7 +423,9 @@ export async function overview (pool, accountId) {
                        AND e.seq <= d.events_through AND e.body->'data' ? 'text'
                      ORDER BY e.seq DESC LIMIT 3) l) AS tail,
                   (SELECT count(*)::int FROM approval a2 JOIN attempt p ON p.id = a2.attempt_id
-                   WHERE p.task_id = t.id AND a2.status = 'pending') AS pending_approvals
+                   WHERE p.task_id = t.id AND a2.status = 'pending' AND a2.routed_to IS NULL) AS pending_approvals,
+                  (SELECT count(*)::int FROM approval a2 JOIN attempt p ON p.id = a2.attempt_id
+                   WHERE p.task_id = t.id AND a2.status = 'pending' AND a2.routed_to IS NOT NULL) AS with_manager
                 FROM task t JOIN repository r ON r.id = t.repository_id JOIN device d ON d.id = r.device_id
                 LEFT JOIN attempt a ON a.task_id = t.id AND a.generation = t.generation
                 WHERE t.account_id = $1 AND t.mode <> 'decision' AND d.revoked_at IS NULL AND NOT (t.data @> '{"dismissed": true}')
@@ -477,7 +486,8 @@ export async function taskDetail (pool, accountId, taskId) {
   const [attempts, approvals, events, messages, reviews] = await Promise.all([
     pool.query(`SELECT id, generation, state, mode, agent, reason, cost, invocation_id, thread_id, turn_id, branch, base_commit, worktree,
                   result, created_at, finished_at FROM attempt WHERE task_id = $1 ORDER BY generation`, [taskId]),
-    pool.query(`SELECT a.id, a.question, a.revision, a.kind, a.detail, a.status, a.decision, a.answers, a.applied, a.created_at
+    pool.query(`SELECT a.id, a.question, a.revision, a.kind, a.detail, a.status, a.decision, a.answers, a.applied, a.created_at,
+                  a.answered_by, a.routed_to, a.manager_note
                 FROM approval a JOIN attempt p ON p.id = a.attempt_id WHERE p.task_id = $1 ORDER BY a.created_at`, [taskId]),
     // Command output is large and fetched apart, by taskOutput.
     pool.query(`SELECT e.seq, e.kind, e.body #- '{data,output}' AS body, e.disposition, e.received_at FROM event e

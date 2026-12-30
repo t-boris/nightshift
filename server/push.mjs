@@ -71,7 +71,7 @@ export async function announce (pool) {
   const { rows } = await pool.query(`
     WITH asked AS (
       UPDATE approval a SET announced_at = now() FROM attempt p, task k
-      WHERE a.attempt_id = p.id AND p.task_id = k.id AND a.status = 'pending' AND a.announced_at IS NULL
+      WHERE a.attempt_id = p.id AND p.task_id = k.id AND a.status = 'pending' AND a.announced_at IS NULL AND a.routed_to IS NULL
       RETURNING k.account_id
     ), gates AS (
       UPDATE run_step s SET announced_at = now() FROM run r

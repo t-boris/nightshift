@@ -52,6 +52,16 @@ function folders (path) {
   }
 }
 
+/** The folder a project's manager works in: the folder of the project in the working folder, created when needed. */
+export function projectDirectory (home, folder) {
+  const { path } = workspaceOf(home)
+  if (!path) throw new Error('No working folder is set on this computer. Choose one in the NightShift app')
+  if (!isFolderName(folder)) throw new Error('That folder name is not allowed')
+  const directory = join(path, folder)
+  mkdirSync(directory, { recursive: true })
+  return directory
+}
+
 /** Bring the permitted repositories in line with the folder. Returns those that are no longer there. */
 export async function reconcile (home) {
   const { path, excluded } = workspaceOf(home)
