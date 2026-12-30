@@ -161,3 +161,24 @@ calendar state classes `.note` and `.planned` met older global rules of the same
 the wrong box. Rules: a field gets the machine format (`HH:MM`, `YYYY-MM-DD`), never the display string; a form with
 two linked fields refuses a half-filled pair instead of clearing both; state classes in a new widget are prefixed
 (`is-planned`), and the pass opens the edit form, saves it and checks the record did not change by accident.
+
+## A test that fails now and then is a bug report: find the cause, do not rerun it
+
+During the Calls stage the full suite failed twice in a row on different tests (`projects`, `voice`, then four in
+`manager`), and each passed when run alone. Calling that "load" would have been wrong, and the owner said so: it has to be
+fixed either way. The causes were real, and all were in the product:
+
+- Twenty "deadlock detected" errors in the Postgres log of the test database, all on `UPDATE device SET next_command_seq`.
+  Cancelling a task, messaging it and answering a request locked the task or the request first and wrote a command for the
+  computer last; an ingest and the managers' tick lock the computer first. Two crossing transactions wait for each other.
+  The owner would have seen a 503 on a click.
+- A voice run that failed on a piece of a session that was given up threw away the nudge that arrived during it, and that
+  nudge was the one that told the computer to erase the sound.
+- A repository sync read its list before its awaits, so a repository removed meanwhile was posted again and stayed.
+
+Rules: when a test fails once and passes alone, find out why before anything else: run it several times under CPU load
+(`sh -c 'while :; do :; done'` in a few processes), turn on the service log (`NIGHTSHIFT_TEST_LOG=1`) and read the Postgres
+log (`docker logs ns-web-db | grep -A12 "deadlock detected"` names the statements). Keep one lock order for every writer
+(computer, then task or repository, then request) and say it where the lock is taken (`appendCommand`). Prove an order fix
+with a deterministic test (hold the first lock, start the writer, probe the later rows with `FOR UPDATE NOWAIT`), not with
+a stress run alone. A loop that repeats "when something came meanwhile" must keep repeating after an error.

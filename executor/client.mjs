@@ -74,6 +74,7 @@ export class ExecutorClient {
   #leaseRequestId = 0
   #timers = []
   #asking = false
+  #syncing = null
   #failures = 0
   #wakeReconnect = null
   // HTTPS fallback state
@@ -121,10 +122,11 @@ export class ExecutorClient {
     try {
       do {
         this.#hearAgain = false
+        // A run that fails (a piece of a session that was given up meanwhile is gone) must not drop the nudge that came
+        // during it: that nudge is the one that tells this computer to forget the session.
         await serveVoice(this.home, call, { log: message => this.log(message) })
+          .catch(error => this.log(`Voice: ${error.message}`))
       } while (this.#hearAgain)
-    } catch (error) {
-      this.log(`Voice: ${error.message}`)
     } finally {
       this.#hearing = false
     }
@@ -419,15 +421,24 @@ export class ExecutorClient {
     }
   }
 
-  async #syncRepositories () {
+  /** One run at a time: two runs side by side could post what the other had just withdrawn. */
+  #syncRepositories () {
+    const run = (this.#syncing ?? Promise.resolve()).then(() => this.#syncRepositoriesOnce())
+    this.#syncing = run.catch(() => {})
+    return run
+  }
+
+  async #syncRepositoriesOnce () {
     if (!this.#agents.length) await this.#reportAgents().catch(() => {})
     // What disappeared from the working folder is withdrawn.
     for (const gone of await reconcile(this.home)) {
       await callService(this.pairing.site, `/api/executor/repositories/${repositoryId(this.pairing.deviceId, gone.path)}`,
         { method: 'DELETE', credential: this.pairing.credential }).catch(() => {})
     }
+    const posted = []
     for (const repository of [...this.#repositories(), ...(conciergeOn(this.home) ? [desk(this.home)] : [])]) {
       try {
+        posted.push(repository)
         await callService(this.pairing.site, '/api/executor/repositories', {
           credential: this.pairing.credential,
           body: {
@@ -446,6 +457,13 @@ export class ExecutorClient {
         if (error.status !== 400 && error.status !== 409) throw error
         this.log(`The service refused repository ${repository.path}: ${error.message}`)
       }
+    }
+    // A command run meanwhile (`repo remove` from a terminal) is another process: what it removed after this run took its
+    // list is withdrawn again here, or the service would keep it until the computer restarts.
+    const still = new Set(this.#repositories().map(r => r.path))
+    for (const repository of posted.filter(r => !r.concierge && !still.has(r.path))) {
+      await callService(this.pairing.site, `/api/executor/repositories/${repositoryId(this.pairing.deviceId, repository.path)}`,
+        { method: 'DELETE', credential: this.pairing.credential }).catch(() => {})
     }
   }
 

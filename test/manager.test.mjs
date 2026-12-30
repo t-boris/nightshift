@@ -200,6 +200,10 @@ test('a request goes to the owner when the manager is stopped while it holds it,
   const before = pushes.length
   const id = await work('held-3', 'question (hold)')
   const held = await until(async () => (await open()).find(q => q.routed_to === 'manager'), 'the question', 30000)
+  // "Holds it" means it was told. A request that is routed but not yet told, when the manager stops, is handed over as
+  // "could not be reached": a different path, with the same result for the owner.
+  await until(async () => (await service.app.pool.query('SELECT routed_sent_at FROM approval WHERE id = $1', [held.id])).rows[0].routed_sent_at,
+    'the manager to be told', 30000)
   assert.equal((await service.call(`/api/tasks/${manager}/cancel`, { method: 'POST' })).status, 200)
   const passed = await until(async () => (await open()).find(q => q.id === held.id && q.routed_to === null), 'the hand-over', 30000)
   assert.match(passed.manager_note, /finished without deciding|not available/)
@@ -301,4 +305,55 @@ test('a project manager counts toward the limit of the project it manages, altho
   const free = await talk('free-1', { manager: { project: other }, agent: 'claude' })
   assert.equal(free.status, 201, JSON.stringify(free.body))
   await until(async () => ['running', 'succeeded'].includes((await service.task(free.body.id)).status), 'the other manager to start', 30000)
+})
+
+// Every writer takes the computer's lock first, then the task or the request, as an ingest and the managers' tick do. A writer
+// that took the task or the request first and wrote its command last could wait for one that holds the computer and wants the
+// task, and Postgres then ended one of them with "deadlock detected" (a 503 for the owner).
+test('answering, cancelling and messaging take the computer before the task or the request', async () => {
+  const pool = service.app.pool
+  const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
+  /** Runs `request` while another transaction holds the computer; until it is released the request must have locked none of `rows`. */
+  const whileComputerIsHeld = async (request, rows) => {
+    const holder = await pool.connect()
+    let pending
+    try {
+      await holder.query('BEGIN')
+      await holder.query('SELECT id FROM device WHERE id = $1 FOR UPDATE', [deviceId])
+      pending = request()
+      await pause(500)
+      const probe = await pool.connect()
+      try {
+        await probe.query('BEGIN')
+        // NOWAIT fails with 55P03 at once when the row is locked.
+        for (const [table, id] of rows) await probe.query(`SELECT id FROM ${table} WHERE id = $1 FOR UPDATE NOWAIT`, [id])
+      } finally {
+        await probe.query('ROLLBACK').catch(() => {})
+        probe.release()
+      }
+    } finally {
+      await holder.query('COMMIT').catch(() => {})
+      holder.release()
+    }
+    return pending
+  }
+
+  const first = await work('order-1', 'question (hold)')
+  const held = await until(async () => (await open()).find(q => q.task_id === first), 'the question', 30000)
+  const said = await whileComputerIsHeld(
+    () => service.call(`/api/tasks/${first}/say`, { method: 'POST', body: { text: 'a word for the worker' } }), [['task', first]])
+  assert.equal(said.status, 200, JSON.stringify(said.body))
+  const answered = await whileComputerIsHeld(
+    () => service.call(`/api/approvals/${held.id}`,
+      { method: 'POST', body: { decision: 'accept', revision: held.revision, answers: { [held.detail.questions[0].id]: 'Mine' } } }),
+    [['approval', held.id], ['task', first]])
+  assert.equal(answered.status, 200, JSON.stringify(answered.body))
+  await ended(first)
+
+  const second = await work('order-2', 'question (hold)')
+  await until(async () => (await open()).find(q => q.task_id === second), 'the second question', 30000)
+  const cancelled = await whileComputerIsHeld(
+    () => service.call(`/api/tasks/${second}/cancel`, { method: 'POST' }), [['task', second]])
+  assert.equal(cancelled.status, 200, JSON.stringify(cancelled.body))
+  await ended(second)
 })
