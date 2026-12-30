@@ -61,7 +61,7 @@ const summaryOf = q => q.kind === 'question'
   ? q.detail.questions[0]?.question ?? 'A question'
   : q.detail.command ?? q.detail.files?.join(', ') ?? 'A change of files'
 
-function entries ({ questions, gates }) {
+function entries ({ questions, gates, calls = [] }) {
   const { el } = ui
   return [
     ...questions.map(q => {
@@ -76,6 +76,12 @@ function entries ({ questions, gates }) {
           card(q, ui.agentName(q.agent), place))
       }
     }),
+    ...calls.map(c => ({
+      id: c.id,
+      title: `A call is on at ${c.computer}`,
+      body: `${c.apps.join(', ')} uses the microphone. Record it?`,
+      build: () => callCard(c)
+    })),
     ...gates.map(g => ({
       id: `${g.run_id}.${g.step_id}`,
       title: `Workflow run ${g.run_number} waits for your approval`,
@@ -87,6 +93,36 @@ function entries ({ questions, gates }) {
           el('div', { class: 'actions' }, el('button', { onclick: () => ui.openRun(g.run_id) }, 'Open the run'))))
     }))
   ]
+}
+
+/** A computer noticed a call. Nothing is recorded before the owner answers here. */
+function callCard (call) {
+  const { el } = ui
+  const place = el('select', { 'aria-label': 'Where the call belongs' }, el('option', { value: '' }, 'Outside of projects'))
+  ui.api('/api/overview').then(({ projects }) => {
+    for (const p of projects ?? []) place.append(el('option', { value: p.id }, p.name))
+  }).catch(() => {})
+  const note = el('p', { class: 'hint', role: 'status' })
+  const answer = async action => {
+    note.textContent = ''
+    try {
+      await ui.api(`/api/call-notices/${call.id}/answer`, { method: 'POST', body: { action, projectId: place.value || null } })
+      ui.refresh()
+    } catch (error) {
+      note.textContent = error.message
+      ui.refresh()
+    }
+  }
+  return el('div', { class: 'waiting-item' },
+    el('div', { class: 'approval' },
+      el('h3', {}, `A call is on at ${call.computer}`),
+      el('p', {}, `${call.apps.join(', ')} uses the microphone.`),
+      el('p', { class: 'hint' }, 'If you record, tell everyone in the call that it is recorded and transcribed. Nothing is recorded before you answer.'),
+      place,
+      el('div', { class: 'actions' },
+        el('button', { onclick: () => answer('record') }, 'Record'),
+        el('button', { class: 'plain', onclick: () => answer('decline') }, 'Not now')),
+      note))
 }
 
 /** Keep the nodes that are still wanted, so that what is being typed is never replaced. */

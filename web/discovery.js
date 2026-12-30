@@ -27,6 +27,7 @@ export function reset () { selected = null; panel = null; chosenDay = null; arme
 export function open (id) { selected = id }
 
 const $ = id => document.getElementById(id)
+const page = () => $('discovery-page')
 const send = (path, body = {}, method = 'POST') => ui.api(path, { method, body })
 const clock = ms => ms === null ? '' : `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`
 const when = text => new Date(text).toLocaleString()
@@ -273,9 +274,12 @@ function callRow (space, now, { project = false } = {}) {
 
 /** What waits first: calls to come, soonest first, then the rest, newest first. */
 function ordered (spaces, now) {
+  // A call that is being recorded is shown first.
+  const going = spaces.filter(s => s.recording_now > 0)
+  spaces = spaces.filter(s => !going.includes(s))
   const coming = spaces.filter(s => stateOf(s) === 'planned' && new Date(s.happens_at) > now)
   const rest = spaces.filter(s => !coming.includes(s))
-  return [...coming.sort((a, b) => new Date(a.happens_at) - new Date(b.happens_at)), ...rest]
+  return [...going, ...coming.sort((a, b) => new Date(a.happens_at) - new Date(b.happens_at)), ...rest]
 }
 
 // The forms over the calendar.
@@ -436,6 +440,128 @@ function detailsForm (space) {
     el('p', { class: 'hint' }, 'A call without a day and time is placed by its first recording, then by the day it was made.'))
 }
 
+/** The words of a call that is being recorded, as they are heard. The transcript of the whole recording replaces them. */
+const liveLines = space => {
+  const { el } = ui
+  const lines = space.live ?? []
+  return lines.length
+    ? lines.map(l => el('p', {}, el('small', {}, clock(l.start_ms)), ' ', l.speaker && el('b', {}, `${l.speaker}: `), l.body))
+    : [el('p', { class: 'hint' }, 'Waiting for the first words. They appear a few seconds after they are said.')]
+}
+const liveSignature = space => (space.live ?? []).map(l => l.id).join(',')
+
+/** New words are put at the end of the list, without drawing the page again: what is being typed or shown stays. */
+function refreshLive (space) {
+  const box = page().querySelector('.live-lines')
+  if (!box || box.dataset.signature === liveSignature(space)) return
+  const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 40
+  box.replaceChildren(...liveLines(space))
+  box.dataset.signature = liveSignature(space)
+  if (atEnd) box.scrollTop = box.scrollHeight
+}
+
+function liveView (space) {
+  const { el } = ui
+  const going = space.recordings.some(r => r.state === 'recording')
+  if (!going) return null
+  const box = el('div', { class: 'live-lines', 'aria-live': 'polite', 'data-signature': liveSignature(space) }, liveLines(space))
+  queueMicrotask(() => { box.scrollTop = box.scrollHeight })
+  return el('section', { class: 'ws-card live' },
+    el('h3', {}, el('i', { class: 'ws-state on' }), 'Live', el('span', { class: 'ws-chip bad' }, 'recording')),
+    box,
+    el('p', { class: 'hint' }, 'Words are read on the computer while the call goes on. The transcript of the whole recording replaces them when it ends, and is the one that counts.'))
+}
+
+// A link that has just been made is shown once: only its hash is kept.
+let madeLink = null
+// Files that are shown inline.
+const opened = new Set()
+const sizeOf = bytes => bytes < 1024 ? `${bytes} B` : bytes < 1048576 ? `${Math.round(bytes / 1024)} KB` : `${(bytes / 1048576).toFixed(1)} MB`
+const post = (path, body) => ui.api(path, { method: 'POST', body, headers: { 'idempotency-key': crypto.randomUUID() } })
+
+/** An agent on the owner's computer for this call: it hears the call, answers on the side and makes pages and notes. */
+function assistantView (space) {
+  const { el } = ui
+  const found = space.assistant
+  const say = async (text, button) => {
+    button.disabled = true
+    try {
+      await post(`/api/discoveries/${space.id}/assistant`, { text })
+      line.value = ''
+    } catch (error) {
+      note.textContent = error.message
+    }
+    button.disabled = false
+    ui.refresh()
+  }
+  const note = el('p', { class: 'error', role: 'alert' })
+  const line = el('input', {
+    type: 'text', maxlength: 4000, 'data-keep': `assistant-${space.id}`, 'aria-label': 'Write to the assistant',
+    placeholder: found ? 'Tell the assistant what to do (for example: make a demo page of this)' : 'What should it do first? You can leave this empty'
+  })
+  const send = el('button', { type: 'button' }, found ? 'Send' : 'Start the assistant')
+  send.addEventListener('click', () => say(line.value.trim(), send))
+  line.addEventListener('keydown', event => { if (event.key === 'Enter') send.click() })
+  const going = space.recordings.some(r => r.state === 'recording')
+  return el('section', { class: 'ws-card assistant' },
+    el('h3', {}, 'Assistant', found && el('span', { class: `ws-chip ${found.status === 'running' ? 'run' : ''}`.trim() }, found.status === 'running' ? 'working' : found.status === 'succeeded' ? 'idle' : found.status)),
+    found
+      ? el('p', { class: 'hint' }, `${found.agent ? ui.agentName(found.agent) : 'An agent'} on ${found.computer}. It works in the folder of this call and writes what you ask for there: pages, tables, notes.`)
+      : el('p', { class: 'hint' }, 'An agent on your computer that hears the call as it goes, answers what you write on the side, and makes pages and notes. It is started by you and sees only this call. Its provider receives what the call says. When the call has ended, it writes the summary.'),
+    el('div', { class: 'row' }, line, send),
+    note,
+    found && el('div', { class: 'row' },
+      el('button', { type: 'button', class: 'plain', onclick: () => ui.openComputer(found.device_id) }, `Open the conversation on ${found.computer}`),
+      going && el('button', { type: 'button', class: 'plain', onclick: async () => {
+        await send2(`/api/discoveries/${space.id}/assistant/listening`, { on: !found.listening })
+        ui.refresh()
+      } }, found.listening ? 'Stop telling it what is said' : 'Tell it what is said again')))
+}
+const send2 = (path, body) => ui.api(path, { method: 'POST', body })
+
+/** What the assistant made: opened in a sandbox that reaches nothing, shared only by a link the owner makes. */
+function filesView (space) {
+  const { el } = ui
+  if (!space.files?.length) return null
+  const url = file => `/api/discoveries/${space.id}/files/${file.id}?v=${encodeURIComponent(file.updated_at)}`
+  const shown = file => {
+    if (!opened.has(file.id)) return null
+    if (file.mime === 'text/html') return el('iframe', { class: 'file-frame', src: url(file), sandbox: 'allow-scripts', title: file.name, loading: 'lazy' })
+    if (file.mime.startsWith('image/')) return el('img', { class: 'file-image', src: url(file), alt: file.name })
+    return el('iframe', { class: 'file-frame short', src: url(file), sandbox: '', title: file.name })
+  }
+  const share = async file => {
+    try {
+      const made = await send2(`/api/discoveries/${space.id}/files/${file.id}/share`, {})
+      madeLink = { id: made.id, fileId: file.id, url: `${location.origin}${made.path}`, expiresAt: made.expiresAt }
+    } catch (error) {
+      madeLink = { fileId: file.id, error: error.message }
+    }
+    ui.refresh()
+  }
+  const revoke = async (file, link) => {
+    await ui.api(`/api/discoveries/${space.id}/files/${file.id}/share/${link.id}`, { method: 'DELETE' })
+    if (madeLink?.id === link.id) madeLink = null
+    ui.refresh()
+  }
+  const copy = async link => { await navigator.clipboard?.writeText(link.url).catch(() => {}) }
+  return el('section', { class: 'ws-card files' }, el('h3', {}, 'Files'),
+    el('p', { class: 'hint' }, 'What the assistant wrote for this call. A page runs in a sandbox that cannot reach the network. Nothing is public until you press Share.'),
+    space.files.map(file => el('div', { class: 'file' },
+      el('div', { class: 'row' },
+        el('strong', {}, file.name), el('small', {}, `${sizeOf(file.size)} · ${when(file.updated_at)}`), el('span', { class: 'grow' }),
+        el('button', { type: 'button', class: 'plain', onclick: () => { if (opened.has(file.id)) opened.delete(file.id); else opened.add(file.id); ui.refresh() } }, opened.has(file.id) ? 'Hide' : 'Show'),
+        el('a', { class: 'button plain', href: url(file), target: '_blank', rel: 'noopener' }, 'Open'),
+        el('button', { type: 'button', class: 'plain', onclick: () => share(file) }, 'Share'),
+        el('button', { type: 'button', class: 'plain danger', onclick: async () => { await ui.api(`/api/discoveries/${space.id}/files/${file.id}`, { method: 'DELETE' }); ui.refresh() } }, 'Delete')),
+      madeLink?.fileId === file.id && madeLink.error && el('p', { class: 'error' }, madeLink.error),
+      madeLink?.fileId === file.id && madeLink.url && el('p', { class: 'hint' }, 'The link, shown once: ', el('code', {}, madeLink.url), ' ',
+        el('button', { type: 'button', class: 'plain', onclick: () => copy(madeLink) }, 'Copy')),
+      file.shares.map(link => el('p', { class: 'hint' }, `A link works until ${when(link.expiresAt)}. `,
+        el('button', { type: 'button', class: 'plain', onclick: () => revoke(file, link) }, 'Revoke'))),
+      shown(file))))
+}
+
 function callPage (space, now) {
   const { el } = ui
   const groups = [['Proposed', 'proposed'], ['Approved', 'approved'], ['Deferred', 'deferred'], ['Not explored', 'unexplored'], ['Rejected', 'rejected']]
@@ -457,6 +583,9 @@ function callPage (space, now) {
       el('details', { open: fresh, 'data-panel': 'record' }, el('summary', {}, 'Record or add a file'),
         el('p', {}, 'On the computer, open the NightShift menu under Recordings, or run:'),
         el('pre', {}, `npm run executor -- record start --space ${space.id}\nnpm run executor -- record start --space ${space.id} --call --consent\nnpm run executor -- record add <file> --space ${space.id}\nnpm run executor -- record list`))),
+    liveView(space),
+    assistantView(space),
+    filesView(space),
     el('div', { class: 'cal-split call' },
       el('div', { class: 'ws-card' },
         recordingsView(space),
@@ -496,15 +625,18 @@ export async function renderDiscovery () {
   if (selected) {
     const space = await ui.api(`/api/discoveries/${selected}`)
     const devices = ui.overview().devices.map(d => [d.id, d.online, d.agents?.map(a => a.available)])
-    return draw('discovery-page', ['call', space, devices, ui.overview().repositories, ui.overview().projects.map(p => [p.id, p.name]), clock, armed.id], () => {
+    // The words that are heard are not part of what makes the page: they are added to its list as they come.
+    const drawn = await draw('discovery-page', ['call', { ...space, live: Boolean(space.live?.length) }, devices, ui.overview().repositories, ui.overview().projects.map(p => [p.id, p.name]), clock, armed.id, madeLink, [...opened]], () => {
       // Panels and sources that were open stay open over a redraw of the same call.
       const same = page.dataset.call === space.id
-      const opened = new Set([...document.querySelectorAll('#discovery-page details[open]')].map(d => d.dataset.panel || d.dataset.source))
+      const openPanels = new Set([...document.querySelectorAll('#discovery-page details[open]')].map(d => d.dataset.panel || d.dataset.source))
       page.replaceChildren(...callPage(space, now))
       page.dataset.call = space.id
-      for (const node of page.querySelectorAll('details.source')) node.open = opened.has(node.dataset.source)
-      if (same) for (const node of page.querySelectorAll('details[data-panel]')) node.open = opened.has(node.dataset.panel)
+      for (const node of page.querySelectorAll('details.source')) node.open = openPanels.has(node.dataset.source)
+      if (same) for (const node of page.querySelectorAll('details[data-panel]')) node.open = openPanels.has(node.dataset.panel)
     })
+    refreshLive(space)
+    return drawn
   }
   const current = ui.overview().projects.find(p => p.id === project)
   if (project && current) {

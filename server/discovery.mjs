@@ -107,6 +107,9 @@ export async function removeSpace (pool, accountId, id) {
     const sources = 'SELECT id FROM source WHERE discovery_id = $1'
     await db.query(`UPDATE analysis SET state = 'failed', note = 'The call was deleted' WHERE source_id IN (${sources}) AND state IN ('queued','running')`, [id])
     await db.query(`DELETE FROM passage WHERE source_id IN (${sources})`, [id])
+    await db.query('DELETE FROM live_segment WHERE recording_id IN (SELECT id FROM recording WHERE discovery_id = $1)', [id])
+    // What the assistant made for the call goes with it, and every link to it.
+    await db.query('DELETE FROM call_file WHERE discovery_id = $1', [id])
     await db.query('UPDATE source SET revoked_at = coalesce(revoked_at, now()) WHERE discovery_id = $1', [id])
     await db.query('DELETE FROM candidate WHERE discovery_id = $1 AND work_item_id IS NULL', [id])
     await db.query(`UPDATE candidate SET citations = '[]'::jsonb WHERE discovery_id = $1`, [id])
@@ -189,7 +192,7 @@ function judge (candidate, passages) {
 
 export async function detail (pool, accountId, spaceId) {
   const found = await space(pool, accountId, spaceId)
-  const [sources, passages, recordings, candidates, analyses] = await Promise.all([
+  const [sources, passages, recordings, candidates, analyses, live] = await Promise.all([
     pool.query(`SELECT id, kind, title, revision, revoked_at, recording_id, created_at FROM source
                 WHERE discovery_id = $1 ORDER BY created_at`, [spaceId]),
     pool.query(`SELECT p.id, p.source_id, p.position, p.start_ms::float AS start_ms, p.end_ms::float AS end_ms, p.speaker, p.body,
@@ -206,7 +209,10 @@ export async function detail (pool, accountId, spaceId) {
                 WHERE c.discovery_id = $1 ORDER BY c.seq`, [spaceId]),
     pool.query(`SELECT a.id, a.source_id, a.revision, a.agent, a.state, a.note, a.usage, a.cost, a.created_at, d.name AS computer
                 FROM analysis a JOIN source s ON s.id = a.source_id LEFT JOIN device d ON d.id = a.device_id
-                WHERE s.discovery_id = $1 ORDER BY a.created_at`, [spaceId])
+                WHERE s.discovery_id = $1 ORDER BY a.created_at`, [spaceId]),
+    pool.query(`SELECT l.id, l.recording_id, l.speaker, l.start_ms::float AS start_ms, l.end_ms::float AS end_ms, l.body
+                FROM live_segment l JOIN recording r ON r.id = l.recording_id
+                WHERE r.discovery_id = $1 AND r.state = 'recording' ORDER BY l.start_ms, l.id`, [spaceId])
   ])
   const byId = new Map(passages.rows.map(p => [p.id, p]))
   return {
@@ -215,7 +221,8 @@ export async function detail (pool, accountId, spaceId) {
     sources: sources.rows.map(s => ({ ...s, passages: passages.rows.filter(p => p.source_id === s.id) })),
     recordings: recordings.rows,
     candidates: candidates.rows.map(c => judge(c, byId)),
-    analyses: analyses.rows
+    analyses: analyses.rows,
+    live: live.rows
   }
 }
 
@@ -414,7 +421,35 @@ export async function reportRecording (pool, deviceId, input) {
       clip(input.note, 500), input.erasure, new Date(input.deadline),
       Number.isFinite(input.durationMs) ? Math.round(input.durationMs) : null])
   if (!done.rowCount) throw new HttpError(403, 'This recording belongs to another computer')
+  // Once a recording is no longer running, the words heard live are not kept: the transcript replaces them.
+  if (input.state !== 'recording') await pool.query('DELETE FROM live_segment WHERE recording_id = $1', [id])
   return { id }
+}
+
+const LIVE_LIMIT = 2000
+
+/** Words of a call that is still being recorded. The computer sends what it has heard of each piece of sound. */
+export async function storeLive (pool, deviceId, recordingId, input) {
+  const segments = (Array.isArray(input?.segments) ? input.segments : []).slice(0, 100).map(s => ({
+    startMs: Number.isFinite(s?.startMs) ? Math.round(s.startMs) : null,
+    endMs: Number.isFinite(s?.endMs) ? Math.round(s.endMs) : null,
+    speaker: clip(s?.speaker, 100),
+    body: clip(s?.text, 2000)
+  })).filter(s => s.body)
+  const { rows: [recording] } = await pool.query(
+    `SELECT r.id, r.state FROM recording r JOIN discovery d ON d.id = r.discovery_id
+     WHERE r.id = $1 AND r.device_id = $2 AND d.removed_at IS NULL`, [recordingId, deviceId])
+  if (!recording) throw new HttpError(404, 'Unknown recording')
+  if (recording.state !== 'recording' || !segments.length) return { stored: 0 }
+  await pool.query(
+    `INSERT INTO live_segment (recording_id, speaker, start_ms, end_ms, body)
+     SELECT $1, speaker, start_ms, end_ms, body FROM unnest($2::text[], $3::bigint[], $4::bigint[], $5::text[]) AS t (speaker, start_ms, end_ms, body)`,
+    [recordingId, segments.map(s => s.speaker), segments.map(s => s.startMs), segments.map(s => s.endMs), segments.map(s => s.body)])
+  // A call that goes on for hours does not grow without end: the oldest words go first.
+  await pool.query(
+    `DELETE FROM live_segment WHERE recording_id = $1 AND id NOT IN
+       (SELECT id FROM live_segment WHERE recording_id = $1 ORDER BY id DESC LIMIT ${LIVE_LIMIT})`, [recordingId])
+  return { stored: segments.length }
 }
 
 /** Store a transcript once. The computer deletes the recording only after this answers. */
@@ -431,6 +466,7 @@ export async function storeTranscript (pool, deviceId, recordingId, input) {
       `SELECT r.* FROM recording r JOIN discovery d ON d.id = r.discovery_id
        WHERE r.id = $1 AND r.device_id = $2 AND d.removed_at IS NULL FOR UPDATE OF r`, [recordingId, deviceId])
     if (!recording) throw new HttpError(404, 'Unknown recording')
+    await db.query('DELETE FROM live_segment WHERE recording_id = $1', [recordingId])
     const { rows: [known] } = await db.query('SELECT id FROM source WHERE recording_id = $1', [recordingId])
     if (known) return { sourceId: known.id }
     const id = newId('src')

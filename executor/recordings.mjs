@@ -44,7 +44,7 @@ function save (home, record) {
   return record
 }
 
-function create (home, { space, title, origin, state }) {
+function create (home, { space, title, origin, state, live = false }) {
   const id = `rec_${randomUUID().replaceAll('-', '')}`
   mkdirSync(mediaDirectory(home, id), { recursive: true, mode: 0o700 })
   chmodSync(store(home), 0o700)
@@ -59,6 +59,7 @@ function create (home, { space, title, origin, state }) {
     title,
     origin,
     state,
+    live,
     note: '',
     erasure: 'pending',
     attempts: 0,
@@ -122,15 +123,17 @@ export async function startCapture (home, space, { call, title }) {
   if (recording(home)) throw new Error('A recording is already running. Stop it first')
   const program = await captureProgram(home)
   const origin = call ? 'call' : 'microphone'
+  // The words of a call are sent while it goes on when this computer can turn speech into text and the owner has not turned it off.
+  const live = Boolean(call && settings(home).live !== false && speechReadiness(home).ready)
   const record = create(home, {
-    space, origin, state: 'recording',
+    space, origin, state: 'recording', live,
     title: title || `${call ? 'Call' : 'Dictation'} ${new Date().toLocaleString('sv-SE').slice(0, 16)}`
   })
   const media = mediaDirectory(home, record.id)
   const log = join(directory(home, record.id), 'capture.log')
   const out = openSync(log, 'w')
   // Its own process group: it records on until stopped, whoever started it.
-  const child = spawn(program, [media, ...(call ? ['--system'] : [])], { detached: true, stdio: ['ignore', out, out] })
+  const child = spawn(program, [media, ...(call ? ['--system'] : []), ...(live ? ['--live'] : [])], { detached: true, stdio: ['ignore', out, out] })
   closeSync(out)
   child.unref()
   let exited = false
@@ -273,6 +276,7 @@ export async function processRecordings (home, call, { log = () => {} } = {}) {
       if (busy) continue
       if (record.pid && alive(record.pid) && Date.parse(record.deadline) > Date.now()) {
         await report(home, record, call)
+        if (record.live && !record.stopping) await hearLive(home, record, call, log)
         continue
       }
       if (record.pid && alive(record.pid)) process.kill(record.pid, 'SIGINT')
@@ -329,6 +333,52 @@ export async function processRecordings (home, call, { log = () => {} } = {}) {
     if (record.erasure !== 'verified' && (record.state === 'transcribed' || overdue())) record = erase(home, record)
     if (record.state === 'transcribed') rmSync(transcriptFile(home, record.id), { force: true })
     await report(home, record, call)
+  }
+}
+
+const CHUNK = /^(mic|system)-(\d+)\.m4a$/
+const LIVE_SPEAKERS = { mic: 'Me', system: 'Others' }
+// A computer that cannot keep up drops the oldest pieces: the transcript of the whole recording is the one that counts.
+const LIVE_BACKLOG = 6
+const LIVE_PIECE_MS = 60000
+
+/** Turn the pieces of sound written so far into words and send them to the site. Nothing here can fail the recording. */
+async function hearLive (home, record, call, log) {
+  const folder = join(mediaDirectory(home, record.id), 'live')
+  if (!existsSync(folder)) return
+  const pieces = readdirSync(folder).map(name => ({ name, found: CHUNK.exec(name) })).filter(p => p.found)
+    .map(({ name, found }) => ({ name, track: found[1], startMs: Number(found[2]) }))
+    .sort((a, b) => a.startMs - b.startMs || a.track.localeCompare(b.track))
+  const late = Math.max(0, pieces.length - LIVE_BACKLOG * 2)
+  for (const [index, piece] of pieces.entries()) {
+    const source = join(folder, piece.name)
+    try {
+      if (index < late) continue
+      const abort = new AbortController()
+      const timer = setTimeout(() => abort.abort(), LIVE_PIECE_MS)
+      let heard
+      try {
+        heard = await speech(home, source, folder, abort.signal)
+      } finally {
+        clearTimeout(timer)
+      }
+      const segments = heard.map(s => ({
+        speaker: LIVE_SPEAKERS[piece.track], text: s.text,
+        startMs: piece.startMs + (s.startMs ?? 0), endMs: s.endMs === null ? null : piece.startMs + s.endMs
+      }))
+      if (segments.length) await call(`/api/executor/recordings/${record.id}/live`, { body: { segments }, timeoutMs: 10000 })
+    } catch (error) {
+      // The service does not know the call any more: it was deleted.
+      if (error.status === 404) {
+        const current = readJson(recordFile(home, record.id), null)
+        if (current) writeJson(recordFile(home, record.id), { ...current, deleted: true })
+        return
+      }
+      log(`The words of "${record.title}" could not be sent live: ${error.message}`)
+    } finally {
+      // The piece and its converted copies are removed whatever happened.
+      for (const name of readdirSync(folder)) if (name === piece.name || name.startsWith(`${piece.name}.`)) rmSync(join(folder, name), { force: true })
+    }
   }
 }
 

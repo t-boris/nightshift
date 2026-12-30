@@ -9,6 +9,7 @@ import { covered, ruleFor } from './rules.mjs'
 import { price } from './pricing.mjs'
 import { lockDevice, nextEligible } from './scheduler.mjs'
 import { advanceRuns } from './workflow.mjs'
+import { tickCalls } from './callassistant.mjs'
 import { finish as manager_finish, resolve as manager_resolve, route, safely, tickManagers } from './manager.mjs'
 import { folderOfProject } from '../shared/address.mjs'
 import { appendCommand } from './tasks.mjs'
@@ -41,6 +42,12 @@ async function dispatchOne (pool, deviceId, leaseSeconds) {
     if (next.manager) {
       const { rows: [project] } = await db.query('SELECT id, name FROM project WHERE id = $1', [next.manager.project])
       if (project) next.manager = { ...next.manager, folder: folderOfProject(project) }
+    }
+    // An assistant of a call works in a folder of the call, inside the folder of the call's project when it has one.
+    if (next.call) {
+      const { rows: [found] } = await db.query(
+        `SELECT d.id, d.title, p.id AS project_id, p.name AS project FROM discovery d LEFT JOIN project p ON p.id = d.project_id WHERE d.id = $1`, [next.call.id])
+      if (found) next.call = { id: found.id, title: found.title, folder: found.project_id ? folderOfProject({ id: found.project_id, name: found.project }) : null }
     }
     await db.query(`INSERT INTO attempt (id, task_id, device_id, generation, lease_expires_at, agent, mode, reason)
       VALUES ($1,$2,$3,$4, now() + make_interval(secs => $5), $6, $7, $8)`,
@@ -416,6 +423,7 @@ export function createChannel ({ pool, leaseSeconds, tickMs = 1000, isReady, web
         await dropRevoked()
         // Before the runs, so that a run that cannot advance never keeps a request from the owner.
         await tickManagers(pool)
+        await tickCalls(pool)
         await advanceRuns(pool).catch(error => console.error(`Workflow runs: ${error.message}`))
         // A gate that a run has just reached waits for the owner without any agent having asked.
         await announce(pool).catch(error => console.error(error.message))

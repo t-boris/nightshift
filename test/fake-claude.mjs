@@ -73,7 +73,7 @@ createInterface({ input: process.stdin }).on('line', line => {
       return result('success', 'ok')
     }
     // The concierge is introduced before what was asked of it.
-    const introduced = given.startsWith('You are the concierge') || given.startsWith('You are the manager')
+    const introduced = given.startsWith('You are the concierge') || given.startsWith('You are the manager') || given.startsWith('You are the assistant of a call')
     const text = introduced ? given.split('\n\n').at(-1) : given
 
     send({ type: 'system', subtype: 'init', session_id: session })
@@ -86,6 +86,28 @@ createInterface({ input: process.stdin }).on('line', line => {
     if (text.startsWith('A worker asks for your')) {
       const decided = manage(text)
       if (decided) return decided === 'hold' ? undefined : result('success', 'ok')
+    }
+    // The assistant of a call: it says where it works, notes what it hears, makes a page when asked, and writes the summary.
+    if (text.startsWith('You are the assistant of this call')) {
+      say(`Ready in ${process.cwd()}`)
+      return result('success', 'ok')
+    }
+    if (text.startsWith('Heard in the call')) {
+      say(`Noted: ${text.split('\n').slice(1).join(' | ')}`)
+      return result('success', 'ok')
+    }
+    if (text.startsWith('The call has ended')) {
+      const [name] = /summary\.html/.exec(text) ?? ['summary.html']
+      writeFileSync(name, `<h1>Summary</h1><p>${text.split('\n\n').slice(1).join(' ').replaceAll('\n', ' ')}</p><script>document.title = 'done'</script>`)
+      say('The summary is ready')
+      return result('success', 'ok')
+    }
+    // `page name.html <html>` writes a page into the folder of the call.
+    if (text.startsWith('page ')) {
+      const [, name, html] = /^page (\S+) (.*)$/s.exec(text)
+      writeFileSync(name, html)
+      say(`Wrote ${name}`)
+      return result('success', 'ok')
     }
     // Works until it is told something.
     if (text.startsWith('chat')) {

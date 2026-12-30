@@ -30,6 +30,7 @@ struct Items {
     toggle: MenuItem<tauri::Wry>,
     pause: MenuItem<tauri::Wry>,
     recording: MenuItem<tauri::Wry>,
+    watch: MenuItem<tauri::Wry>,
 }
 
 #[derive(Default)]
@@ -195,6 +196,9 @@ fn refresh(app: &AppHandle) {
         Some(title) => format!("Stop recording: {title}"),
         None => "Not recording".to_string(),
     });
+    // Whether this computer asks on the site before recording when a call program holds the microphone.
+    let watching = status["watching"].as_bool().unwrap_or(false);
+    let _ = items.watch.set_text(if watching { "Noticing calls: on" } else { "Noticing calls: off" });
     let line = if status.is_null() {
         let reason = result.stderr.lines().next().unwrap_or("The executor program did not answer");
         format!("Unavailable: {reason}")
@@ -253,6 +257,11 @@ fn menu_action(app: &AppHandle, id: &str) {
         "recording" => {
             run_cli(&runtime, &["record".to_string(), "stop".to_string()]);
         }
+        "watch" => {
+            // Off until the owner turns it on. Nothing is recorded before the owner answers on the site.
+            let verb = if last["watching"].as_bool().unwrap_or(false) { "off" } else { "on" };
+            run_cli(&runtime, &["record".to_string(), "watch".to_string(), verb.to_string()]);
+        }
         "cockpit" => match last["paired"]["site"].as_str() {
             Some(site) => {
                 let _ = open_site(site.to_string());
@@ -285,6 +294,7 @@ fn main() {
             let cockpit = MenuItem::with_id(app, "cockpit", "Open Cockpit", true, None::<&str>)?;
             let settings = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
             let recording = MenuItem::with_id(app, "recording", "Not recording", false, None::<&str>)?;
+            let watch = MenuItem::with_id(app, "watch", "Noticing calls: off", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit NightShift menu", true, None::<&str>)?;
             let menu = Menu::with_items(
                 app,
@@ -294,6 +304,7 @@ fn main() {
                     &toggle,
                     &pause,
                     &recording,
+                    &watch,
                     &PredefinedMenuItem::separator(app)?,
                     &cockpit,
                     &settings,
@@ -301,7 +312,7 @@ fn main() {
                     &quit,
                 ],
             )?;
-            app.manage(Items { status, toggle, pause, recording });
+            app.manage(Items { status, toggle, pause, recording, watch });
 
             TrayIconBuilder::with_id("main")
                 .icon(Image::from_bytes(include_bytes!("../icons/tray.png"))?)

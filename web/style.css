@@ -257,6 +257,17 @@ strong.code { font: 600 1.3rem var(--mono); letter-spacing: .15em; color: var(--
 .ws-project-card.add:hover { color: var(--blue); filter: none; }
 .ws-card { margin-bottom: 12px; }
 .ws-card h3 { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.live-lines { max-height: 16rem; overflow: auto; padding: 4px 2px; }
+.live-lines p { margin: 0 0 5px; }
+.live-lines small { color: var(--dim); font-variant-numeric: tabular-nums; }
+.ws-card.live { border-color: color-mix(in srgb, var(--red) 55%, var(--line)); }
+.ws-card.live h3 .ws-state { background: var(--red); }
+.ws-card.assistant .row, .ws-card.files .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.ws-card.assistant input[type=text] { flex: 1; min-width: 12rem; }
+.ws-card.files .file { padding: 8px 0; border-top: 1px solid var(--line); }
+.file-frame { width: 100%; height: 22rem; border: 1px solid var(--line); border-radius: 8px; background: #fff; margin-top: 6px; }
+.file-frame.short { height: 10rem; }
+.file-image { max-width: 100%; border-radius: 8px; margin-top: 6px; }
 .ws-card.danger { border-color: color-mix(in srgb, var(--red) 45%, var(--line)); }
 .ws-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
 .ws-tabs button { display: inline-flex; align-items: center; gap: 6px; }

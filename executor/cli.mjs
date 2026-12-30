@@ -53,6 +53,8 @@ const USAGE = `Usage: npm run executor -- <command>
   record stop | list [--json] | retry <id>    Stop recording, show what is kept, try again
   record spaces [--json]                      Show the discovery spaces
   record model <ggml file> [--vad <file>]     The local speech model to transcribe with
+  record watch [on|off]                       Ask on the site whether to record when a call program holds the microphone
+  record live [on|off]                        Show the words of a call on the site while it goes on
   record model download [--background]        Download the speech model NightShift recommends
   worktree list                               Show task worktrees kept on this computer
   limits [--slots <1-8>] [--hours <HH:MM-HH:MM>|always] [--agents <id,...>|any]
@@ -106,6 +108,7 @@ async function readStatus (withTools) {
     paused: existsSync(pauseFile(home)),
     active: pid ? status.active ?? null : null,
     recording: recordings.recording(home)?.title ?? null,
+    watching: recordings.settings(home).watch === true,
     recordings: recordings.list(home).slice(-20).reverse()
       .map(({ id, title, state, erasure, note }) => ({ id, title, state, erasure, note })),
     speechModel: recordings.modelPath(home),
@@ -222,6 +225,24 @@ const commands = {
         if (percent !== shown) console.log(`${(shown = percent)}%`)
       })
       return console.log(`Saved ${path}`)
+    }
+    if (action === 'watch') {
+      const on = args[0] === 'on'
+      if (!on && args[0] !== 'off') {
+        return console.log(`Noticing calls is ${recordings.settings(home).watch === true ? 'on' : 'off'}. Change it with: record watch on|off`)
+      }
+      recordings.saveSettings(home, { watch: on })
+      return console.log(on
+        ? 'On. When a call program holds your microphone, the site asks whether to record. Nothing is recorded before you say yes'
+        : 'Off')
+    }
+    if (action === 'live') {
+      const on = args[0] === 'on'
+      if (!on && args[0] !== 'off') {
+        return console.log(`Words of a call on the site while it goes on: ${recordings.settings(home).live === false ? 'off' : 'on'}. Change it with: record live on|off`)
+      }
+      recordings.saveSettings(home, { live: on })
+      return console.log(on ? 'On' : 'Off. A call is transcribed after it ends')
     }
     if (action === 'model') {
       const vad = option(args, '--vad')
