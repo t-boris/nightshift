@@ -1,6 +1,7 @@
 // The computers and the agents on them, as a control centre: every computer, all of its agents at once with their
 // state, the measurements of the computer with the concierge's comment, and a terminal for the agent chosen.
 import * as inbox from './inbox.js'
+import { healthCard } from './health.js'
 import { icon } from './icons.js'
 import * as voice from './voice.js'
 
@@ -463,8 +464,10 @@ export async function renderComputers () {
         : [el('p', { class: 'hint' }, 'No computer is paired. Pair one under Tasks.')]))
   })
 
+  // What is stuck on the service and what this computer has been doing for it, at the bottom of its page.
+  const health = await ui.api('/api/diagnostics').catch(() => null)
   const minute = Math.floor(Date.now() / 30000)
-  draw('computer-agents', [device, chosen, launching, configuring, clearing, asking, minute, voice.voiceState(), skillLists.get(device)?.at, computer && [computer.online, computer.paused, computer.concierge,
+  draw('computer-agents', [health && { ...health, checkedAt: null }, device, chosen, launching, configuring, clearing, asking, minute, voice.voiceState(), skillLists.get(device)?.at, computer && [computer.online, computer.paused, computer.concierge,
     computer.concierge_settings, computer.allow_rules, computer.agents, computer.stats, computer.note], shown.map(t => [t.id, t.status, t.steps, t.tail, t.pending_approvals, t.with_manager, t.model, t.works_as, t.result, t.manager_project_name]), projects.map(p => [p.id, p.name])], () => {
     if (!computer) return $('computer-agents').replaceChildren()
     const active = here.filter(c => ACTIVE.includes(c.status) && c.status !== 'cancelling')
@@ -502,7 +505,8 @@ export async function renderComputers () {
           note?.at && el('small', {}, `Concierge · ${ago(note.at)}`))),
       el('div', { class: 'cards' }, shown.map(t => card(computer, t)),
         computer.concierge && el('button', { class: 'card add', title: 'Launch an agent', 'aria-label': 'Launch an agent',
-          onclick: () => openLaunch(true, computer) }, el('span', { class: 'ib go' }, icon('plus', 20))))
+          onclick: () => openLaunch(true, computer) }, el('span', { class: 'ib go' }, icon('plus', 20)))),
+      health && healthCard(health, computer.id)
     ].filter(Boolean))
   })
 

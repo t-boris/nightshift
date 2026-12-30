@@ -19,16 +19,14 @@ const TABS = 'nightshift.tabs'
 const MAX_TABS = 8
 const PROJECT = 'nightshift.project'
 const FACET = 'nightshift.facet'
-/** The screens of the site that a project's list has as sections: while a project is chosen they open there. */
-const SECTIONS = { work: 'tasks', discovery: 'discovery', usage: 'costs' }
-
 let selected = location.hash.slice(1) || null
 let overview = null
 let timer = null
-// With a project chosen the page opens in its workspace.
+// With a project open the page opens in its workspace.
 let view = localStorage.getItem('nightshift.project') ? 'projects' : 'work'
 let pairRequest = null
-// The project whose work is shown, or '' for all of it. Remembered in this browser.
+// The project that is open in its workspace, or '' (Projects then shows the list). Remembered in this browser. Every
+// other screen is about the whole account, whatever this is.
 let project = localStorage.getItem(PROJECT) ?? ''
 // The section of the chosen project that is open in its workspace.
 let facet = workspace.isFacet(localStorage.getItem(FACET)) ? localStorage.getItem(FACET) : 'overview'
@@ -87,33 +85,37 @@ function draw (key, data, build) {
   rendered[key] = signature
 }
 
-/** What the service said, narrowed to the chosen project. Every repository stays reachable as \`everything\`. */
+/**
+ * What the service said, narrowed to the project that is open in its workspace, and whole everywhere else. Every
+ * repository stays reachable as \`everything\`.
+ */
 function narrow (result) {
   if (project && !result.projects.some(p => p.id === project)) project = ''
-  const repositories = result.repositories.filter(r => !project || r.project_id === project)
+  const inside = view === 'projects' ? project : ''
+  const repositories = result.repositories.filter(r => !inside || r.project_id === inside)
   const ids = new Set(repositories.map(r => r.id))
-  const within = list => project ? list.filter(entry => ids.has(entry.repository_id)) : list
-  // `allActive` and `allTasks` are kept whole, so that the project menu can say what each project is doing.
+  const within = list => inside ? list.filter(entry => ids.has(entry.repository_id)) : list
+  // `allActive` and `allTasks` are kept whole, so that the list of projects can say what each one is doing.
   return { ...result, everything: result.repositories, repositories, tasks: within(result.tasks), active: within(result.active),
-    allActive: result.active, allTasks: result.tasks, project, within }
+    allActive: result.active, allTasks: result.tasks, project: inside, within }
 }
 
 /** The screen on show. A project's workspace borrows the screens of some of its sections. */
 const screen = () => view === 'projects' && project ? workspace.BORROWED[facet] ?? 'projects' : view
 
-function renderProjectSwitch () {
-  const color = overview.projects.find(p => p.id === project)?.color
+/** The colour of the project that is open tints its workspace. */
+function renderProjectColor () {
+  const color = overview.projects.find(p => p.id === overview.project)?.color
   if (color) document.documentElement.style.setProperty('--project', color)
   else document.documentElement.style.removeProperty('--project')
-  workspace.renderSwitch()
 }
 
-/** Choose a project, or none. With `next`, its workspace is opened at that section. */
+/** Open a project's workspace (at the section `next`), or with no id the list of projects. */
 function chooseProject (id, next) {
   project = id
   localStorage.setItem(PROJECT, id)
+  view = 'projects'
   if (next && id) {
-    view = 'projects'
     facet = next
     localStorage.setItem(FACET, next)
   }
@@ -133,17 +135,7 @@ function setFacet (next) {
   refresh()
 }
 
-/** A screen that the chosen project has as a section is shown as that section. */
-function settle () {
-  if (project && SECTIONS[view]) {
-    facet = SECTIONS[view]
-    localStorage.setItem(FACET, facet)
-    view = 'projects'
-  }
-}
-
 function show (signedIn) {
-  settle()
   const here = screen()
   $('login').hidden = signedIn
   $('app').hidden = !signedIn || here !== 'work'
@@ -156,20 +148,16 @@ function show (signedIn) {
   $('views').hidden = !signedIn
   $('open-inbox').hidden = !signedIn
   if (!signedIn) inbox.hide()
-  $('project-picker').hidden = !signedIn
   $('project-nav').hidden = !signedIn || !(view === 'projects' && project)
   $('projects').hidden = !signedIn || here !== 'projects'
   $('computers').hidden = !signedIn || here !== 'computers'
   $('flows').hidden = !signedIn || here !== 'flows'
   $('discovery').hidden = !signedIn || here !== 'discovery'
   $('spending').hidden = !signedIn || here !== 'spending'
-  $('health').hidden = !signedIn || here !== 'health'
   $('open-account').setAttribute('aria-pressed', String(view === 'account'))
   $('status-bar').hidden = !signedIn
   for (const button of $('views').querySelectorAll('button')) {
     button.setAttribute('aria-current', button.dataset.view === view ? 'page' : 'false')
-    // Tasks, Discovery and Usage are in the list of the chosen project; the top bar does not repeat them.
-    button.hidden = Boolean(project && SECTIONS[button.dataset.view])
   }
 }
 
@@ -228,7 +216,7 @@ async function refresh () {
     overview = narrow(await api('/api/overview'))
     if (arrived && view !== 'pair') await showPairing(arrived)
     show(true)
-    renderProjectSwitch()
+    renderProjectColor()
     renderOverview()
     const here = screen()
     if (here === 'computers') await computers.renderComputers()
@@ -238,7 +226,6 @@ async function refresh () {
     if (here === 'flows') await flow.renderFlows()
     if (here === 'discovery') await discovery.renderDiscovery()
     if (here === 'spending') await spend.renderSpending()
-    if (here === 'health') await health.renderHealth()
     if (here === 'work' && selected) {
       const [task, { items }] = await Promise.all([api(`/api/tasks/${selected}`), api('/api/items')])
       renderTask(task, items)
@@ -885,11 +872,19 @@ $('investigate').addEventListener('change', () => {
   $('test-command').required = !$('investigate').checked
 })
 
+/** Leave the project's workspace: the screens that follow are about the whole account. */
+function leaveProject () {
+  project = ''
+  localStorage.setItem(PROJECT, '')
+}
+
 function open (next) {
   view = next
+  // Projects shows the list; any other screen closes the project that was open.
+  if (project) leaveProject()
   // Each view redraws when it is shown again.
   for (const key of Object.keys(rendered)) if (key.startsWith('ws-')) delete rendered[key]
-  for (const key of ['computer-list', 'computer-agents', 'computer-talk', 'projects', 'item-list', 'item-detail', 'usage', 'detail', 'flow-list', 'flow-detail', 'spending', 'health', 'discovery-page']) delete rendered[key]
+  for (const key of ['computer-list', 'computer-agents', 'computer-talk', 'projects', 'item-list', 'item-detail', 'usage', 'detail', 'flow-list', 'flow-detail', 'spending', 'discovery-page']) delete rendered[key]
   refresh()
 }
 for (const button of $('views').querySelectorAll('button')) button.addEventListener('click', () => open(button.dataset.view))
@@ -903,7 +898,24 @@ const helpers = {
   setFacet,
   // A task opened from a project stays in the project's workspace.
   openProjectTask: id => select(id),
-  openTask: id => { view = 'work'; delete rendered.detail; inbox.toggle(false); select(id) },
+  // A task of the project that is open is shown in its workspace; any other one in Tasks, which is about every project.
+  openTask: id => {
+    delete rendered.detail
+    inbox.toggle(false)
+    const task = overview.allTasks.find(t => t.id === id)
+    const owner = overview.everything.find(r => r.id === task?.repository_id)?.project_id
+    if (!(view === 'projects' && project && owner === project)) { view = 'work'; leaveProject() }
+    select(id)
+  },
+  // A run is shown in the project it belongs to, because that is where runs are started and followed.
+  openRun: async id => {
+    inbox.toggle(false)
+    const { runs } = await api('/api/workflows')
+    const projectId = overview.everything.find(r => r.id === runs.find(run => run.id === id)?.repository_id)?.project_id
+    if (projectId) chooseProject(projectId, 'flows')
+    else { leaveProject(); open('flows') }
+    flow.openRun(id)
+  },
   openComputer: id => { computers.choose(id); view = 'computers'; delete rendered['computer-talk']; inbox.toggle(false); refresh() }
 }
 for (const module of [work, flow, spend, health, discovery, projects, workspace]) module.setup(helpers)
@@ -912,7 +924,7 @@ inbox.setup({
   ...helpers,
   refresh,
   agentName,
-  openRun: id => { flow.openRun(id); inbox.toggle(false); open('flows') }
+  openRun: helpers.openRun
 })
 navigator.serviceWorker?.addEventListener('message', event => { if (event.data === 'inbox') inbox.toggle(true) })
 if (new URLSearchParams(location.search).has('inbox')) inbox.toggle(true)
@@ -920,7 +932,7 @@ if (new URLSearchParams(location.search).has('inbox')) inbox.toggle(true)
 $('repository').addEventListener('change', renderAgents)
 $('agent').addEventListener('change', agentNote)
 
-$('status-agents').addEventListener('click', () => { view = 'work'; select(null) })
+$('status-agents').addEventListener('click', () => { view = 'work'; leaveProject(); select(null) })
 $('gallery-link').hidden = !['localhost', '127.0.0.1'].includes(location.hostname)
 
 setupAppearance()

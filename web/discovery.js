@@ -340,38 +340,33 @@ function callsPage (project, spaces, proposals, total, now) {
   ]
 }
 
-/** Discovery: ideas that have no project, the calls of every project, and a month of them. */
-function discoveryPage (spaces, now) {
+/** Discovery: only what belongs to no project yet. It is read here and moved into a project, or made into one. */
+function discoveryPage (ideas, now) {
   const { el, act } = ui
   const onDay = space => !chosenDay || calendar.sameDay(new Date(space.happens_at), chosenDay)
-  const ideas = spaces.filter(s => !s.project_id && onDay(s))
-  const inProjects = spaces.filter(s => s.project_id && onDay(s))
-  const panelNode = panelOf(null)
+  const shown = ideas.filter(onDay)
+  const projects = ui.overview().projects
+  const moveRow = space => {
+    const row = callRow(space, now)
+    const move = el('select', { 'aria-label': `Move ${space.title} to a project`, title: 'Move it into a project' },
+      el('option', { value: '' }, 'Move to…'), projects.map(p => el('option', { value: p.id }, p.name)))
+    move.addEventListener('click', event => event.stopPropagation())
+    move.addEventListener('change', () => { if (move.value) act(() => send(`/api/discoveries/${space.id}`, { projectId: move.value }, 'PATCH')) })
+    row.append(move, el('button', { type: 'button', class: 'plain', title: 'Make a project of it and move it in',
+      onclick: event => { event.stopPropagation(); startProject(space) } }, icon('folder', 14), ' Start a project'))
+    return row
+  }
   return [
-    el('div', { class: 'ws-top' }, icon('lightbulb', 17), el('h1', {}, 'Discovery', el('span', { class: 'crumb' }, '  before there is a project')),
-      el('span', { class: 'grow' }), ...actionsOf()),
-    panelNode && el('div', { class: 'ws-panel' }, panelNode),
+    el('div', { class: 'ws-top' }, icon('lightbulb', 17), el('h1', {}, 'Discovery', el('span', { class: 'crumb' }, '  before there is a project'))),
     chosenDay && el('p', { class: 'hint' }, `Only ${dayName(chosenDay)}. `,
       el('button', { type: 'button', class: 'plain', onclick: () => { chosenDay = null; ui.refresh() } }, 'Show every day')),
     el('div', { class: 'cal-split' },
-      el('div', {},
-        el('div', { class: 'ws-card' }, el('h3', {}, 'Ideas without a project', ideas.length > 0 && el('span', { class: 'ws-chip wait' }, String(ideas.length))),
-          ideas.length
-            ? el('ul', { class: 'ws-list' }, ordered(ideas, now).map(space => {
-              const row = callRow(space, now)
-              row.append(el('button', { type: 'button', class: 'plain', title: 'Make a project of it and move it in',
-                onclick: event => { event.stopPropagation(); startProject(space) } }, icon('folder', 14), ' Start a project'))
-              return row
-            }))
-            : el('p', { class: 'hint' }, 'Nothing here. A call or a note that belongs to no project waits here until it becomes one.'),
-          el('p', { class: 'hint' }, '“Start a project” makes a project with the title of the idea and moves the idea into it.')),
-        el('div', { class: 'ws-card' }, el('h3', {}, 'Calls in projects'),
-          inProjects.length
-            ? el('ul', { class: 'ws-list' }, ordered(inProjects, now).slice(0, 30).map(space => callRow(space, now, { project: true })))
-            : el('p', { class: 'hint' }, 'No call in a project yet.'),
-          inProjects.length > 30 && el('p', { class: 'hint' }, `The newest 30 of ${inProjects.length} are listed. Press a day in the calendar to see the others.`))),
-      el('div', { class: 'ws-card cal-card' }, calendarOf(spaces, now, { compact: true }),
-        el('p', { class: 'hint' }, 'Each dot is a call or a note, in the colour of its project; grey ones have no project. Press a day to see only that day.')))
+      el('div', { class: 'ws-card' }, el('h3', {}, 'Ideas without a project', ideas.length > 0 && el('span', { class: 'ws-chip wait' }, String(ideas.length))),
+        shown.length
+          ? el('ul', { class: 'ws-list' }, ordered(shown, now).map(moveRow))
+          : el('p', { class: 'hint' }, 'Nothing here. A call that belongs to no project waits here until it is moved into one or becomes one.')),
+      el('div', { class: 'ws-card cal-card' }, calendarOf(ideas, now, { compact: true }),
+        el('p', { class: 'hint' }, 'Each dot is a call or a note without a project. Press a day to see only that day.')))
   ]
 }
 
@@ -463,7 +458,8 @@ export async function renderDiscovery () {
   const { draw } = ui
   const { project } = ui.overview()
   const everything = (await ui.api('/api/discoveries')).spaces
-  const spaces = project ? everything.filter(s => s.project_id === project) : everything
+  // Inside a project: its calls. At the top: only what belongs to no project.
+  const spaces = project ? everything.filter(s => s.project_id === project) : everything.filter(s => !s.project_id)
   const page = $('discovery-page')
   if (selected && !everything.some(s => s.id === selected)) selected = null
   const now = new Date()

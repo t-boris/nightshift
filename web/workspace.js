@@ -9,11 +9,12 @@ const $ = id => document.getElementById(id)
 
 export const FACETS = [
   ['overview', 'house', 'Overview'], ['repositories', 'git-branch', 'Repositories'], ['computers', 'monitor', 'Computers'],
-  ['agents', 'bot', 'Agents'], ['tasks', 'list-checks', 'Tasks'], ['discovery', 'calendar-days', 'Calls'],
+  ['agents', 'bot', 'Agents'], ['tasks', 'list-checks', 'Tasks'], ['items', 'clipboard-list', 'Work items'],
+  ['flows', 'workflow', 'Workflows'], ['discovery', 'calendar-days', 'Calls'],
   ['costs', 'wallet', 'Costs'], ['settings', 'sliders-horizontal', 'Settings']
 ]
 /** The sections that are drawn by a screen of the site, and which one. */
-export const BORROWED = { tasks: 'work', discovery: 'discovery', costs: 'usage' }
+export const BORROWED = { tasks: 'work', items: 'items', flows: 'flows', discovery: 'discovery', costs: 'usage' }
 export const isFacet = name => FACETS.some(([id]) => id === name)
 
 const SPEND_MS = 30000
@@ -23,8 +24,8 @@ const UNITS = { usd: 'USD (API equivalent)', tokens: 'tokens', requests: 'reques
 const MODES = [['ask', 'Ask: every command and change'], ['auto', 'Auto: only risky ones']]
 const DAY = 86400000
 
-// What is open: the project menu of the header, the Start menu, the form that starts a manager, the add forms.
-const state = { picker: false, addingProject: false, start: false, manager: false, adding: false, addDevice: null, deleting: null }
+// What is open: the Start menu, the form that starts a manager, the add forms.
+const state = { start: false, manager: false, adding: false, addDevice: null, deleting: null }
 // When the delete button of a project was pressed once; a second press counts only after a moment, so a double click does not delete.
 let armedAt = 0
 // What the manager form is set to, kept while the page is redrawn.
@@ -39,24 +40,21 @@ const patch = (id, body) => ui.api(`/api/projects/${id}`, { method: 'PATCH', bod
 
 export function setup (helpers) {
   ui = helpers
-  $('project').addEventListener('click', () => { state.picker = !state.picker; state.addingProject = false; renderSwitch() })
   // A click inside a menu may replace the very element that was clicked, so where it came from is read from its path.
   const within = (event, test) => event.composedPath().some(node => node instanceof Element && test(node))
   document.addEventListener('click', event => {
-    if (state.picker && !within(event, node => node.id === 'project-picker')) { state.picker = false; renderSwitch() }
     if (state.start && !within(event, node => node.classList.contains('ws-start-wrap'))) { state.start = false; render() }
   })
   document.addEventListener('keydown', event => {
     if (event.key !== 'Escape') return
     // Said, so that a screen under the menu does not also treat the key as its own.
-    if (state.picker) { event.preventDefault(); state.picker = false; renderSwitch() }
     if (state.start) { event.preventDefault(); state.start = false; render() }
   })
 }
 
 /** Another project was chosen: what was open or typed for the earlier one stays behind. */
 export function reset () {
-  Object.assign(state, { picker: false, addingProject: false, start: false, manager: false, adding: false, addDevice: null, deleting: null })
+  Object.assign(state, { start: false, manager: false, adding: false, addDevice: null, deleting: null })
   Object.assign(draft, { deviceId: null, agent: null, model: null, permission: null, remember: false })
   Object.assign(edit, { projectId: null, deviceId: '', agent: '', model: '', permission: null })
   armedAt = 0
@@ -67,44 +65,6 @@ const agoOf = when => {
   return seconds < 90 ? 'just now' : seconds < 5400 ? `${Math.round(seconds / 60)} min ago` : seconds < 129600 ? `${Math.round(seconds / 3600)} h ago` : `${Math.round(seconds / 86400)} days ago`
 }
 const dollars = value => value === null || value === undefined ? '—' : `$${Number(value).toFixed(value && value < 1 ? 4 : 2)}`
-
-// The menu of the header ---------------------------------------------------------------------------------------
-
-/** The project chosen in the header, and the menu to choose another, to add one, or to see all of them. */
-export function renderSwitch () {
-  const { el, draw } = ui
-  const overview = ui.overview()
-  const chosen = ui.project()
-  const current = overview.projects.find(p => p.id === chosen)
-  const rows = overview.projects.map(p => {
-    const s = projects.summaryOf(p, overview)
-    return [p.id, p.name, p.color, s.working, s.waiting, s.manager?.status ?? null]
-  })
-  draw('ws-switch', [rows, chosen, state.picker, state.addingProject], () => {
-    const button = $('project')
-    button.replaceChildren(current ? projects.swatch(el('span', { class: 'ws-dot' }), current.color) : icon('folder', 14),
-      el('span', { class: 'name' }, current?.name ?? 'All projects'), icon('chevron-down', 12))
-    button.setAttribute('aria-expanded', String(state.picker))
-    const menu = $('project-menu')
-    menu.setAttribute('role', 'menu')
-    menu.hidden = !state.picker
-    const pick = id => () => { state.picker = false; ui.chooseProject(id, id ? ui.facet() : undefined) }
-    const item = (project, label, mark, note, current) => el('button', {
-      type: 'button', class: `row${current ? ' cur' : ''}`, role: 'menuitem', 'data-project': project, onclick: pick(project)
-    }, mark, el('b', {}, label), note && el('small', {}, note))
-    menu.replaceChildren(
-      item('', 'All projects', icon('folder', 16), String(overview.projects.length), !chosen),
-      el('hr'),
-      ...rows.map(([id, name, color, working, waiting, status]) => item(id, name, projects.swatch(el('span', { class: 'ws-dot' }), color),
-        waiting ? `${waiting} waiting` : working ? `${working} working` : projects.managerState({ status }) ?? 'idle', id === chosen)),
-      el('hr'),
-      state.addingProject
-        ? el('div', { class: 'row form' }, projects.addProjectForm(id => { state.picker = false; state.addingProject = false; ui.chooseProject(id, 'overview') }))
-        : el('button', { type: 'button', class: 'row add', onclick: () => { state.addingProject = true; renderSwitch() } },
-          icon('plus', 16), el('b', {}, 'Add project…')))
-    if (state.addingProject) setTimeout(() => menu.querySelector('input')?.focus())
-  })
-}
 
 // The left list ------------------------------------------------------------------------------------------------
 
@@ -134,6 +94,10 @@ function renderNav (project, summary, overview) {
     const label = navOpen ? 'Show icons only' : 'Show names'
     nav.setAttribute('aria-label', `${project.name}, sections`)
     nav.replaceChildren(
+      el('a', {
+        href: '#', class: 'back', 'data-label': 'All projects', 'data-focus': 'all-projects', 'aria-label': 'All projects',
+        onclick: event => { event.preventDefault(); ui.chooseProject('') }
+      }, icon('chevron-left', 17), el('span', { class: 'label' }, 'All projects')),
       el('div', { class: 'title', title: project.name }, letter, el('span', { class: 'name' }, project.name)),
       el('div', { class: 'sub' }, `folder ${project.folder} · ${counts.computers} ${counts.computers === 1 ? 'computer' : 'computers'} · ${summary.repositories.length} ${summary.repositories.length === 1 ? 'repository' : 'repositories'}`),
       ...FACETS.filter(([id]) => id !== 'settings').map(link),
@@ -152,13 +116,16 @@ function renderNav (project, summary, overview) {
 // Shared pieces ------------------------------------------------------------------------------------------------
 
 /** The bar over a section: where we are, and Start. */
-function topBar (project, title, summary) {
+/** Pages that only configure the project. Work is started from the other pages. */
+const CONFIGURES = new Set(['computers', 'settings'])
+
+function topBar (project, title, summary, { start = true } = {}) {
   const { el } = ui
   const startItem = (name, text, note, run) => el('button', { type: 'button', class: 'row', role: 'menuitem', onclick: () => { state.start = false; run() } },
     icon(name, 16), el('div', {}, el('b', {}, text), el('span', { class: 'sub' }, note)))
   return el('div', { class: 'ws-top' },
     el('h1', {}, el('span', { class: 'crumb' }, `${project.name} /`), ` ${title}`), el('span', { class: 'grow' }),
-    el('span', { class: 'ws-start-wrap' },
+    start && el('span', { class: 'ws-start-wrap' },
       el('button', { type: 'button', class: 'ws-start', 'aria-haspopup': 'true', 'aria-expanded': String(state.start),
         onclick: () => { state.start = !state.start; render() } }, icon('play', 14), ' Start ', icon('chevron-down', 12)),
       state.start && el('div', { class: 'menu ws-start-menu', role: 'menu' },
@@ -381,7 +348,6 @@ function computersPage (project, summary, overview) {
     el('p', { class: 'hint' }, 'A project lives in a folder of each computer that works on it: the manager runs there and new repositories are cloned into it.'),
     ...holding.map(device => {
       const mine = { ...summary, repositories: summary.repositories.filter(r => r.device_id === device.id) }
-      const agents = summary.active.filter(a => a.device === device.name).length
       return el('section', { class: 'ws-card' },
         el('h3', {}, el('i', { class: `ws-state ${device.online ? 'on' : ''}` }), device.name, chip(device.online ? 'online' : `offline since ${new Date(device.last_seen_at ?? Date.now()).toLocaleTimeString()}`, device.online ? 'ok' : ''),
           el('span', { class: 'grow' }),
@@ -389,11 +355,9 @@ function computersPage (project, summary, overview) {
         el('div', { class: 'ws-folder' }, el('span', {}, 'Project folder'), el('code', {}, `<working folder>/${project.folder}`)),
         mine.repositories.length ? repositoryList(project, mine) : el('p', { class: 'hint' }, 'No repository of the project here.'),
         el('div', { class: 'ws-row wrap' },
-          summary.manager?.device_id === device.id && chip(`manager ${projects.managerState(summary.manager)}`),
-          agents > 0 && chip(`${agents} ${agents === 1 ? 'agent' : 'agents'} working`),
+          summary.manager?.device_id === device.id && chip('holds the project manager'),
           el('span', { class: 'grow' }),
-          el('button', { class: 'plain', onclick: () => { state.adding = true; state.addDevice = device.id; ui.setFacet('repositories') } }, icon('git-branch', 13), ' Add repository here'),
-          el('button', { class: 'plain', onclick: () => { ui.setFacet('tasks'); setTimeout(() => $('instruction')?.focus(), 500) } }, icon('play', 13), ' New task')))
+          el('button', { class: 'plain', onclick: () => { state.adding = true; state.addDevice = device.id; ui.setFacet('repositories') } }, icon('git-branch', 13), ' Add repository here')))
     })
   ]
 }
@@ -483,7 +447,7 @@ function defaultsCard (project, overview) {
   fill(saved.agent ?? '', saved.model ?? '')
   const form = el('form', { class: 'ws-form' },
     el('div', { class: 'ws-fields' }, el('label', {}, 'Computer', computer), el('label', {}, 'Agent', agent), el('label', {}, 'Model', model), el('label', {}, 'Mode', mode)),
-    el('div', { class: 'ws-row' }, el('span', { class: 'hint' }, 'Used by Start, Project manager. The manager decides questions, plain commands and edits inside the agent\'s own folder; downloads, installs and anything outside come to you, and it never has full access.'),
+    el('div', { class: 'ws-row' }, el('span', { class: 'hint' }, 'The agent that the project manager and the new tasks of this project use unless another is chosen. The manager decides questions, plain commands and edits inside the agent\'s own folder; downloads, installs and anything outside come to you, and it never has full access.'),
       el('span', { class: 'grow' }), el('button', {}, 'Save')))
   form.addEventListener('submit', event => {
     event.preventDefault()
@@ -492,7 +456,7 @@ function defaultsCard (project, overview) {
       edit.projectId = null
     })
   })
-  return el('section', { class: 'ws-card' }, el('h3', {}, 'Project manager'), form)
+  return el('section', { class: 'ws-card' }, el('h3', {}, 'Agent defaults'), form)
 }
 
 function settingsPage (project, summary, overview) {
@@ -552,14 +516,14 @@ export async function render () {
   const shape = {
     overview: [lively, quiet ? summary.manager?.status : summary.manager, overview.tasks.slice(0, 8).map(t => [t.id, t.status, t.pending_approvals]), summary.repositories, spend.get(project.id)],
     repositories: [summary.repositories, overview.everything.filter(r => !r.project_id).map(r => r.id), overview.requests, overview.devices.map(d => [d.id, d.name, d.revoked_at])],
-    computers: [summary.repositories, overview.devices.map(d => [d.id, d.name, d.online, d.revoked_at]), summary.manager?.status, summary.active.map(a => a.id)],
+    computers: [summary.repositories, overview.devices.map(d => [d.id, d.name, d.online, d.revoked_at]), summary.manager?.device_id],
     agents: [lively, quiet ? summary.manager?.status : summary.manager, overview.tasks.slice(0, 12).map(t => [t.id, t.status])],
     settings: [overview.devices.map(d => [d.id, d.name, d.revoked_at, (d.agents ?? []).map(a => [a.id, a.available, a.models])]),
       budgets.list.filter(b => b.scope === 'project_total').map(b => [b.id, b.scope_key, b.amount, b.per_step, b.buckets.map(x => [x.bucket, x.used, x.held])])]
   }[facet]
   draw(`ws-${facet}`, [base, shape, overview.devices.map(d => [d.id, d.online])], () => {
     const page = PAGES[facet](project, summary, overview).filter(Boolean)
-    $('projects').replaceChildren(topBar(project, TITLES[facet], summary), ...page)
+    $('projects').replaceChildren(topBar(project, TITLES[facet], summary, { start: !CONFIGURES.has(facet) }), ...page)
     // The forms of the repositories page are shown open once, when asked for.
     if (facet === 'repositories') { state.adding = false; state.addDevice = null }
   })
