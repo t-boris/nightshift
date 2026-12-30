@@ -15,7 +15,9 @@ export async function reportAgents (pool, deviceId, input) {
     available: a.available === true,
     reason: short(a.reason),
     limited: short(a.limited),
-    checkedAt: short(a.checkedAt, 40)
+    checkedAt: short(a.checkedAt, 40),
+    models: Array.isArray(a.models) ? a.models.slice(0, 40).map(m => short(m, 80)).filter(Boolean) : [],
+    fullAccess: a.fullAccess === true
   }))
   await pool.query('UPDATE device SET agents = $2 WHERE id = $1', [deviceId, JSON.stringify(agents)])
 }

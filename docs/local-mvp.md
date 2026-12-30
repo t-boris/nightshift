@@ -280,6 +280,16 @@ It works in `~/.nightshift/concierge`, takes no task slot and answers outside wo
 it. Commands and file changes that need permission are shown on the site first. Like any agent task, it can read files
 on the computer.
 
+**How much it asks** is set under *Concierge settings* on the site or under *This computer* in the app: which agent is
+the concierge and, for each agent, its model and mode. **Ask** asks about every command and change, **Auto** only about
+risky ones, **Full access** about nothing. Full access works only for an agent allowed on the computer itself
+(`npm run executor -- concierge full-access codex on`). Someone signed in to your account can still instruct the
+concierge and allow its requests one by one.
+
+**Always allow** on a request makes a rule for that computer: the program and what it was asked to do (`brew install`),
+or, for compound commands and programs that run anything, that exact command. Rules are listed with the settings and can
+be removed.
+
 **What leaves the computer:** everything an agent says and does, including what its commands print and the files it
 reads (up to 64 KB for each step), goes to the site and is kept there. It can contain secrets.
 

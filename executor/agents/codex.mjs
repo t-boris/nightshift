@@ -15,7 +15,14 @@ const usageOf = total => total && {
   totalTokens: total.totalTokens
 }
 
-export function createSession ({ cwd, resume, model: chosen, hooks }) {
+// How much Codex may do without the owner: what it asks about, and where it may write.
+const PERMISSIONS = {
+  ask: { approvalPolicy: 'untrusted', sandbox: 'workspace-write' },
+  auto: { approvalPolicy: 'on-request', sandbox: 'workspace-write' },
+  full: { approvalPolicy: 'never', sandbox: 'danger-full-access' }
+}
+
+export function createSession ({ cwd, resume, model: chosen, permission = 'ask', hooks }) {
   let codex
   let threadId
   let turnId
@@ -125,7 +132,7 @@ export function createSession ({ cwd, resume, model: chosen, hooks }) {
         onExit: reason => settle({ status: 'interrupted', reason })
       })
       await codex.initialize()
-      const policy = { cwd, sandbox: 'workspace-write', approvalPolicy: 'untrusted', approvalsReviewer: 'user' }
+      const policy = { cwd, ...PERMISSIONS[permission] ?? PERMISSIONS.ask, approvalsReviewer: 'user' }
       let thread
       if (resume) {
         const resumed = await codex.request('thread/resume', { threadId: resume, ...policy }).catch(() => null)

@@ -33,7 +33,10 @@ const usageOf = result => result?.usage && {
     : {})
 }
 
-export function createSession ({ cwd, resume, model, hooks }) {
+// How much Claude Code may do without the owner. Its questions reach the owner in every mode.
+const PERMISSIONS = { ask: 'default', auto: 'auto', full: 'bypassPermissions' }
+
+export function createSession ({ cwd, resume, model, permission = 'ask', hooks }) {
   let child
   let session = resume ?? null
   let summary = ''
@@ -49,7 +52,7 @@ export function createSession ({ cwd, resume, model, hooks }) {
     resolveRun = null
   }
 
-  async function permission ({ request_id: id, request }) {
+  async function decide ({ request_id: id, request }) {
     const input = request.input ?? {}
     const respond = response => child.write({
       type: 'control_response', response: { subtype: 'success', request_id: id, response }
@@ -82,7 +85,7 @@ export function createSession ({ cwd, resume, model, hooks }) {
   }
 
   function message (m) {
-    if (m.type === 'control_request' && m.request?.subtype === 'can_use_tool') return permission(m)
+    if (m.type === 'control_request' && m.request?.subtype === 'can_use_tool') return decide(m)
     if (m.type === 'system' && m.subtype === 'init') {
       session = m.session_id
       hooks.started(session, session)
@@ -134,7 +137,7 @@ export function createSession ({ cwd, resume, model, hooks }) {
         const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !SESSION_VARIABLES.test(name)))
         child = jsonLines(claudeBinary(), [
           '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
-          '--permission-prompt-tool', 'stdio', '--permission-mode', 'default',
+          '--permission-prompt-tool', 'stdio', '--permission-mode', PERMISSIONS[permission] ?? 'default',
           // No settings file may pre-approve actions, and no MCP server is inherited.
           '--setting-sources', '', '--strict-mcp-config', '--tools', TOOLS,
           ...(resume ? ['--resume', resume] : []),

@@ -38,13 +38,9 @@ export async function say (pool, accountId, taskId, input) {
  */
 export async function talk (pool, accountId, deviceId, requestKey, input) {
   const text = words(input?.text)
-  // Left out, a conversation stays with the agent it was started with.
-  const agent = input?.agent || undefined
-  const model = String(input?.model ?? '').trim()
-  if (model && !/^[\w.:/-]{1,80}$/.test(model)) throw new HttpError(400, 'Unknown model name')
   return transaction(pool, async db => {
     const { rows: [desk] } = await db.query(
-      `SELECT r.id FROM repository r JOIN device d ON d.id = r.device_id
+      `SELECT r.id, d.concierge_settings AS settings FROM repository r JOIN device d ON d.id = r.device_id
        WHERE d.id = $1 AND d.account_id = $2 AND d.revoked_at IS NULL AND r.kind = 'concierge' AND r.removed_at IS NULL
        FOR UPDATE OF r`, [deviceId, accountId])
     if (!desk) throw new HttpError(409, 'This computer offers no concierge: it is forbidden there, or NightShift there has not connected since it was updated')
@@ -52,7 +48,9 @@ export async function talk (pool, accountId, deviceId, requestKey, input) {
       ? { rows: [] }
       : await db.query('SELECT * FROM task WHERE repository_id = $1 AND mode = \'concierge\' ORDER BY number DESC LIMIT 1 FOR UPDATE',
         [desk.id])
-    const data = model ? { model } : {}
+    // The computer's concierge, unless this message names another. Left undecided, the conversation keeps its agent.
+    const agent = input?.agent || desk.settings.agent || undefined
+    const data = {}
     if (!task) {
       const created = await insertTask(db, accountId, requestKey,
         { repositoryId: desk.id, instruction: text, mode: 'concierge', agent, data })

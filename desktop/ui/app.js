@@ -105,6 +105,61 @@ function render () {
   $('concierge').checked = Boolean(s.concierge)
   $('concierge').disabled = !usable
   renderLive(s.running ? liveAgents : [])
+  renderConcierge(tools ?? [])
+}
+
+const MODES = [['ask', 'Ask: every command and change'], ['auto', 'Auto: only risky ones'], ['full', 'Full access: never']]
+let concierge = null
+let conciergeShown = ''
+
+const choice = (label, value, options, onchange) => {
+  const node = el('select', { 'aria-label': label },
+    ...options.map(([id, text, disabled]) => el('option', { value: id, ...(disabled ? { disabled: true } : {}) }, text)))
+  node.value = value
+  node.addEventListener('change', () => onchange(node.value))
+  return node
+}
+
+async function saveSettings (changes) {
+  if (await run(['concierge', 'settings', JSON.stringify(changes)])) await refreshConcierge()
+}
+
+function renderConcierge (tools) {
+  if (!concierge) return
+  const saved = concierge.settings ?? {}
+  const agents = tools.filter(t => t.available)
+  const signature = JSON.stringify([concierge, agents.map(a => [a.id, a.models])])
+  if (signature === conciergeShown) return
+  conciergeShown = signature
+  $('concierge-agent').replaceChildren(...agents.map(a => el('option', { value: a.id }, a.name)))
+  $('concierge-agent').value = saved.agent ?? 'codex'
+  $('concierge-agents').replaceChildren(...agents.map(a => {
+    const full = el('input', { type: 'checkbox' })
+    full.checked = concierge.fullAccess.includes(a.id)
+    full.addEventListener('change', async () => {
+      if (await run(['concierge', 'full-access', a.id, full.checked ? 'on' : 'off'])) await refreshConcierge()
+    })
+    const change = (key, value) => saveSettings({ concierge: { ...saved, [key]: { ...saved[key], [a.id]: value } } })
+    return el('fieldset', {}, el('legend', {}, a.name),
+      a.models?.length
+        ? choice(`Model of ${a.name}`, saved.models?.[a.id] ?? '', [['', 'Default model'], ...a.models.map(m => [m, m])], v => change('models', v))
+        : el('small', {}, 'Its own default model'),
+      choice(`Mode of ${a.name}`, saved.modes?.[a.id] ?? 'ask',
+        MODES.map(([id, text]) => [id, text, id === 'full' && !full.checked]), v => change('modes', v)),
+      el('label', { class: 'check' }, full, ' Allow full access here: any command, without asking'))
+  }))
+  $('rules-block').hidden = !concierge.rules.length
+  $('rules').replaceChildren(...concierge.rules.map(rule => el('li', {},
+    el('code', {}, rule.files ? 'file changes' : `${rule.command}${rule.exact ? '' : ' …'}`),
+    el('button', { class: 'plain', onclick: () => saveSettings({ allowRules: concierge.rules.filter(r => r !== rule) }) }, 'Remove'))))
+}
+
+async function refreshConcierge () {
+  if (!status?.paired) return
+  const result = await cli('concierge', 'settings')
+  if (result.code) return
+  concierge = JSON.parse(result.stdout)
+  conciergeShown = ''
 }
 
 let liveAgents = []
@@ -275,6 +330,7 @@ async function refresh (withTools = false) {
     render()
     $('limits-section').hidden = !status.paired
     if (status.paired && tools && limitsFor !== status.paired.site) await loadLimits()
+    if (status.paired && !concierge) await refreshConcierge()
   } catch (error) {
     say(String(error))
   }
@@ -334,6 +390,9 @@ $('pair-with-code').addEventListener('click', async () => {
   // A revoked pairing is replaced by the new one for the same site.
   if (await run(['pair', $('pair-site').value.trim(), code])) $('pair-code').value = ''
 })
+$('concierge-agent').addEventListener('change', () =>
+  saveSettings({ concierge: { ...concierge?.settings, agent: $('concierge-agent').value } }))
+document.querySelector('[data-show=computer]').addEventListener('click', refreshConcierge)
 $('concierge').addEventListener('change', () => run(['concierge', $('concierge').checked ? 'on' : 'off']))
 $('live-say').addEventListener('submit', async event => {
   event.preventDefault()

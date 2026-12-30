@@ -11,6 +11,47 @@ const CHECK = 'Check that this computer has everything NightShift needs: Node 22
   'Offer to install what is missing.'
 // What the commands of each task printed, fetched once and kept.
 const printed = new Map()
+const MODES = [['ask', 'Ask: every command and change'], ['auto', 'Auto: only risky ones'], ['full', 'Full access: never']]
+let settingsOpen = false
+
+/** Which agent is the concierge, how each one works in that role, and what no longer needs asking. */
+function settings (computer) {
+  const { el, act, api, agentName } = ui
+  const saved = computer.concierge_settings ?? {}
+  const agents = (computer.agents ?? []).filter(a => a.available)
+  const save = body => act(() => api(`/api/devices/${computer.id}/limits`, { method: 'PATCH', body }))
+  const change = (key, id, value) =>
+    save({ concierge: { ...saved, [key]: { ...saved[key], [id]: value } } })
+  const select = (label, value, options, onchange) => {
+    const node = el('select', { 'aria-label': label },
+      options.map(([id, text, disabled]) => el('option', { value: id, disabled }, text)))
+    node.value = value
+    node.addEventListener('change', () => onchange(node.value))
+    return node
+  }
+  const block = el('details', { class: 'settings', open: settingsOpen },
+    el('summary', {}, 'Concierge settings'),
+    el('label', {}, 'Who is the concierge',
+      select('Concierge agent', saved.agent ?? 'codex', agents.map(a => [a.id, agentName(a.id)]),
+        agent => save({ concierge: { ...saved, agent } }))),
+    agents.map(a => el('fieldset', {},
+      el('legend', {}, agentName(a.id)),
+      a.models?.length
+        ? select(`Model of ${agentName(a.id)}`, saved.models?.[a.id] ?? '',
+          [['', 'Default model'], ...a.models.map(m => [m, m])], model => change('models', a.id, model))
+        : el('small', {}, 'Its own default model'),
+      select(`Mode of ${agentName(a.id)}`, saved.modes?.[a.id] ?? 'ask',
+        MODES.map(([id, text]) => [id, text, id === 'full' && !a.fullAccess]), mode => change('modes', a.id, mode)),
+      !a.fullAccess && el('small', { class: 'block' }, 'Full access is first allowed on the computer: NightShift app → This computer.'))),
+    computer.allow_rules?.length > 0 && el('div', {},
+      el('h3', {}, 'Always allowed'),
+      el('ul', {}, computer.allow_rules.map(rule => el('li', {},
+        el('code', {}, rule.files ? 'file changes' : `${rule.command}${rule.exact ? '' : ' …'}`),
+        el('button', { class: 'plain', onclick: () => save({ allowRules: computer.allow_rules.filter(r => r !== rule) }) }, 'Remove'))))),
+    el('small', { class: 'block' }, 'A change applies from the next message to an idle concierge.'))
+  block.addEventListener('toggle', () => { settingsOpen = block.open })
+  return block
+}
 let device = localStorage.getItem(REMEMBERED)
 /** 'concierge', or the id of a task on the chosen computer. */
 let chosen = 'concierge'
@@ -58,7 +99,6 @@ function agentRow (id, title, note, badge, task) {
 function operations (computer, desk, here) {
   const { el, act, api } = ui
   const active = here.filter(c => ACTIVE.includes(c.status) && c.status !== 'cancelling')
-  const agent = (computer.agents ?? []).find(a => a.available)?.id
   const select = () => {
     chosen = 'concierge'
     return ui.refresh().then(() => document.querySelector('#computer-talk textarea')?.focus())
@@ -67,7 +107,7 @@ function operations (computer, desk, here) {
     computer.concierge && !(desk && ACTIVE.includes(desk.status)) && el('button', {
       onclick: () => act(async () => {
         chosen = 'concierge'
-        await post(`/api/computers/${computer.id}/concierge`, { text: CHECK, agent: desk?.agent ?? agent })
+        await post(`/api/computers/${computer.id}/concierge`, { text: CHECK })
       })
     }, 'Start concierge'),
     computer.concierge && el('button', { class: 'plain', onclick: select }, 'Write to concierge'),
@@ -124,7 +164,8 @@ function transcript (task, outputs) {
             if (asked.answers) add('mine', `› ${Object.values(asked.answers).join('\n› ')}`)
           } else if (asked) {
             add('asks', `? Permission to ${asked.kind === 'command' ? `run: ${asked.detail.command}` : 'change files'}` +
-              (asked.decision ? ` — ${asked.decision === 'accept' ? 'allowed' : 'declined'}` : ' — waiting for you'))
+              (asked.detail.byRule ? ' — allowed by your rule'
+                : asked.decision ? ` — ${asked.decision === 'accept' ? 'allowed' : 'declined'}` : ' — waiting for you'))
           }
         }
       }
@@ -154,15 +195,12 @@ function composer (computer, task) {
     rows: 3, maxlength: 20000, required: true, 'data-keep': `say.${computer.id}.${chosen}`,
     'aria-label': 'Message', placeholder: running ? 'Tell it something while it works' : concierge ? 'Ask about this computer, or ask it to do something' : 'Ask for a change to this result'
   })
-  const starting = concierge && !running
-  const agents = (computer.agents ?? []).filter(a => a.available)
-  const agent = starting && el('select', { 'aria-label': 'Agent', 'data-keep': `agent.${computer.id}` }, agents.map(a => el('option', { value: a.id }, agentName(a.id))))
-  if (agent && task) agent.value = fresh ? agents[0]?.id : task.agent
-  const model = starting && el('input', { 'aria-label': 'Model', placeholder: 'model (optional)', maxlength: 80, 'data-keep': `model.${computer.id}` })
+  const who = computer.concierge_settings?.agent ?? task?.agent ?? 'codex'
+  const how = concierge && el('small', {}, `${agentName(who)} · ${computer.concierge_settings?.models?.[who] ?? 'default model'} · ` +
+    `${computer.concierge_settings?.modes?.[who] ?? 'ask'}`)
   const send = text => act(async () => {
     if (concierge) {
-      await post(`/api/computers/${computer.id}/concierge`,
-        { text, agent: agent ? agent.value : undefined, model: model?.value || undefined, fresh })
+      await post(`/api/computers/${computer.id}/concierge`, { text, fresh })
       fresh = false
     } else if (running) await post(`/api/tasks/${task.id}/say`, { text })
     else await post(`/api/tasks/${task.id}/follow-ups`, { instruction: text })
@@ -170,9 +208,9 @@ function composer (computer, task) {
     if (text === input.value) input.value = ''
   })
   const form = el('form', { class: 'composer' }, input,
-    el('div', { class: 'actions' }, agent, model, el('button', {}, 'Send'),
+    el('div', { class: 'actions' }, el('button', {}, 'Send'),
       concierge && task && ended && !fresh && el('button', { type: 'button', class: 'plain', onclick: () => { fresh = true; ui.refresh() } }, 'New conversation'),
-      running && el('button', { type: 'button', class: 'danger', onclick: () => act(() => stop(task)) }, 'Stop agent')))
+      running && el('button', { type: 'button', class: 'danger', onclick: () => act(() => stop(task)) }, 'Stop agent'), how))
   form.addEventListener('submit', event => {
     event.preventDefault()
     send(input.value)
@@ -199,10 +237,12 @@ export async function renderComputers () {
           deviceRow(d, conversations.filter(c => c.device_id === d.id && c.status === 'running').length)))
         : el('p', { class: 'hint' }, 'No computer is paired. Pair one under Tasks.'))
   })
-  draw('computer-agents', [device, chosen, computer?.concierge, computer?.paused, desk && state(desk), tasks.map(t => [t.id, state(t)])], () => {
+  draw('computer-agents', [device, chosen, computer?.concierge, computer?.paused, computer?.concierge_settings, computer?.allow_rules,
+    computer?.agents, desk && state(desk), tasks.map(t => [t.id, state(t)])], () => {
     $('computer-agents').replaceChildren(...(!computer ? [] : [
       el('h2', {}, computer.name),
       operations(computer, desk, here),
+      settings(computer),
       el('h2', {}, 'Agents'),
       el('ul', { class: 'item-list' },
         agentRow('concierge', 'Concierge', 'looks after this computer',
@@ -213,7 +253,7 @@ export async function renderComputers () {
 
   const detail = current && !(chosen === 'concierge' && fresh) ? await api(`/api/tasks/${current.id}`) : null
   const outputs = detail ? await outputsOf(detail) : new Map()
-  draw('computer-talk', [device, chosen, fresh, computer?.concierge, computer?.online, computer?.agents, detail?.status,
+  draw('computer-talk', [device, chosen, fresh, computer?.concierge, computer?.paused, computer?.online, computer?.agents, computer?.concierge_settings, detail?.status,
     detail?.events.length, outputs.size, detail?.messages.length, detail?.approvals.map(a => [a.id, a.status])], () => {
     if (!computer) return $('computer-talk').replaceChildren()
     const off = chosen === 'concierge' && !computer.concierge

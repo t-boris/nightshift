@@ -1,5 +1,5 @@
 // One invocation of the fixed sequence: edit with the chosen agent, run the test command, return the evidence.
-import { PROMPT } from './concierge.mjs'
+import { fullAccessOf, PROMPT } from './concierge.mjs'
 import { record } from './live.mjs'
 import { join } from 'node:path'
 import { AGENTS } from './agents/index.mjs'
@@ -254,12 +254,24 @@ export class Runner {
     })
   }
 
+  /** The mode asked for, as far as this computer allows it. Only a concierge is ever given more than "ask". */
+  #permission () {
+    const { mode, permission } = this.invocation.command
+    if (mode !== 'concierge' || !permission) return 'ask'
+    if (permission === 'full' && !fullAccessOf(this.home).includes(this.#agent)) {
+      this.#emit('progress', { type: 'blocked', text: 'Full access is not allowed on this computer for this agent. Asking instead' })
+      return 'ask'
+    }
+    return permission
+  }
+
   async #edit () {
     const { command } = this.invocation
     const concierge = this.#mode === 'concierge'
     const cwd = concierge ? this.repository.path : this.#worktree.directory
     this.#session = AGENTS[this.#agent].session({
       model: command.model,
+      permission: this.#permission(),
       cwd,
       resume: command.continueFrom?.agent === this.#agent ? command.continueFrom.session : null,
       hooks: {

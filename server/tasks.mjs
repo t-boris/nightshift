@@ -44,6 +44,24 @@ export async function setPriority (pool, accountId, taskId, { priority } = {}) {
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/
 
+export const MODES_OF_PERMISSION = ['ask', 'auto', 'full']
+
+/** Which agent is the concierge, and the model and mode of each agent in that role. */
+function conciergeSettings (input) {
+  const agent = agentId(input?.agent)
+  const perAgent = (values, valid, message) => Object.fromEntries(Object.entries(values ?? {})
+    .filter(([, value]) => value !== '' && value !== null)
+    .map(([id, value]) => {
+      if (!agentId(id) || !valid(value)) throw new HttpError(400, message)
+      return [id, value]
+    }))
+  return {
+    ...(agent ? { agent } : {}),
+    models: perAgent(input?.models, v => typeof v === 'string' && /^[\w.:/-]{1,80}$/.test(v), 'Unknown model name'),
+    modes: perAgent(input?.modes, v => MODES_OF_PERMISSION.includes(v), 'The mode is ask, auto or full')
+  }
+}
+
 /**
  * What the owner allows this computer to do. Stored by the service, so a tightened limit
  * applies before the next assignment whether it was set on the site or on the computer.
@@ -78,6 +96,17 @@ export async function setLimits (pool, accountId, deviceId, input = {}) {
     column('allowed_agents', list && list.map(agentId).filter(Boolean))
   }
   if (input.paused !== undefined) column('paused', Boolean(input.paused))
+  if (input.concierge !== undefined) column('concierge_settings', conciergeSettings(input.concierge))
+  if (input.allowRules !== undefined) {
+    const rules = input.allowRules
+    if (!Array.isArray(rules) || rules.length > 200 ||
+        !rules.every(r => r?.files === true || (typeof r?.command === 'string' && r.command.length <= 500))) {
+      throw new HttpError(400, 'Rules must be a list')
+    }
+    // Rules are made only with "Always allow" on a real request. Here they can only be taken away.
+    set.push(`allow_rules = (SELECT coalesce(jsonb_agg(rule), '[]'::jsonb) FROM jsonb_array_elements(allow_rules) rule
+      WHERE $${values.push(JSON.stringify(rules))}::jsonb @> jsonb_build_array(rule))`)
+  }
   if (!set.length) throw new HttpError(400, 'Nothing to change')
   const done = await pool.query(
     `UPDATE device SET ${set.join(', ')} WHERE id = $1 AND account_id = $2 AND revoked_at IS NULL`, values)
@@ -235,7 +264,7 @@ function answersTo (detail, answers) {
 }
 
 /** Resolve one approval once, for the current attempt only. The first answer wins. */
-export async function answerApproval (pool, accountId, approvalId, { decision, revision, answers } = {}) {
+export async function answerApproval (pool, accountId, approvalId, { decision, revision, answers, always } = {}) {
   if (decision !== 'accept' && decision !== 'decline') throw new HttpError(400, 'Decision must be accept or decline')
   return transaction(pool, async db => {
     const { rows: [approval] } = await db.query(
@@ -255,6 +284,11 @@ export async function answerApproval (pool, accountId, approvalId, { decision, r
       throw new HttpError(409, 'This question is no longer open')
     }
     const given = approval.kind === 'question' && decision === 'accept' ? answersTo(approval.detail, answers) : null
+    // "Always allow" keeps the rule that was shown with the request, never one sent by the browser.
+    if (always === true && decision === 'accept' && approval.detail.always) {
+      await db.query(`UPDATE device SET allow_rules = allow_rules || $2::jsonb
+        WHERE id = $1 AND NOT allow_rules @> $2::jsonb`, [approval.device_id, JSON.stringify([approval.detail.always])])
+    }
     await db.query('UPDATE approval SET status = \'answered\', decision = $2, answers = $3, answered_at = now() WHERE id = $1',
       [approvalId, decision, given])
     await appendCommand(db, approval.device_id, approval.attempt_id, {
@@ -336,7 +370,7 @@ export async function removeRepository (pool, deviceId, repositoryId) {
 export async function overview (pool, accountId) {
   const [devices, repositories, tasks, active, concierges, conversations] = await Promise.all([
     // Presence comes from the database, so the answer is the same whichever instance holds the connection.
-    pool.query(`SELECT id, name, platform, created_at, revoked_at, last_seen_at, transport, agents,
+    pool.query(`SELECT id, name, platform, created_at, revoked_at, last_seen_at, transport, agents, concierge_settings, allow_rules,
                   accepting_work AS accepting, slots, hours_from, hours_to, hours_zone, allowed_agents, paused,
                   (SELECT count(*)::int FROM attempt a WHERE a.device_id = device.id AND a.state = 'open') AS load, (revoked_at IS NULL AND coalesce(connected_until > now(), false)) AS online
                 FROM device WHERE account_id = $1 ORDER BY created_at DESC`, [accountId]),

@@ -121,3 +121,67 @@ test('forbidding the concierge on the computer withdraws it', async () => {
   assert.equal((await service.overview()).devices[0].concierge, false)
   assert.equal((await talk('concierge-gone', { text: 'still there?' })).status, 409)
 })
+
+test('a concierge works as the owner set it up, and full access needs the computer to allow it', async () => {
+  assert.equal((await executor.cli('concierge', 'on')).code, 0)
+  await until(async () => (await service.overview()).devices[0].concierge, 'the concierge', 30000)
+  const set = body => service.call(`/api/devices/${deviceId}/limits`, { method: 'PATCH', body })
+  assert.equal((await set({ concierge: { modes: { codex: 'everything' } } })).status, 400)
+  assert.equal((await set({ concierge: { agent: 'codex', models: { codex: 'gpt-5.4-mini' }, modes: { codex: 'full' } } })).status, 200)
+  const device = () => service.overview().then(o => o.devices[0])
+  assert.equal((await device()).agents.find(a => a.id === 'codex').fullAccess, false)
+
+  // Not allowed here: it asks, and says why.
+  const first = await talk('concierge-mode-1', { text: 'check the computer', fresh: true })
+  const asked = await until(async () => (await service.task(first.body.id)).approvals.find(a => a.status === 'pending'), 'a request', 30000)
+  assert.match(JSON.stringify((await service.task(first.body.id)).events), /Full access is not allowed on this computer/)
+  // node runs whatever it is given, so only that very command can be allowed for good.
+  assert.deepEqual(asked.detail.always, { command: 'node --test', exact: true })
+  await service.call(`/api/approvals/${asked.id}`, { method: 'POST', body: { decision: 'accept', revision: asked.revision } })
+  await ended(first.body.id)
+
+  assert.equal((await executor.cli('concierge', 'full-access', 'codex', 'on')).code, 0)
+  assert.equal((await device()).agents.find(a => a.id === 'codex').fullAccess, true)
+  assert.deepEqual((await device()).agents.find(a => a.id === 'codex').models, ['gpt-5.4', 'gpt-5.4-mini'])
+})
+
+test('always allow keeps the rule shown, and the same command is not asked again', async () => {
+  const ask = async key => {
+    const { body: { id } } = await talk(key, { text: 'install the tool', fresh: true })
+    return id
+  }
+  const first = await ask('concierge-rule-1')
+  const asked = await until(async () => (await service.task(first)).approvals.find(a => a.status === 'pending'), 'a request', 30000)
+  assert.deepEqual(asked.detail.always, { command: 'brew install' })
+  await service.call(`/api/approvals/${asked.id}`, { method: 'POST', body: { decision: 'accept', revision: asked.revision, always: true } })
+  await ended(first)
+  assert.deepEqual((await service.overview()).devices[0].allow_rules, [{ command: 'brew install' }])
+
+  const second = await ask('concierge-rule-2')
+  const task = await ended(second)
+  assert.equal(task.status, 'succeeded', task.status_reason)
+  assert.equal(task.approvals[0].detail.byRule, true)
+  assert.equal((await service.call(`/api/devices/${deviceId}/limits`, { method: 'PATCH', body: { allowRules: [] } })).status, 200)
+  assert.deepEqual((await service.overview()).devices[0].allow_rules, [])
+})
+
+test('the mode chosen for Claude Code reaches it', async () => {
+  const set = modes => service.call(`/api/devices/${deviceId}/limits`, { method: 'PATCH', body: { concierge: { agent: 'claude', modes } } })
+  const modeOf = async key => {
+    const { body: { id } } = await talk(key, { text: 'mode', fresh: true })
+    return JSON.stringify((await ended(id)).events).match(/Permission mode: (\w+)/)?.[1]
+  }
+  assert.equal((await executor.cli('concierge', 'full-access', 'claude', 'on')).code, 0)
+  for (const [mode, expected] of [['ask', 'default'], ['auto', 'auto'], ['full', 'bypassPermissions']]) {
+    assert.equal((await set({ claude: mode })).status, 200)
+    assert.equal(await modeOf(`concierge-claude-${mode}`), expected)
+  }
+  assert.equal((await executor.cli('concierge', 'full-access', 'claude', 'off')).code, 0)
+  assert.equal(await modeOf('concierge-claude-forbidden'), 'default')
+})
+
+test('rules can be removed from the site but not invented there', async () => {
+  const set = body => service.call(`/api/devices/${deviceId}/limits`, { method: 'PATCH', body })
+  assert.equal((await set({ allowRules: [{ command: 'brew install' }] })).status, 200)
+  assert.deepEqual((await service.overview()).devices[0].allow_rules, [])
+})
