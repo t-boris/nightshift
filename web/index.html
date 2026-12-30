@@ -44,35 +44,39 @@
   <div id="stage">
   <nav id="project-nav" aria-label="Project" hidden></nav>
   <main id="login" hidden>
-    <section id="setup-intro" hidden>
-      <h2>Create the first account</h2>
-      <p>Enter the one-time setup secret. A local installation prints it in its log. For a new one run
-        <code>node scripts/setup-secret.mjs</code> with the database of this installation.</p>
-    </section>
-    <section id="invite-intro" hidden>
-      <h2>Create your account</h2>
-      <p>You have an invitation. It works once.</p>
-    </section>
+    <div class="login-card">
+      <header class="login-head">
+        <img src="/icons/app-192.png" alt="" width="48" height="48">
+        <h2 id="login-title">Sign in to NightShift</h2>
+        <p id="login-lead">Your agents, on your own computers.</p>
+      </header>
 
-    <form id="signin-form">
-      <h2>Sign in</h2>
-      <label>Email <input id="signin-email" type="email" required autocomplete="username"></label>
-      <label>Password <input id="signin-password" type="password" required autocomplete="current-password"></label>
-      <button>Sign in</button>
-    </form>
+      <p id="setup-intro" class="login-note" hidden>Enter the one-time setup secret. A local installation prints it in
+        its log. For a new one run <code>node scripts/setup-secret.mjs</code> with the database of this installation.</p>
+      <p id="invite-intro" class="login-note" hidden>Enter your invitation, then continue with a provider or set a password. It works once.</p>
 
-    <form id="register-form" hidden>
-      <label id="grant-label"><span id="grant-name">Setup secret</span>
-        <input id="grant" type="password" required autocomplete="off"></label>
-      <label>Name <input id="register-name" required maxlength="100" autocomplete="name"></label>
-      <label>Email <input id="register-email" type="email" required autocomplete="username"></label>
-      <label>Password <input id="register-password" type="password" required minlength="10" autocomplete="new-password"></label>
-      <button>Create account</button>
-    </form>
+      <label id="grant-label" hidden><span id="grant-name">Setup secret</span>
+        <input id="grant" type="password" autocomplete="off"></label>
 
-    <div id="providers" class="actions"></div>
-    <p><button id="have-invitation" class="plain">I have an invitation</button></p>
-    <p id="login-error" class="error" role="alert"></p>
+      <div id="providers"></div>
+      <div id="login-or" class="login-or" hidden><span id="login-or-text">or</span></div>
+
+      <form id="signin-form">
+        <label>Email <input id="signin-email" type="email" required autocomplete="username"></label>
+        <label>Password <input id="signin-password" type="password" required autocomplete="current-password"></label>
+        <button>Sign in</button>
+      </form>
+
+      <form id="register-form" hidden>
+        <label>Name <input id="register-name" required maxlength="100" autocomplete="name"></label>
+        <label>Email <input id="register-email" type="email" required autocomplete="username"></label>
+        <label>Password <input id="register-password" type="password" required minlength="10" autocomplete="new-password"></label>
+        <button>Create account</button>
+      </form>
+
+      <p id="login-error" class="error" role="alert"></p>
+      <button id="have-invitation" class="login-switch">I have an invitation</button>
+    </div>
   </main>
 
   <main id="pair-approval" hidden></main>

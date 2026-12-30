@@ -2,7 +2,7 @@
 
 [Implementation plan](backlog.md) · [Design gallery](gallery.html) · [Executor transport](executor-protocol.md) · [Протокол на русском](executor-protocol.ru.md)
 
-**Current state.** The repository runs the [local MVP](local-mvp.md) and the same service on Vercel with Neon at [nightshift-wheat-theta.vercel.app](https://nightshift-wheat-theta.vercel.app). The design gallery is local only.
+**Current state.** The repository runs the [local MVP](local-mvp.md) and the same service on Vercel with Neon at [nightshiftdev.app](https://nightshiftdev.app) (the `PUBLIC_URL` of production; the service refuses every other host, the old `nightshift-wheat-theta.vercel.app` included). The design gallery is local only.
 
 ## Releasing to Vercel
 

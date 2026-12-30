@@ -3,7 +3,7 @@
   --bg: #1e1e1e; --bg-side: #252526; --bg-input: #3c3c3c; --bg-hover: #2a2d2e; --bg-active: #37373d; --bg-banner: #1b1b1f;
   --text: #d4d4d4; --dim: #808080; --bright: #fff; --line: #3c3c3c; --accent: #569cd6; --blue: #569cd6; --badge: #007acc;
   --on-accent: #fff; --selection: #264f78; --green: #4ec9b0; --orange: #ce9178; --yellow: #dcdcaa; --purple: #c586c0;
-  --red: #f44747; --cyan: #9cdcfe; --see-through: 30%;
+  --red: #f44747; --cyan: #9cdcfe; --see-through: 45%;
   --muted: var(--dim); --warn: var(--orange); --bad: var(--red); --good: var(--green);
   --mono: 'SF Mono', ui-monospace, Menlo, Monaco, monospace;
   --solid: calc(100% - var(--see-through));
@@ -341,12 +341,47 @@ strong.code { font: 600 1.3rem var(--mono); letter-spacing: .15em; color: var(--
 .item-list li > div { flex: 1; min-width: 0; }
 .item-list li select { width: auto; margin: 0; }
 #usage > table { width: 100%; }
-#usage > section, #spending > section, #account > section, #pair-approval > section, #login > * {
+#usage > section, #spending > section, #account > section, #pair-approval > section {
   padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: color-mix(in srgb, var(--bg-side) 92%, transparent); overflow-x: auto;
 }
-#login, #account, #pair-approval { width: 100%; max-width: 34rem; margin: 0 auto; padding-top: 28px; }
-#login > form, #login > section { margin-bottom: 12px; }
-#login > #providers, #login > p { padding: 0; border: 0; background: none; }
+#account, #pair-approval { width: 100%; max-width: 34rem; margin: 0 auto; padding-top: 28px; }
+
+/* Sign in: one card in the middle, the providers first, the password below. */
+#login { display: flex; width: 100%; padding: 24px 16px; overflow-y: auto; }
+.login-card {
+  display: flex; flex-direction: column; gap: 14px; width: 100%; max-width: 380px; margin: auto; padding: 32px 30px 24px;
+  border: 1px solid var(--line); border-radius: 16px; background: color-mix(in srgb, var(--bg-side) 94%, transparent);
+  box-shadow: 0 18px 50px rgb(0 0 0 / .35);
+}
+.login-head { display: block; height: auto; padding: 0; border: 0; background: none; box-shadow: none; text-align: center; }
+.login-head img { display: block; margin: 0 auto 14px; border-radius: 12px; }
+.login-head h2 { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -.01em; }
+.login-head p { margin: 6px 0 0; color: var(--dim); font-size: 13px; }
+.login-note { margin: 0; color: var(--dim); font-size: 12px; text-align: center; }
+#providers { display: flex; flex-direction: column; gap: 10px; }
+#providers:empty { display: none; }
+.provider {
+  display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; height: 42px; padding: 0 14px;
+  border-radius: 9px; font-size: 14px; font-weight: 500; transition: filter .12s, transform .06s, box-shadow .12s;
+}
+.provider .mark { display: inline-flex; }
+.provider:hover { filter: none; box-shadow: 0 2px 10px rgb(0 0 0 / .28); }
+.provider:active { transform: translateY(1px); }
+.provider.google { border-color: #dadce0; background: #fff; color: #1f1f1f; }
+.provider.google:hover { background: #f6f8fc; }
+.provider.github { border-color: #3d444d; background: #24292f; color: #fff; }
+.provider.github:hover { background: #2f363d; }
+.login-or { display: flex; align-items: center; gap: 12px; color: var(--dim); font-size: 11px; text-transform: uppercase; letter-spacing: .08em; }
+.login-or::before, .login-or::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+.login-card form { display: flex; flex-direction: column; gap: 12px; }
+.login-or { white-space: nowrap; }
+.login-card label { margin: 0; font-size: 12px; }
+.login-card input { margin-top: 5px; padding: 10px 12px; border-radius: 9px; font-size: 14px; }
+.login-card form > button { height: 42px; margin-top: 2px; border-radius: 9px; font-size: 14px; }
+.login-card .error { margin: 0; text-align: center; }
+.login-card .error:empty { display: none; }
+.login-switch { align-self: center; padding: 2px 6px; border: 0; background: none; color: var(--blue); font-size: 12px; font-weight: 400; }
+.login-switch:hover { filter: none; text-decoration: underline; }
 #page-error { flex: none; margin: 0; padding: 6px 12px; background: var(--bg-banner); border-bottom: 1px solid var(--line); }
 
 /* Narrow windows drop the right pane under the middle one; phones become one column. */
