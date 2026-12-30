@@ -460,6 +460,28 @@ strong.code { font: 600 1.3rem var(--mono); letter-spacing: .15em; color: var(--
   #status-bar { position: sticky; bottom: 0; }
 }
 
+/* Keep every destination and the project's name visible on small phones. */
+@media (max-width: 540px) {
+  body > header { flex-wrap: wrap; height: auto; min-height: 47px; padding: 5px 8px; gap: 4px; }
+  #project-context { flex: 1; max-width: none; padding-left: 6px; }
+  #project-context:not([hidden]) + .spacer { display: none; }
+  #views { order: 1; flex: 0 0 100%; justify-content: space-between; }
+  #views .tool { flex: 1; }
+  body > header .tool { min-width: 36px; height: 36px; }
+  .ws-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ws-tabs button { justify-content: center; }
+}
+
+/* Stack a repository's figures together. Keep the column headers for readers. */
+@media (max-width: 600px) {
+  .ws-costs { display: block; }
+  .ws-costs tr:first-child { display: block; position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .ws-costs tr:not(:first-child) { display: block; padding: 8px 0; border-top: 1px solid var(--line); }
+  .ws-card .ws-costs tr td { display: flex; justify-content: space-between; gap: 10px; border: 0; padding: 3px 0; font-variant-numeric: tabular-nums; text-align: right; }
+  .ws-costs td::before { content: attr(data-label); flex: none; font-weight: 400; color: var(--dim); }
+  .ws-costs td:first-child { font-weight: 600; color: var(--bright); }
+}
+
 /* What waits for the owner */
 #open-inbox { position: relative; }
 #inbox-count { position: absolute; top: 0; right: 0; min-width: 15px; padding: 0 4px; border-radius: 8px; background: #E5484D; color: #fff; font-size: 10px; line-height: 15px; text-align: center; }

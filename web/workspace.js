@@ -407,13 +407,13 @@ function spendCard (project) {
   const rows = costs.projectId === project.id ? costs.totals : []
   const priced = rows.filter(t => t.usd !== null)
   const sum = key => rows.reduce((total, t) => total + (t[key] ?? 0), 0)
+  const columns = ['Repository', 'Attempts', 'API equivalent (estimate)', 'Tokens', 'Run time']
+  const cells = values => values.map((value, i) => el('td', { 'data-label': columns[i] }, String(value)))
   return el('section', { class: 'ws-card' }, el('h3', {}, 'Spend so far'),
-    rows.length ? el('table', {},
-      el('tr', {}, ['Repository', 'Attempts', 'API equivalent (estimate)', 'Tokens', 'Run time'].map(h => el('th', {}, h))),
-      rows.map(t => el('tr', {}, [t.key, t.attempts, `${dollars(t.usd)}${t.unpriced ? ` (${t.unpriced} unpriced)` : ''}`, tokens(t.totalTokens), runTime(t.seconds)]
-        .map(v => el('td', {}, String(v))))),
-      el('tr', { class: 'total' }, [el('td', {}, 'All'), ...[sum('attempts'), dollars(priced.length ? priced.reduce((total, t) => total + t.usd, 0) : null), tokens(sum('totalTokens')), runTime(sum('seconds'))]
-        .map(v => el('td', {}, String(v)))]))
+    rows.length ? el('table', { class: 'ws-costs' },
+      el('tr', {}, columns.map(h => el('th', { scope: 'col' }, h))),
+      rows.map(t => el('tr', {}, cells([t.key, t.attempts, `${dollars(t.usd)}${t.unpriced ? ` (${t.unpriced} unpriced)` : ''}`, tokens(t.totalTokens), runTime(t.seconds)]))),
+      el('tr', { class: 'total' }, cells(['All', sum('attempts'), dollars(priced.length ? priced.reduce((total, t) => total + t.usd, 0) : null), tokens(sum('totalTokens')), runTime(sum('seconds'))])))
       : el('p', { class: 'hint' }, 'Nothing has been spent on this project yet.'),
     el('p', { class: 'hint' }, 'A total counts only attempts that reported a reading. The costs of every project together are under Usage at the top of the site.'))
 }
