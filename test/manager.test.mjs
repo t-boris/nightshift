@@ -90,7 +90,7 @@ test('a request goes straight to the owner while the project has no manager', as
 })
 
 test('a manager is launched for a project of the owner, once, and works in the folder of the project', async () => {
-  assert.equal((await talk('manager-bad', { manager: { project: 'prj_nothing' } })).status, 400)
+  assert.deepEqual(await talk('manager-bad', { manager: { project: 'prj_nothing' } }).then(r => [r.status, r.body]), [404, { error: 'Unknown project' }])
   const started = await talk('manager-1', { manager: { project: projectId }, agent: 'claude' })
   assert.equal(started.status, 201, JSON.stringify(started.body))
   manager = started.body.id

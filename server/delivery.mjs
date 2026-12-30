@@ -44,8 +44,8 @@ export async function review (pool, accountId, taskId, input) {
       if (risk.level === 'high' && !note) throw new HttpError(400, 'A high risk change needs a note on what you checked')
     }
     await db.query(
-      `INSERT INTO review (id, task_id, attempt_id, head_commit, base_commit, verdict, note, risk)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, [newId('rev'), taskId, attempt.id, head, base, verdict, note, risk])
+      `INSERT INTO review (id, task_id, attempt_id, head_commit, base_commit, verdict, note, risk, reviewer_account)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, [newId('rev'), taskId, attempt.id, head, base, verdict, note, risk, accountId])
     return { verdict, risk }
   })
 }

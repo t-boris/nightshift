@@ -54,11 +54,15 @@ export async function asking (pool, accountId) {
 export async function answerFromComputer (pool, deviceId, id, input) {
   const { rows: [found] } = await pool.query('SELECT account_id FROM call_notice WHERE id = $1 AND device_id = $2', [id, deviceId])
   if (!found) throw new HttpError(404, 'This computer asked no such question')
-  return answer(pool, found.account_id, id, { action: input?.action })
+  return answer(pool, found.account_id, id, { action: input?.action }, 'computer')
 }
 
-/** The owner answers: record it (in a project or outside of projects) or not. */
-export async function answer (pool, accountId, id, input) {
+/**
+ * The owner answers: record it (in a project or outside of projects) or not. On the site the answer names the person
+ * signed in; on the computer it names the computer it was given on, whoever sat at it.
+ */
+export async function answer (pool, accountId, id, input, on = 'site') {
+  const by = on === 'site' ? accountId : null
   if (!['record', 'decline'].includes(input?.action)) throw new HttpError(400, 'Choose record or decline')
   return transaction(pool, async db => {
     const { rows: [found] } = await db.query(
@@ -67,14 +71,16 @@ export async function answer (pool, accountId, id, input) {
     if (!found) throw new HttpError(404, 'Unknown call')
     if (found.state !== 'asking') throw new HttpError(409, found.state === 'expired' ? 'The question is too old: the call is probably over' : 'It was answered already')
     if (input.action === 'decline') {
-      await db.query(`UPDATE call_notice SET state = 'declined', answered_at = now() WHERE id = $1`, [id])
+      await db.query(`UPDATE call_notice SET state = 'declined', answered_at = now(), answered_on = $2, answered_account = $3 WHERE id = $1`,
+        [id, on, by])
       return { id, state: 'declined' }
     }
     const when = new Date().toLocaleString('sv-SE', { dateStyle: 'short', timeStyle: 'short' }).replace(',', '')
     const made = await createSpace(db, accountId, {
       title: `Call ${found.apps[0]} ${when}`, projectId: input.projectId || null, venue: found.venue, startsAt: new Date().toISOString()
     })
-    await db.query(`UPDATE call_notice SET state = 'accepted', answered_at = now(), discovery_id = $2 WHERE id = $1`, [id, made.id])
+    await db.query(`UPDATE call_notice SET state = 'accepted', answered_at = now(), discovery_id = $2, answered_on = $3, answered_account = $4
+      WHERE id = $1`, [id, made.id, on, by])
     return { id, state: 'accepted', discoveryId: made.id }
   })
 }

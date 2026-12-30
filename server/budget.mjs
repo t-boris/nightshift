@@ -1,11 +1,14 @@
 // Limits that are reserved before a step starts and settled from its real use (F29).
 import { newId } from '../shared/protocol.mjs'
+import { person, record } from './activity.mjs'
 import { transaction } from './db.mjs'
 import { HttpError } from './errors.mjs'
 import { ownedProject } from './projects.mjs'
 
 // `project` is one repository folder, as it always was; `project_total` is every repository of one project together.
 const SCOPES = ['task', 'run', 'day', 'project', 'project_total']
+// The kind of thing the key of each scope names: a task, a run, a repository folder or a project. A day names none.
+export const SCOPE_KINDS = { task: 'task', run: 'run', project: 'repository', project_total: 'project' }
 const WORDS = { project: 'folder', project_total: 'project' }
 const METRICS = { usd: 'USD', tokens: 'tokens', requests: 'requests', seconds: 'seconds', repairs: 'repair attempts' }
 const WARN_AT = 0.8
@@ -117,20 +120,32 @@ export async function createBudget (pool, accountId, input = {}) {
   // A limit names a project of its own, or none to count each project on its own.
   const scopeKey = input.scope === 'project_total' ? await ownedProject(pool, accountId, input.scopeKey || undefined) : input.scopeKey || null
   const id = newId('bud')
-  await pool.query(
-    `INSERT INTO budget (id, account_id, scope, scope_key, metric, amount, per_step) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-    [id, accountId, input.scope, scopeKey, input.metric, amount, perStep])
-  return { id }
+  return transaction(pool, async db => {
+    await db.query(
+      `INSERT INTO budget (id, account_id, scope, scope_key, metric, amount, per_step) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+      [id, accountId, input.scope, scopeKey, input.metric, amount, perStep])
+    await record(db, {
+      owner: accountId, by: person(accountId), subject: 'budget', id, action: 'create',
+      detail: { scope: input.scope, scopeKey, metric: input.metric, amount, perStep }
+    })
+    return { id }
+  })
 }
 
 /** Change or remove a limit. Waiting steps are looked at again against the new value. */
 export async function changeBudget (pool, accountId, id, { amount, remove } = {}) {
   if (!remove && !(Number(amount) >= 0)) throw new HttpError(400, 'A limit is required')
-  const done = await transaction(pool, db => db.query(
-    `UPDATE budget SET amount = coalesce($3, amount), removed_at = CASE WHEN $4 THEN now() ELSE removed_at END
-     WHERE id = $1 AND account_id = $2 AND removed_at IS NULL`, [id, accountId, remove ? null : Number(amount), Boolean(remove)]))
-  if (!done.rowCount) throw new HttpError(404, 'Unknown limit')
-  return { id }
+  return transaction(pool, async db => {
+    const done = await db.query(
+      `UPDATE budget SET amount = coalesce($3, amount), removed_at = CASE WHEN $4 THEN now() ELSE removed_at END
+       WHERE id = $1 AND account_id = $2 AND removed_at IS NULL`, [id, accountId, remove ? null : Number(amount), Boolean(remove)])
+    if (!done.rowCount) throw new HttpError(404, 'Unknown limit')
+    await record(db, {
+      owner: accountId, by: person(accountId), subject: 'budget', id, action: remove ? 'remove' : 'change',
+      detail: remove ? {} : { amount: Number(amount) }
+    })
+    return { id }
+  })
 }
 
 export async function listBudgets (pool, accountId) {

@@ -153,7 +153,7 @@ test('what a project manager is launched with is kept with the project, checked,
   // A manager may work with full access, a computer must be the owner's, a model name must be a name.
   assert.equal((await save({ deviceId: device, agent: 'claude', model: 'claude-sonnet-5-5', permission: 'full' })).status, 200)
   assert.equal((await save({ permission: 'everything' })).status, 400)
-  assert.equal((await save({ deviceId: 'dev_nobody' })).status, 400)
+  assert.deepEqual(await save({ deviceId: 'dev_nobody' }).then(r => [r.status, r.body]), [404, { error: 'Unknown computer' }])
   assert.equal((await save({ model: 'a model; rm -rf /' })).status, 400)
   assert.equal((await save({ agent: 'Not An Agent' })).status, 400)
   assert.equal((await save('text')).status, 400)

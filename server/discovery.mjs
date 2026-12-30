@@ -1,9 +1,10 @@
 // Discovery before a project (F39), transcripts of recordings (F44, F46) and requirements a local agent
 // proposes from them (F42). The service holds text and metadata only: a recording never reaches it.
 import { newId, sha256 } from '../shared/protocol.mjs'
+import { person, record } from './activity.mjs'
 import { transaction } from './db.mjs'
 import { HttpError } from './errors.mjs'
-import { create as createProject, ownedProject } from './projects.mjs'
+import { insertProject, ownedProject } from './projects.mjs'
 import { price } from './pricing.mjs'
 
 const AGENTS = ['claude', 'codex', 'copilot', 'antigravity', 'cline']
@@ -89,6 +90,9 @@ export async function updateSpace (pool, accountId, id, input) {
     await db.query(
       'UPDATE discovery SET title = $2, starts_at = $3, planned_minutes = $4, venue = $5, project_id = $6 WHERE id = $1',
       [id, title, startsAt, minutes, venue, projectId])
+    // Only which fields changed: a place of a call can be a link that lets anyone in.
+    const changed = ['title', 'startsAt', 'minutes', 'venue', 'projectId'].filter(has)
+    await record(db, { owner: accountId, by: person(accountId), subject: 'discovery', id, action: 'change', detail: { changed } })
     return { id }
   })
 }
@@ -114,6 +118,7 @@ export async function removeSpace (pool, accountId, id) {
     await db.query('DELETE FROM candidate WHERE discovery_id = $1 AND work_item_id IS NULL', [id])
     await db.query(`UPDATE candidate SET citations = '[]'::jsonb WHERE discovery_id = $1`, [id])
     await db.query('UPDATE discovery SET removed_at = now() WHERE id = $1', [id])
+    await record(db, { owner: accountId, by: person(accountId), subject: 'discovery', id, action: 'remove' })
     return { id }
   })
 }
@@ -124,7 +129,7 @@ export async function startProject (pool, accountId, id, input) {
     const found = await space(db, accountId, id, true)
     if (found.project_id) throw new HttpError(409, 'It already belongs to a project')
     const name = input?.name === undefined ? found.title.slice(0, 80) : input.name
-    const { id: projectId } = await createProject(db, accountId, { name })
+    const { id: projectId } = await insertProject(db, accountId, { name })
     await db.query('UPDATE discovery SET project_id = $2 WHERE id = $1', [id, projectId])
     return { id, projectId }
   })
@@ -241,7 +246,8 @@ export async function addNote (pool, accountId, spaceId, input) {
   return transaction(pool, async db => {
     await space(db, accountId, spaceId)
     const id = newId('src')
-    await db.query(`INSERT INTO source (id, discovery_id, kind, title) VALUES ($1,$2,'note',$3)`, [id, spaceId, title])
+    await db.query(`INSERT INTO source (id, discovery_id, kind, title, author_account) VALUES ($1,$2,'note',$3,$4)`,
+      [id, spaceId, title, accountId])
     await addPassages(db, id, paragraphs.map(body => ({ body })))
     return { id }
   })
@@ -275,6 +281,7 @@ export async function revoke (pool, accountId, sourceId) {
     await ownedSource(db, accountId, sourceId)
     await db.query('UPDATE source SET revoked_at = coalesce(revoked_at, now()) WHERE id = $1', [sourceId])
     await db.query(`UPDATE analysis SET state = 'failed', note = 'The source was withdrawn' WHERE source_id = $1 AND state IN ('queued','running')`, [sourceId])
+    await record(db, { owner: accountId, by: person(accountId), subject: 'source', id: sourceId, action: 'revoke' })
     return { id: sourceId }
   })
 }
@@ -294,8 +301,8 @@ export async function addCandidate (pool, accountId, spaceId, input) {
        WHERE p.id = ANY($1) AND s.discovery_id = $2 AND s.revoked_at IS NULL`, [ids, spaceId])
     if (rows.length !== new Set(ids).size) throw new HttpError(400, 'A cited passage is not in this space')
     const id = newId('cand')
-    await db.query(`INSERT INTO candidate (id, discovery_id, kind, body, origin, citations) VALUES ($1,$2,$3,$4,'owner',$5)`,
-      [id, spaceId, kind, body, JSON.stringify(rows.map(quote))])
+    await db.query(`INSERT INTO candidate (id, discovery_id, kind, body, origin, citations, author_account) VALUES ($1,$2,$3,$4,'owner',$5,$6)`,
+      [id, spaceId, kind, body, JSON.stringify(rows.map(quote)), accountId])
     return { id }
   })
 }
@@ -312,6 +319,10 @@ export async function decide (pool, accountId, candidateId, input) {
     if (!STATUSES.includes(status)) throw new HttpError(400, `Status is one of: ${STATUSES.join(', ')}`)
     const body = input?.body === undefined ? candidate.body : required(input.body, 'Text', 2000)
     await db.query('UPDATE candidate SET status = $2, body = $3, updated_at = now() WHERE id = $1', [candidateId, status, body])
+    await record(db, {
+      owner: accountId, by: person(accountId), subject: 'candidate', id: candidateId, action: 'decide',
+      detail: { status, ...(body !== candidate.body ? { edited: true } : {}) }
+    })
     return { id: candidateId, status }
   })
 }
@@ -346,8 +357,9 @@ export async function promote (pool, accountId, spaceId, input) {
           [newId('crit'), id, ++position, candidate.body])
       } else {
         const noteKind = candidate.kind === 'decision' ? 'decision' : 'question'
-        await db.query('INSERT INTO work_note (id, work_item_id, kind, body) VALUES ($1,$2,$3,$4)',
-          [newId('note'), id, noteKind, candidate.body])
+        // Written down by the person who made the work item of the call.
+        await db.query('INSERT INTO work_note (id, work_item_id, kind, body, author_account) VALUES ($1,$2,$3,$4,$5)',
+          [newId('note'), id, noteKind, candidate.body, accountId])
       }
       await db.query('UPDATE candidate SET work_item_id = $2, updated_at = now() WHERE id = $1', [candidate.id, id])
     }

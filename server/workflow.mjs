@@ -3,6 +3,7 @@
 import { newId, sha256 } from '../shared/protocol.mjs'
 import { blockReason } from '../shared/agents.mjs'
 import { transaction } from './db.mjs'
+import { person, record } from './activity.mjs'
 import { HttpError } from './errors.mjs'
 import { ancestors, normalize, validate } from './graph.mjs'
 import { cancelTask, FINISHED, insertTask, queueAttempt } from './tasks.mjs'
@@ -110,6 +111,7 @@ export async function publish (pool, accountId, id) {
        VALUES ($1, $2, (SELECT coalesce(max(number), 0) + 1 FROM workflow_version WHERE workflow_id = $2), $3)
        RETURNING id, number`, [newId('wfv'), id, workflow.draft])
     await db.query('UPDATE workflow SET unpublished_at = NULL WHERE id = $1', [id])
+    await record(db, { owner: accountId, by: person(accountId), subject: 'workflow', id, action: 'publish', detail: { version: version.number } })
     return version
   })
 }
@@ -121,6 +123,7 @@ export async function unpublish (pool, accountId, id) {
     const { rows: [{ versions }] } = await db.query('SELECT count(*)::int AS versions FROM workflow_version WHERE workflow_id = $1', [id])
     if (!versions) throw new HttpError(409, 'It was never published')
     await db.query('UPDATE workflow SET unpublished_at = coalesce(unpublished_at, now()) WHERE id = $1', [workflow.id])
+    await record(db, { owner: accountId, by: person(accountId), subject: 'workflow', id, action: 'unpublish' })
     return { id }
   })
 }
@@ -134,6 +137,7 @@ export async function removeWorkflow (pool, accountId, id) {
        WHERE v.workflow_id = $1 AND r.status = 'running'`, [id])
     if (going) throw new HttpError(409, 'A run of it is still going. Stop the run first')
     await db.query('UPDATE workflow SET removed_at = now() WHERE id = $1', [id])
+    await record(db, { owner: accountId, by: person(accountId), subject: 'workflow', id, action: 'remove' })
     return { id }
   })
 }
@@ -229,7 +233,7 @@ export async function startRun (pool, accountId, requestKey, input = {}) {
       `INSERT INTO run (id, account_id, request_key, version_id, work_item_id, repository_id, priority)
        VALUES ($1,$2,$3,$4,$5,$6,$7)`,
       [id, accountId, requestKey, version.id, item.id, item.repository_id, ['normal', 'high', 'urgent'].indexOf(input.priority ?? 'normal')])
-    if (item.state === 'ready') await move(db, item, 'implementing')
+    if (item.state === 'ready') await move(db, item, 'implementing', accountId)
     return { id, existing: false }
   })
   await advance(pool, result.id)
@@ -243,7 +247,7 @@ export async function runDetail (pool, accountId, id) {
      JOIN work_item i ON i.id = r.work_item_id WHERE r.id = $1 AND r.account_id = $2`, [id, accountId])
   if (!run) throw new HttpError(404, 'Unknown run')
   const { rows: steps } = await pool.query(
-    `SELECT s.step_id, s.iteration, s.current, s.status, s.task_id, s.output, s.started_at, s.finished_at,
+    `SELECT s.step_id, s.iteration, s.current, s.status, s.task_id, s.output, s.started_at, s.finished_at, s.decided_account,
             t.number AS task_number, t.status AS task_status, t.status_reason, t.instruction AS input,
             a.agent, d.name AS computer, a.result->'usage'->>'totalTokens' AS tokens, a.cost->>'usd' AS usd,
             (SELECT count(*)::int FROM approval p WHERE p.attempt_id = a.id AND p.status = 'pending') AS questions
@@ -260,8 +264,8 @@ export async function decide (pool, accountId, runId, stepId, { approve } = {}) 
     const run = await lockRun(db, runId)
     if (!run || run.account_id !== accountId) throw new HttpError(404, 'Unknown run')
     const done = await db.query(
-      `UPDATE run_step SET status = $3, finished_at = now()
-       WHERE run_id = $1 AND step_id = $2 AND current AND status = 'waiting'`, [runId, stepId, approve ? 'passed' : 'failed'])
+      `UPDATE run_step SET status = $3, finished_at = now(), decided_account = $4
+       WHERE run_id = $1 AND step_id = $2 AND current AND status = 'waiting'`, [runId, stepId, approve ? 'passed' : 'failed', accountId])
     if (!done.rowCount) throw new HttpError(409, 'This approval is not waiting')
   })
   await advance(pool, runId)
@@ -272,7 +276,9 @@ export async function stopRun (pool, accountId, runId) {
   const running = await transaction(pool, async db => {
     const run = await lockRun(db, runId)
     if (!run || run.account_id !== accountId) throw new HttpError(404, 'Unknown run')
-    return run.status === 'running' ? finishRun(db, run, 'stopped', 'Stopped by the owner') : []
+    if (run.status !== 'running') return []
+    await record(db, { owner: accountId, by: person(accountId), subject: 'run', id: runId, action: 'stop' })
+    return finishRun(db, run, 'stopped', 'Stopped by the owner')
   })
   await cancelAll(pool, accountId, running)
   return { id: runId }

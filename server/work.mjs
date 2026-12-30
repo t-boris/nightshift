@@ -150,9 +150,11 @@ async function gates (db, item, state) {
   return missing
 }
 
-export async function move (db, item, state) {
+/** Move an item to a state. `actor` is the account of the person whose step moved it. */
+export async function move (db, item, state, actor) {
   await db.query('UPDATE work_item SET state = $2, updated_at = now() WHERE id = $1', [item.id, state])
-  await db.query('INSERT INTO work_event (work_item_id, from_state, to_state) VALUES ($1,$2,$3)', [item.id, item.state, state])
+  await db.query('INSERT INTO work_event (work_item_id, from_state, to_state, actor_account) VALUES ($1,$2,$3,$4)',
+    [item.id, item.state, state, actor ?? null])
 }
 
 /** A state changes only here, by the owner's decision, never because a command finished. */
@@ -163,7 +165,7 @@ export async function transition (pool, accountId, itemId, state) {
     if (item.state === state) return { state }
     const missing = await gates(db, item, state)
     if (missing.length) throw new HttpError(409, `Not yet. Missing: ${missing.join('; ')}`)
-    await move(db, item, state)
+    await move(db, item, state, accountId)
     return { state }
   })
 }
@@ -202,7 +204,7 @@ export async function implement (pool, accountId, itemId, requestKey, input) {
       const missing = await gates(db, item, 'implementing')
       // Throwing rolls the task back with everything else.
       if (missing.length) throw new HttpError(409, `Not yet. Missing: ${missing.join('; ')}`)
-      await move(db, item, 'implementing')
+      await move(db, item, 'implementing', accountId)
     }
     return result
   })
@@ -261,7 +263,8 @@ export async function addNote (pool, accountId, itemId, input) {
   return transaction(pool, async db => {
     await owned(db, accountId, itemId)
     const id = newId('note')
-    await db.query('INSERT INTO work_note (id, work_item_id, kind, body) VALUES ($1,$2,$3,$4)', [id, itemId, kind, body])
+    await db.query('INSERT INTO work_note (id, work_item_id, kind, body, author_account) VALUES ($1,$2,$3,$4,$5)',
+      [id, itemId, kind, body, accountId])
     return { id }
   })
 }
@@ -282,8 +285,8 @@ export async function acceptNote (pool, accountId, noteId, input) {
     let decidedAt = note.decided_at
     if (note.status === 'open') {
       const { rows } = await db.query(
-        `UPDATE work_note SET status = 'accepted', answer = $2, decided_at = now() WHERE id = $1 RETURNING decided_at`,
-        [noteId, answer])
+        `UPDATE work_note SET status = 'accepted', answer = $2, decided_at = now(), decided_account = $3 WHERE id = $1
+         RETURNING decided_at`, [noteId, answer, accountId])
       decidedAt = rows[0].decided_at
     } else if (answer && answer !== note.answer) {
       throw new HttpError(409, 'This was already decided')
@@ -320,13 +323,14 @@ export async function itemDetail (pool, accountId, itemId) {
   const [tasks, notes, events] = await Promise.all([
     pool.query(`SELECT id, number, mode, status, instruction, integrated_commit, created_at FROM task
                 WHERE work_item_id = $1 AND mode <> 'decision' ORDER BY number`, [itemId]),
-    pool.query(`SELECT n.id, n.kind, n.body, n.answer, n.status, n.created_at, n.decided_at, t.status AS sync_status,
+    pool.query(`SELECT n.id, n.kind, n.body, n.answer, n.status, n.created_at, n.decided_at, n.author_account, n.decided_account,
+                  t.status AS sync_status,
                   t.status_reason AS sync_reason,
                   (SELECT a.result->>'integratedCommit' FROM attempt a WHERE a.task_id = t.id
                    ORDER BY a.generation DESC LIMIT 1) AS commit
                 FROM work_note n LEFT JOIN task t ON t.id = n.sync_task_id
                 WHERE n.work_item_id = $1 ORDER BY n.created_at`, [itemId]),
-    pool.query('SELECT from_state, to_state, created_at FROM work_event WHERE work_item_id = $1 ORDER BY id', [itemId])
+    pool.query('SELECT from_state, to_state, actor_account, created_at FROM work_event WHERE work_item_id = $1 ORDER BY id', [itemId])
   ])
   // What each possible next step still needs, so the owner sees it before trying.
   const next = {}

@@ -134,7 +134,8 @@ test('lines waiting for a decision are listed with their call and quote, for one
   const all = (await call('proposals')).body.proposals
   assert.ok(all.length >= 2)
   assert.ok(all.some(p => p.call === 'Idea about invoices' && p.project_id === null))
-  assert.deepEqual((await call('proposals?project=prj_nobody')).body.proposals, [])
+  const nobody = await call('proposals?project=prj_nobody')
+  assert.deepEqual([nobody.status, nobody.body], [404, { error: 'Unknown project' }])
 
   await call(`candidates/${line}`, 'PATCH', { status: 'approved' })
   assert.equal((await call(`proposals?project=${projectId}`)).body.proposals.length, 0, 'a decided line is no longer waiting')
@@ -182,7 +183,9 @@ test('another account cannot read, change, move or list what belongs to this one
 
   assert.deepEqual((await as('discoveries')).body.spaces, [])
   assert.deepEqual((await as('proposals')).body.proposals, [])
-  assert.deepEqual((await as(`proposals?project=${projectId}`)).body.proposals, [])
+  // A project of another account is not found, as one that does not exist (F86).
+  const foreign = await as(`proposals?project=${projectId}`)
+  assert.deepEqual([foreign.status, foreign.body], [404, { error: 'Unknown project' }])
   assert.equal((await as(`discoveries/${id}`)).status, 404)
   assert.equal((await as(`discoveries/${id}`, 'PATCH', { title: 'Taken' })).status, 404)
   assert.equal((await as(`discoveries/${id}/project`, 'POST', {})).status, 404)
