@@ -11,6 +11,7 @@
 !web/*.html
 !web/*.js
 !web/*.css
+!web/install.sh
 !docs/gallery.html
 !docs/atlas/figures/*.en.svg
 !docs/features/*/preview/index.html

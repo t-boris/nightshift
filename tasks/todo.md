@@ -728,6 +728,36 @@ Order:
   unmeasured (a computer that cannot keep up drops the oldest pieces, the final transcript is unaffected); the menu app shows no native
   notification of its own (the site notification and push carry the question).
 
+## Stage 5: install a computer from the site (owner's request in the concierge plan, line "5. Install button, a one-line installer for an empty computer, computer settings on the site"; proceeding under the owner's mandate, conservative design)
+
+What exists: pairing by code (`/api/pairing-codes`, `executor pair <site> <code>`), the Add a computer panel, limits and removal in computer settings, the menu app.
+What the owner asked for: an install button, a one-line installer for an empty computer, computer settings on the site.
+
+Design, and why it is the careful one:
+- The installer is a short, readable shell script served by the site itself at `/install.sh` (public, text, no secrets in it). The site shows the one
+  line and a link to read the script first. The line is run by the owner in a terminal of the new computer; the site never runs anything there.
+  `curl -fsSL <site>/install.sh | sh -s -- --code <one-time code>`.
+- It installs no system packages. It needs `git` and Node 22; when one is missing it stops and says exactly what to install.
+- It clones the public repository into `~/.nightshift/app`, checks out the exact commit the site runs (the site publishes it in `/api/version`)
+  and refuses to go on unless `git rev-parse HEAD` is that commit: git's own content hashes are the checksum. The executor has no packages to
+  download (Node's own modules only), so nothing else is fetched.
+- It makes `~/.nightshift/bin/nightshift` (a launcher) and pairs with the one-time code (the code expires in minutes and is used once). It does
+  not edit shell profiles, and it starts nothing at login unless the owner says so (`--service`, or "Start at login" ticked on the site).
+- New CLI commands: `version`, `update` (fetch the commit the paired site runs, verify it, refuse when there are local changes, restart the
+  service), `service install|uninstall|status` (a LaunchAgent on macOS, a systemd user unit on Linux; plain files the owner can read).
+- Computer settings on the site: the revision this computer runs and whether it differs from the site (with the command to update; the site does
+  not update a computer by itself), the name (rename), and what is already there (limits, concierge, allowed agents, remove).
+- The site knows its own commit through `NIGHTSHIFT_COMMIT` set at release (`vercel deploy --env NIGHTSHIFT_COMMIT=$(git rev-parse HEAD)`).
+  Without it the install panel says so and offers only the manual commands.
+- Not in this stage: building or signing the Mac app on a new computer (the Tauri app needs Rust and a signing identity: a separate backlog item).
+
+Steps
+- [x] 1. Site: `commit` in `/api/version`, `GET /install.sh`, the revision in a computer's stats, rename of a computer
+- [x] 2. CLI: `version`, `update`, `service install|uninstall|status`
+- [x] 3. Installer script and its tests (a temporary home, a local copy of the repository, a real pairing against the test service)
+- [x] 4. Site: the install panel with the one line, copy, options, the script link; computer settings with revision and rename
+- [ ] 5. Full suite, headless Chrome pass, MarkView card with preview, release (with `NIGHTSHIFT_COMMIT`), docs PR, lessons
+
 ## Stage 4f: the site's top level and the project as a place of its own (owner request, 2026-12-30; 4f-1 built on branch feat/top-level-and-project-templates; 4f-2 (import/export, project templates) not started)
 
 Owner: the top bar mixes things of the whole account and things of a project, and the project is chosen "at the top".

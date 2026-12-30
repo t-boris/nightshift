@@ -56,7 +56,7 @@ In **New task**, select `ns-demo`, enter **“Fix sum() so it adds two numbers. 
 
 > Use trusted repositories and review command requests. A worktree separates edits. The sandbox restricts writes, but the agent can still read files outside the repository.
 
-[macOS menu bar app](docs/local-mvp.md#menu-bar-app-macos) · [CLI controls](docs/local-mvp.md#pair-from-the-command-line) · [Recovery and limits](docs/local-mvp.md#what-happens-when-something-fails)
+[Set up another computer](docs/install-a-computer.md) · [macOS menu bar app](docs/local-mvp.md#menu-bar-app-macos) · [CLI controls](docs/local-mvp.md#pair-from-the-command-line) · [Recovery and limits](docs/local-mvp.md#what-happens-when-something-fails)
 
 ## Help build NightShift
 

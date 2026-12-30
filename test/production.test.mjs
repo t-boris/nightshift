@@ -37,7 +37,7 @@ test('a deployment does not migrate: it stays unready until the migration job ha
   const early = service()
   await early.start()
   assert.equal((await early.call('/api/health')).status, 503)
-  assert.deepEqual((await early.call('/api/version')).body, { revision: 'abc123' })
+  assert.deepEqual((await early.call('/api/version')).body, { revision: 'abc123', commit: null })
   await early.stop()
   assert.equal((await db.query("SELECT to_regclass('account') AS t")).rows[0].t, null)
 
