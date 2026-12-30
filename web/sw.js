@@ -1,5 +1,5 @@
 // Woken by a push that carries nothing: ask the site what waits and show it.
-const show = (title, body, tag) => self.registration.showNotification(title, { body, tag, icon: '/icons/app-192.png' })
+const show = (title, body, tag, address) => self.registration.showNotification(title, { body, tag, data: { address }, icon: '/icons/app-192.png' })
 
 async function announce () {
   const response = await fetch('/api/questions', { credentials: 'same-origin' }).catch(() => null)
@@ -8,22 +8,19 @@ async function announce () {
   const questions = asked.filter(q => !q.routed_to)
   const all = [
     ...questions.map(q => [q.mode === 'concierge' ? `The concierge of ${q.computer} needs you` : `Task #${q.task_number} needs you`,
-      (q.kind === 'question' ? q.detail.questions[0]?.question : q.detail.command ?? q.detail.files?.join(', ')) ?? '', q.id]),
-    ...calls.map(c => [`A call is on at ${c.computer}`, `${c.apps.join(', ')} uses the microphone. Record it?`, c.id]),
-    ...gates.map(g => [`Workflow run ${g.run_number} waits for your approval`, g.item, `${g.run_id}.${g.step_id}`])
+      (q.kind === 'question' ? q.detail.questions[0]?.question : q.detail.command ?? q.detail.files?.join(', ')) ?? '', q.id, q.address]),
+    ...calls.map(c => [`A call is on at ${c.computer}`, `${c.apps.join(', ')} uses the microphone. Record it?`, c.id, c.address]),
+    ...gates.map(g => [`Workflow run ${g.run_number} waits for your approval`, g.item, `${g.run_id}.${g.step_id}`, g.address])
   ]
   // A push must show something, even when the item was answered meanwhile.
   if (!all.length) return show('NightShift', 'Open NightShift to see what happened', 'nightshift')
-  await Promise.all(all.map(([title, body, tag]) => show(title, body.slice(0, 200), tag)))
+  await Promise.all(all.map(([title, body, tag, address]) => show(title, body.slice(0, 200), tag, address)))
 }
 
 self.addEventListener('push', event => event.waitUntil(announce()))
 
 self.addEventListener('notificationclick', event => {
   event.notification.close()
-  event.waitUntil(self.clients.matchAll({ type: 'window' }).then(async open => {
-    if (!open.length) return self.clients.openWindow('/?inbox')
-    await open[0].focus()
-    open[0].postMessage('inbox')
-  }))
+  const address = event.notification.data?.address
+  event.waitUntil(self.clients.openWindow(address?.startsWith('#/') ? '/' + address : '/?inbox'))
 })

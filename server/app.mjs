@@ -42,6 +42,7 @@ const BODY_LIMIT = 64 * 1024
 const EXCHANGE_BODY_LIMIT = 2 * 1024 * 1024
 const COCKPIT = {
   '/': ['web/index.html', 'text/html; charset=utf-8'],
+  '/navigation.js': ['web/navigation.js', 'text/javascript; charset=utf-8'],
   '/app.js': ['web/app.js', 'text/javascript; charset=utf-8'],
   '/work.js': ['web/work.js', 'text/javascript; charset=utf-8'],
   '/flow.js': ['web/flow.js', 'text/javascript; charset=utf-8'],
@@ -304,7 +305,7 @@ export async function createApp ({
     route('POST', '/api/invitations', { own: 'an invitation made by the caller' }, async ({ response, account }) =>
       json(response, 201, await accounts.createInvitation(pool, account))),
     route('GET', '/api/overview', { own: "the caller's computers, tasks and projects" }, async ({ response, account }) =>
-      json(response, 200, { ...await tasks.overview(pool, account), ...await projects.list(pool, account) })),
+      json(response, 200, { accountId: account, ...await tasks.overview(pool, account), ...await projects.list(pool, account) })),
     route('GET', '/api/questions', { own: "the questions waiting for the caller" }, async ({ response, account }) =>
       json(response, 200, await questions.open(pool, account))),
     route('POST', '/api/call-notices/:callNotice/answer', { json: true, body: { projectId: 'project' }, fields: ['action'] },

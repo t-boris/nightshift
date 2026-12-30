@@ -70,14 +70,68 @@ aside { padding: 10px 12px; background: color-mix(in srgb, var(--bg-side) var(--
 .resizer.right { border-left: 1px solid var(--line); }
 .resizer:hover { background: var(--blue); }
 
-/* Task tabs */
+/* One strip across screens. The label shrinks before the close target does. */
+#tabs {
+  display: flex; align-items: center; flex: none; gap: 5px; overflow-x: auto;
+  padding: 5px 10px; border-bottom: 1px solid var(--line); background: var(--bg-side);
+}
+.tab { display: flex; flex: none; align-items: center; border: 1px solid transparent; border-radius: 8px; color: var(--text); }
+.tab:hover { background: var(--bg-hover); }
+.tab[data-selected="true"] {
+  color: var(--bright); border-color: color-mix(in srgb, var(--blue) 55%, var(--line));
+  background: color-mix(in srgb, var(--blue) 13%, var(--bg-side));
+}
+.tab a {
+  display: flex; align-items: center; gap: 7px; padding: 0 5px 0 10px; min-height: 34px; max-width: 16rem; border-radius: 6px;
+  font-size: 12px; color: inherit; text-decoration: none; white-space: nowrap;
+}
+.tab svg, .tab strong { flex: none; }
+.tab a span { overflow: hidden; text-overflow: ellipsis; }
+.tab a svg { color: color-mix(in srgb, var(--blue) 70%, var(--bright)); }
+.tab button.close { display: grid; place-items: center; width: 30px; height: 30px; margin-right: 2px; padding: 0; border: none; border-radius: 6px; background: transparent; color: inherit; }
+.tab button.close:hover, .tab button.close:focus-visible { background: color-mix(in srgb, var(--text) 15%, transparent); color: var(--bright); }
+.tab:active { background: var(--bg-active); }
+#destination, #waiting-page { margin: auto; width: min(28rem, 94%); padding: 24px; background: var(--bg-side); border: 1px solid var(--line); border-radius: 12px; }
+#destination { text-align: center; }
+#destination h2 { font-size: 20px; }
+#destination a { display: inline-block; padding: 8px; font-weight: 600; color: var(--bright); text-underline-offset: 4px; }
 #work { display: flex; flex-direction: column; overflow: hidden !important; background: color-mix(in srgb, var(--bg) var(--solid), transparent); }
-#tabs { display: flex; flex: none; height: 28px; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--line); }
-.tab { display: flex; flex: none; align-items: center; border: 0; border-top: 2px solid transparent; border-right: 1px solid var(--line); border-radius: 0; color: var(--dim); font-size: 11px; }
-.tab.home { justify-content: center; width: 32px; padding: 0; background: transparent; }
-.tab button { display: flex; align-items: center; gap: 5px; height: 100%; padding: 0 8px; border: 0; background: transparent; color: inherit; font-size: 11px; white-space: nowrap; }
-.tab button.close { padding: 0 6px 0 0; opacity: .5; }
-.tab[aria-selected="true"], .tab[data-selected="true"] { border-top-color: var(--blue); background: var(--bg-side); color: var(--bright); }
+#detail > button:first-child { margin-bottom: 12px; }
+#detail > h2, #flow-detail > h2, #item-detail > h2 { font-size: 17px; line-height: 1.4; }
+body { --muted-base: var(--dim); --ink-accent: color-mix(in srgb, var(--blue) 58%, var(--bright)); }
+.tool[aria-current="page"], .tool[aria-pressed="true"], .tool[aria-expanded="true"] { color: var(--ink-accent); }
+#stage .badge { font-size: 11px; padding: 2px 7px; color: color-mix(in srgb, var(--orange) 55%, var(--bright)); }
+#stage .badge.succeeded { color: color-mix(in srgb, var(--green) 55%, var(--bright)); }
+#stage .badge:is(.failed, .interrupted) { color: color-mix(in srgb, var(--red) 55%, var(--bright)); }
+#stage .badge:is(.running, .assigned) { color: var(--ink-accent); }
+#stage .badge.cancelled { color: var(--text); }
+#stage a:not([data-facet], .button, .back) { color: var(--ink-accent); }
+#stage .note.offline { border-left-color: var(--orange); }
+#stage #task-error:not(:empty) { padding: 8px; border-left: 3px solid var(--red); background: var(--bg-banner); }
+#stage #tasks:empty::before { display: block; content: 'No tasks to show.'; color: var(--dim); padding: 8px 0; }
+#project-context { font-size: 12px; font-weight: 600; color: var(--bright); max-width: 14rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 800px) {
+  #project-context { max-width: 22vw; }
+  header .group { flex-shrink: 1; }
+  #project-nav a, #project-nav.collapsed a { min-height: 34px; }
+  #stage input, #stage select, #stage textarea { max-width: 100%; }
+}
+
+#stage { --dim: color-mix(in srgb, var(--text) 45%, var(--muted-base)); }
+#stage :is(.hint, label, small, summary) { font-size: 12px; }
+#stage :is(aside h2, #now > h2) { font-size: 11px; }
+#stage :is(.ws-card, #item-detail, #flow-detail, #work-body) { overflow-wrap: anywhere; }
+#stage .ws-card:has(table) { overflow-x: auto; }
+#stage .ws-tabs button { min-height: 36px; }
+#stage .ws-tabs button[aria-selected="true"] { background: color-mix(in srgb, var(--blue) 13%, var(--bg-side)); font-weight: 600; }
+@media (max-width: 800px) {
+  #tabs { padding: 4px 7px; }
+  .tab a { min-height: 40px; max-width: min(14rem, 68vw); }
+  .tab button.close { height: 38px; width: 38px; }
+  #items:has(#item-detail h2) #item-detail, #flows:has(#flow-detail h2) #flow-detail { order: -1; }
+  #stage .ws-tabs button { min-height: 40px; }
+  #stage main { max-width: 100%; }
+}
 .dot { width: 6px; height: 6px; border-radius: 99px; background: var(--dim); }
 .dot.succeeded { background: var(--green); }
 .dot.running, .dot.assigned { background: var(--blue); }
@@ -505,7 +559,7 @@ strong.code { font: 600 1.3rem var(--mono); letter-spacing: .15em; color: var(--
 .terminal .file_change > span { color: #d7ba7d; }
 .terminal .mine > span { color: #6cb6ff; }
 .terminal .asks > span, .terminal .blocked > span { color: #f0a35e; }
-.terminal .who { color: #777; }
+.terminal .who { color: #aaa; }
 .composer textarea { width: 100%; margin: 0; }
 .composer .actions { align-items: center; }
 .composer select, .composer input { width: auto; margin: 0; }

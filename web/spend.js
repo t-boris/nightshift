@@ -6,6 +6,8 @@ let ui = null
 let month = new Date().toISOString().slice(0, 7)
 let proposal = null
 
+export function reset () { month = ui.panel().get('month') ?? new Date().toISOString().slice(0, 7) }
+
 export function setup (helpers) { ui = helpers }
 
 const send = (path, body = {}, method = 'POST', key) => ui.api(path,
@@ -108,7 +110,7 @@ function table (headers, rows) {
 function subscriptionsView (statement) {
   const { el, act } = ui
   const picker = el('input', { type: 'month', value: month })
-  picker.addEventListener('change', () => { month = picker.value; ui.refresh() })
+  picker.addEventListener('change', () => { month = picker.value; ui.panel().put('month', month); ui.refresh() })
   return el('section', {}, el('h2', {}, 'Subscriptions'),
     el('p', { class: 'hint' }, 'An estimate: the monthly price split in proportion to the API equivalent of the work of that month. It is not a bill.'),
     field('Month', picker),

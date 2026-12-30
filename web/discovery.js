@@ -15,16 +15,18 @@ let panel = null
 let chosenDay = null
 // A delete is asked for by two presses; the first one is remembered here for a few seconds.
 let armed = { id: null, at: 0 }
-const MODE = 'nightshift.calls-mode'
-const cal = {
-  mode: calendar.MODES.includes(localStorage.getItem(MODE)) ? localStorage.getItem(MODE) : matchMedia('(max-width: 800px)').matches ? 'day' : 'week',
-  anchor: calendar.startOfDay(new Date())
-}
+const defaultMode = matchMedia('(max-width: 800px)').matches ? 'day' : 'week'
+const cal = { mode: defaultMode, anchor: calendar.startOfDay(new Date()) }
 
-/** Nothing of the earlier project stays open. */
-export function reset () { selected = null; panel = null; chosenDay = null; armed = { id: null, at: 0 } }
-/** Open one call, for instance the one that has just been made into a project. */
-export function open (id) { selected = id }
+export function reset () {
+  selected = null
+  panel = null
+  chosenDay = null
+  armed = { id: null, at: 0 }
+  const saved = ui.panel().get('calendar')
+  cal.mode = saved?.mode ?? defaultMode
+  cal.anchor = saved ? new Date(saved.anchor) : calendar.startOfDay(new Date())
+}
 
 const $ = id => document.getElementById(id)
 const page = () => $('discovery-page')
@@ -204,10 +206,10 @@ function eventsOf (spaces, now) {
 
 const changeCalendar = next => {
   Object.assign(cal, next)
-  localStorage.setItem(MODE, cal.mode)
+  ui.panel().put('calendar', cal)
   ui.refresh()
 }
-const openCall = id => { selected = id; ui.refresh() }
+const openCall = id => ui.openObject('call', id)
 
 const starting = new Set()
 /** Makes a project of an idea and goes to it. A second press while the first is running does nothing. */
@@ -216,8 +218,7 @@ const startProject = space => ui.act(async () => {
   starting.add(space.id)
   try {
     const { projectId } = await send(`/api/discoveries/${space.id}/project`, {})
-    ui.chooseProject(projectId, 'discovery')
-    open(space.id)
+    ui.openObject('call', space.id, projectId)
   } finally { starting.delete(space.id) }
 })
 
@@ -251,7 +252,8 @@ function removeButton (space, { label = false } = {}) {
       armed = { id: null, at: 0 }
       act(async () => {
         await send(`/api/discoveries/${space.id}`, undefined, 'DELETE')
-        if (selected === space.id) selected = null
+        ui.forget('call', space.id)
+        if (selected === space.id) openCall(null)
       })
     }
   }, icon('trash-2', 14), sure ? ' Press again to delete' : label ? ' Delete' : '')
@@ -288,7 +290,7 @@ const venueSelect = () => ui.el('select', { name: 'venue' }, ui.el('option', { v
 
 function panelOf (projectId) {
   const { el } = ui
-  const done = id => { panel = null; if (id) selected = id }
+  const done = id => { panel = null; if (id) openCall(id) }
   if (panel === 'plan') {
     return form('plan', 'Plan the call', [
       field('Title', el('input', { name: 'title', required: true, maxlength: 200 })),
@@ -415,7 +417,10 @@ function moveControls (space) {
         projects.map(p => el('option', { value: p.id, selected: p.id === space.project_id }, p.name))))
     ], async values => {
       await send(`/api/discoveries/${space.id}`, { projectId: values.projectId || null }, 'PATCH')
-      if (ui.overview().project && values.projectId !== ui.overview().project) selected = null
+      if (values.projectId !== ui.overview().project) {
+        ui.forget('call', space.id)
+        ui.openObject('call', space.id, values.projectId)
+      }
     }), !space.project_id && el('button', { type: 'button', class: 'plain', onclick: () => startProject(space) }, icon('folder', 14), ' Start a project of it'))
 }
 
@@ -511,7 +516,7 @@ function assistantView (space) {
     el('div', { class: 'row' }, line, send),
     note,
     found && el('div', { class: 'row' },
-      el('button', { type: 'button', class: 'plain', onclick: () => ui.openComputer(found.device_id) }, `Open the conversation on ${found.computer}`),
+      el('button', { type: 'button', class: 'plain', onclick: () => ui.openComputer(found.device_id, found.task_id) }, `Open the conversation on ${found.computer}`),
       going && el('button', { type: 'button', class: 'plain', onclick: async () => {
         await send2(`/api/discoveries/${space.id}/assistant/listening`, { on: !found.listening })
         ui.refresh()
@@ -573,7 +578,7 @@ function callPage (space, now) {
   const fresh = !space.recordings.length && !space.sources.length
   return [
     el('div', { class: 'ws-top' },
-      el('button', { type: 'button', class: 'plain', onclick: () => { selected = null; ui.refresh() } },
+      el('button', { type: 'button', class: 'plain', onclick: () => openCall(null) },
         icon('chevron-left', 14), ui.overview().project ? ' Calls' : ' Discovery'),
       el('h1', {}, space.title), el('span', { class: `ws-chip ${kind}`.trim() }, text), el('span', { class: 'grow' }), moveControls(space), removeButton(space, { label: true })),
     el('div', { class: 'ws-card' },
@@ -612,18 +617,17 @@ function callPage (space, now) {
   ].filter(Boolean)
 }
 
-export async function renderDiscovery () {
+export async function renderDiscovery (space) {
+  selected = space?.id
   const { draw } = ui
   const { project } = ui.overview()
   const everything = (await ui.api('/api/discoveries')).spaces
   // Inside a project: its calls. At the top: only what belongs to no project.
   const spaces = project ? everything.filter(s => s.project_id === project) : everything.filter(s => !s.project_id)
   const page = $('discovery-page')
-  if (selected && !everything.some(s => s.id === selected)) selected = null
   const now = new Date()
   const clock = Math.floor(now / 60000)
   if (selected) {
-    const space = await ui.api(`/api/discoveries/${selected}`)
     const devices = ui.overview().devices.map(d => [d.id, d.online, d.agents?.map(a => a.available)])
     // The words that are heard are not part of what makes the page: they are added to its list as they come.
     const drawn = await draw('discovery-page', ['call', { ...space, live: Boolean(space.live?.length) }, devices, ui.overview().repositories, ui.overview().projects.map(p => [p.id, p.name]), clock, armed.id, madeLink, [...opened]], () => {

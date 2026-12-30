@@ -68,35 +68,39 @@ function entries ({ questions, gates, calls = [] }) {
       const concierge = q.mode === 'concierge'
       const where = concierge ? `Concierge · ${q.computer}` : `Task #${q.task_number} · ${q.repository} · ${q.computer}`
       return {
-        id: q.id,
+        id: q.id, address: q.address,
         title: concierge ? `The concierge of ${q.computer} needs you` : `${ui.agentName(q.agent)} needs you: task #${q.task_number}`,
         body: summaryOf(q),
         build: place => el('div', { class: 'waiting-item' },
-          el('button', { class: 'plain', onclick: () => concierge ? ui.openComputer(q.device_id) : ui.openTask(q.task_id) }, where),
+          el('button', { class: 'plain', onclick: () => ui.navigate(q.address) }, where),
           card(q, ui.agentName(q.agent), place))
       }
     }),
     ...calls.map(c => ({
-      id: c.id,
+      id: c.id, address: c.address,
       title: `A call is on at ${c.computer}`,
       body: `${c.apps.join(', ')} uses the microphone. Record it?`,
       build: () => callCard(c)
     })),
     ...gates.map(g => ({
-      id: `${g.run_id}.${g.step_id}`,
+      id: `${g.run_id}.${g.step_id}`, address: g.address,
       title: `Workflow run ${g.run_number} waits for your approval`,
       body: `${g.item}: ${g.step_id}`,
       build: () => el('div', { class: 'waiting-item' },
         el('div', { class: 'approval' },
           el('h3', {}, `Run ${g.run_number}: ${g.step_id}`),
           el('p', {}, g.item),
-          el('div', { class: 'actions' }, el('button', { onclick: () => ui.openRun(g.run_id) }, 'Open the run'))))
+          el('div', { class: 'actions' }, el('button', { onclick: () => ui.navigate(g.address) }, 'Open the run'))))
     }))
   ]
 }
 
 /** A computer noticed a call. Nothing is recorded before the owner answers here. */
-function callCard (call) {
+export function renderNotice (call) {
+  ui.draw('call-notice', call, () => $('waiting-page').replaceChildren(callCard(call, true)))
+}
+
+function callCard (call, focused = false) {
   const { el } = ui
   const place = el('select', { 'aria-label': 'Where the call belongs' }, el('option', { value: '' }, 'Outside of projects'))
   ui.api('/api/overview').then(({ projects }) => {
@@ -106,14 +110,16 @@ function callCard (call) {
   const answer = async action => {
     note.textContent = ''
     try {
-      await ui.api(`/api/call-notices/${call.id}/answer`, { method: 'POST', body: { action, projectId: place.value || null } })
-      ui.refresh()
+      const response = await ui.api(`/api/call-notices/${call.id}/answer`, { method: 'POST', body: { action, projectId: place.value || null } })
+      if (response.discoveryId) ui.openObject('call', response.discoveryId, place.value)
+      else if (focused) ui.open('discovery')
+      else ui.refresh()
     } catch (error) {
       note.textContent = error.message
       ui.refresh()
     }
   }
-  return el('div', { class: 'waiting-item' },
+  return el('div', { class: 'waiting-item', 'data-approval': call.id },
     el('div', { class: 'approval' },
       el('h3', {}, `A call is on at ${call.computer}`),
       el('p', {}, `${call.apps.join(', ')} uses the microphone.`),
@@ -143,7 +149,7 @@ function notify (entry) {
   if (!document.hidden || globalThis.Notification?.permission !== 'granted') return
   navigator.serviceWorker?.getRegistration().then(registration =>
     // The same tag as the worker uses, so that one item is one notification.
-    registration?.showNotification(entry.title, { body: entry.body.slice(0, 200), tag: entry.id, icon: '/icons/app-192.png' }))
+    registration?.showNotification(entry.title, { body: entry.body.slice(0, 200), tag: entry.id, data: { address: entry.address }, icon: '/icons/app-192.png' }))
 }
 
 export async function render () {
@@ -162,7 +168,12 @@ export async function render () {
   // Not for what the page already shows: the pop-up would only cover it.
   const onPage = id => [...document.querySelectorAll(`[data-approval="${CSS.escape(id)}"]`)]
     .some(node => !node.closest('#toasts, #inbox') && node.offsetParent)
-  const popups = $('inbox').hidden ? list.filter(entry => !dismissed.has(entry.id) && !onPage(entry.id)).slice(0, 3) : []
+  // Keep the keyboard and Send button reachable in a full-screen conversation.
+  // The inbox count and notifications still update there.
+  const terminal = document.querySelector('#computers.terminal-open:not([hidden])')
+  const popups = $('inbox').hidden && !terminal
+    ? list.filter(entry => entry.address !== location.hash && !dismissed.has(entry.id) && !onPage(entry.id)).slice(0, 3)
+    : []
   sync('toasts', $('toasts'), popups, (entry, node) => el('div', { class: 'toast', role: 'alertdialog', 'aria-label': entry.title },
     el('button', {
       class: 'close', title: 'Dismiss', 'aria-label': 'Dismiss',

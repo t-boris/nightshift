@@ -678,7 +678,7 @@ export async function taskDetail (pool, accountId, taskId) {
   ])
   // Whether the computer that holds the task can be heard now. Without it, a status is only the last one confirmed.
   const { rows: [computer] } = await pool.query(
-    `SELECT d.name, coalesce(d.connected_until > now(), false) AND d.revoked_at IS NULL AS online, d.last_seen_at
+    `SELECT d.id, d.name, coalesce(d.connected_until > now(), false) AND d.revoked_at IS NULL AS online, d.last_seen_at
      FROM repository r JOIN device d ON d.id = r.device_id WHERE r.id = $1`, [task.repository_id])
   const change = attempts.rows.findLast(a => (a.mode === 'change' || a.mode === 'refresh') && a.result?.headCommit)
   return {

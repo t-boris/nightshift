@@ -8,7 +8,6 @@ import * as work from './work.js'
 
 let ui
 const $ = id => document.getElementById(id)
-const REMEMBERED = 'nightshift.computer'
 const ACTIVE = ['assigned', 'running', 'cancelling', 'waiting']
 const CHECK = 'Check that this computer has everything NightShift needs: Node 22 or later, Git with a user name and ' +
   'email, and the coding agents (Codex, Claude Code) installed and signed in. Report free disk space and memory. ' +
@@ -19,7 +18,7 @@ const MODE_NAMES = { ask: 'ask', auto: 'auto', full: 'full access' }
 const BY = { manager: '  (answered by the project manager)', rule: '  (by your rule)' }
 // What the commands of each task printed, fetched once and kept.
 const printed = new Map()
-let device = localStorage.getItem(REMEMBERED)
+let device = null
 /** The id of the agent whose terminal is open, or null. */
 let chosen = null
 let launching = false
@@ -46,16 +45,15 @@ export function setup (helpers) {
   // Escape leaves the full-screen terminal, unless something else is being closed first.
   document.addEventListener('keydown', event => {
     if (event.key !== 'Escape' || event.defaultPrevented || !chosen || $('computers').hidden) return
-    chosen = null
-    ui.refresh()
+    ui.openComputer(device)
   })
 }
 
 /** Show one computer. */
-export function choose (id) {
+export function choose (id, conversation) {
   device = id
-  chosen = null
-  localStorage.setItem(REMEMBERED, id)
+  chosen = conversation
+  configuring = launching = clearing = removing = false
 }
 
 const post = (path, body) => ui.api(path, { method: 'POST', body, headers: { 'idempotency-key': crypto.randomUUID() } })
@@ -282,12 +280,13 @@ function launchForm (computer, projects) {
   form.addEventListener('submit', event => {
     event.preventDefault()
     act(async () => {
-      await post(`/api/computers/${computer.id}/concierge`, {
+      const { id } = await post(`/api/computers/${computer.id}/concierge`, {
         ...(manager() ? { manager: { project: project.value } } : { text: text.value }), fresh: true, agent: agent.value, model: model.value || undefined, permission: mode.value,
         skills: skillLists.get(computer.id)?.agents?.[agent.value]?.length ? [...draft.skills] : undefined
       })
       launching = false
       draft.skills.clear()
+      ui.openComputer(computer.id, id)
     })
   })
   return form
@@ -495,7 +494,7 @@ function card (computer, task) {
   return el('article', { class: `card ${chosen === task.id ? 'selected' : ''}`.trim() },
     el('div', { class: 'head' }, icon('bot', 16), el('b', { title: task.instruction }, title),
       el('span', { class: 'pill' }, el('i', { class: `dot ${level}` }), word),
-      tool('maximize-2', 'Open the terminal', () => { chosen = task.id; ui.refresh() }),
+      tool('maximize-2', 'Open the terminal', () => ui.openComputer(device, task.id)),
       live && task.status !== 'cancelling' && tool('square', 'Stop', () => act(() => stop(task)), 'stop'),
       !ACTIVE.includes(task.status) && tool('trash-2', 'Delete this agent from the list', () => act(() => ui.api(`/api/computers/${computer.id}/agents/${task.id}`, { method: 'DELETE' }))),
       !live && task.mode === 'concierge' && task.status !== 'succeeded' && tool('rotate-ccw', 'Start again', () => act(async () => {
@@ -540,7 +539,7 @@ function composer (computer, task) {
   return form
 }
 
-export async function renderComputers () {
+export async function renderComputers (detail) {
   const { el, draw, act } = ui
   siteVersion ??= await ui.api('/api/version').catch(() => ({}))
   const { devices, conversations, projects = [] } = ui.overview()
@@ -552,8 +551,7 @@ export async function renderComputers () {
   const here = mine.filter(c => !c.note)
   const asking = mine.some(c => c.note && ACTIVE.includes(c.status))
   const shown = [...here.filter(isLive), ...here.filter(c => !isLive(c)).slice(0, 8)]
-  if (chosen && !here.some(t => t.id === chosen)) chosen = null
-  const current = here.find(t => t.id === chosen)
+  const current = here.find(t => t.id === chosen) ?? detail
   $('computers').classList.toggle('terminal-open', Boolean(current))
 
   draw('computer-list', [paired.map(d => [d.id, d.name, d.online]), device, pairing?.code, startAtLogin, siteVersion?.commit,
@@ -563,7 +561,7 @@ export async function renderComputers () {
         ? paired.map(d => {
           const agents = conversations.filter(c => c.device_id === d.id && !c.note)
           const working = agents.filter(c => c.status === 'running').length
-          return el('button', { class: `rail ${d.id === device ? 'selected' : ''}`.trim(), onclick: () => { choose(d.id); ui.refresh() } },
+          return el('button', { class: `rail ${d.id === device ? 'selected' : ''}`.trim(), onclick: () => ui.openComputer(d.id) },
             el('b', {}, el('i', { class: `dot ${d.online ? 'ok' : 'off'}` }), d.name),
             el('div', { class: 'chips' }, el('span', { class: 'chip' }, `${agents.filter(isLive).length} agents`),
               el('span', { class: 'chip' }, !d.online ? 'offline' : working ? `${working} working` : 'idle')))
@@ -619,7 +617,6 @@ export async function renderComputers () {
     ].filter(Boolean))
   })
 
-  const detail = current ? await ui.api(`/api/tasks/${current.id}`) : null
   const outputs = detail ? await outputsOf(detail) : new Map()
   draw('computer-talk', [device, chosen, voice.voiceState(), computer?.online, computer?.paused, detail?.status,
     detail?.events.length, outputs.size, detail?.messages.length, detail?.approvals.map(a => [a.id, a.status])], () => {
@@ -632,7 +629,7 @@ export async function renderComputers () {
     const log = el('div', { class: 'terminal', 'data-of': String(detail.id) }, transcript(detail, outputs))
     $('computer-talk').replaceChildren(
       el('div', { class: 'head' }, el('h2', {}, current.manager_project ? `${titleOf(current)} on ${computer.name}` : current.mode === 'concierge' ? `Concierge of ${computer.name}` : `Task #${current.number}`),
-        tool('minimize-2', 'Back to all the agents (Esc)', () => { chosen = null; ui.refresh() })),
+        tool('minimize-2', 'Back to all the agents (Esc)', () => ui.openComputer(device))),
       log,
       ...pending.map(a => inbox.card(a, ui.agentName(detail.agent), 'computer')),
       composer(computer, current))

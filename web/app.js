@@ -1,4 +1,5 @@
 // Cockpit (F55): one screen to launch, answer approvals, cancel and inspect. State lives in the service.
+import * as nav from './navigation.js'
 import * as discovery from './discovery.js'
 import * as flow from './flow.js'
 import * as spend from './spend.js'
@@ -13,24 +14,18 @@ import { setupAppearance } from './appearance.js'
 import { icon } from './icons.js'
 
 const $ = id => document.getElementById(id)
-const DRAFT = 'nightshift.draft'
 const POLL_MS = 1500
 const ACTIVE = ['waiting', 'assigned', 'running']
-const TABS = 'nightshift.tabs'
-const MAX_TABS = 8
-const PROJECT = 'nightshift.project'
-const FACET = 'nightshift.facet'
-let selected = location.hash.slice(1) || null
 let overview = null
 let timer = null
-// With a project open the page opens in its workspace.
-let view = localStorage.getItem('nightshift.project') ? 'projects' : 'work'
 let pairRequest = null
-// The project that is open in its workspace, or '' (Projects then shows the list). Remembered in this browser. Every
-// other screen is about the whole account, whatever this is.
-let project = localStorage.getItem(PROJECT) ?? ''
-// The section of the chosen project that is open in its workspace.
-let facet = workspace.facetOf(localStorage.getItem(FACET))
+let view = 'work', project = '', facet = '', selected = null
+let route = null
+let currentHash = location.hash
+let tabs, panel
+let rendering = false, again = false
+let loading = true
+
 const rendered = {}
 
 // Values that arrive in the address are read once and removed, so they are not kept in history.
@@ -106,7 +101,6 @@ function draw (key, data, build) {
  * repository stays reachable as \`everything\`.
  */
 function narrow (result) {
-  if (project && !result.projects.some(p => p.id === project)) project = ''
   const inside = view === 'projects' ? project : ''
   const repositories = result.repositories.filter(r => !inside || r.project_id === inside)
   const ids = new Set(repositories.map(r => r.id))
@@ -121,39 +115,101 @@ const screen = () => view === 'projects' && project ? workspace.BORROWED[facet] 
 
 /** The colour of the project that is open tints its workspace. */
 function renderProjectColor () {
-  const color = overview.projects.find(p => p.id === overview.project)?.color
+  const current = overview.projects.find(p => p.id === overview.project)
+  const color = current?.color
+  $('project-context').hidden = !current
+  $('project-context').textContent = current?.name ?? ''
+  $('project-context').title = current?.name ?? ''
   if (color) document.documentElement.style.setProperty('--project', color)
   else document.documentElement.style.removeProperty('--project')
 }
 
-/** Open a project's workspace (at the section `next`), or with no id the list of projects. */
-function chooseProject (id, next) {
-  project = id
-  localStorage.setItem(PROJECT, id)
-  view = 'projects'
-  if (next && id) {
-    facet = workspace.facetOf(next)
-    localStorage.setItem(FACET, facet)
-  }
-  // Lists built for the earlier project are rebuilt, and nothing of it stays selected.
-  for (const key of Object.keys(rendered)) delete rendered[key]
-  work.reset()
-  flow.reset()
-  workspace.reset()
-  discovery.reset()
+function navigate (hash) {
+  if (location.hash !== hash) history.pushState(null, '', hash)
+  visit()
+}
+
+// pushState, direct links, Back and Forward all take the same path. A pending
+// refresh must finish before a new one can draw into the same DOM.
+function visit () {
+  saveInputs()
+  currentHash = location.hash
+  loading = true
+  if (view === 'missing') view = 'work'
+  clearTimeout(searching)
+  inbox.toggle(false)
+  pageError(null)
+  alertLine('')
+  $('destination').hidden = false
+  $('destination').textContent = 'Opening…'
+  $('stage').hidden = true
   refresh()
 }
 
-function setFacet (next) {
-  facet = workspace.facetOf(next)
-  localStorage.setItem(FACET, facet)
+function chooseProject (id, next = 'overview') {
+  navigate(id ? nav.address({ project: id, facet: next }) : '#/projects')
+}
+
+function setFacet (next, section) {
+  navigate(nav.address({ project, facet: next, section }))
+}
+
+function openObject (kind, id, scope = project, device) {
+  navigate(nav.objectLink(kind, id, scope, device))
+}
+
+// Only unfinished text from an object's editor. Never save account, login,
+// invitation or pairing fields. A submitted form has already cleared its input.
+function inputs () {
+  return [...document.querySelectorAll('#stage main:not([hidden]) textarea[data-keep]')]
+}
+function saveInputs () {
+  if (loading || !route?.id) return
+  const values = inputs().filter(n => n.value && n.value !== n.defaultValue).map(n => [n.dataset.keep, n.value])
+  panel.put('inputs.' + nav.address(route), values.length ? values : null)
+}
+function restoreInputs () {
+  if (!route.id) return
+  const values = new Map(panel.get('inputs.' + nav.address(route)))
+  for (const node of inputs()) {
+    if (values.has(node.dataset.keep)) node.value = values.get(node.dataset.keep)
+  }
+}
+addEventListener('pagehide', saveInputs)
+
+function enterRoute (page, owner) {
+  if (project !== page.project) workspace.reset()
   for (const key of Object.keys(rendered)) delete rendered[key]
-  refresh()
+  flow.reset()
+  computers.choose(page.device, page.kind === 'conversation' ? page.id : null)
+  workspace.section(page.section || 'general')
+  view = page.view
+  project = page.project
+  facet = page.facet
+  selected = page.kind === 'task' ? page.id : null
+  tabs = nav.tabs(sessionStorage, owner)
+  panel = nav.session(sessionStorage, owner, project)
+  discovery.reset()
+  work.reset()
+  spend.reset()
+  // A redraw may carry fields over within one screen, never into another.
+  for (const node of document.querySelectorAll('#stage [data-keep]')) node.value = ''
+  $('detail').replaceChildren()
+  $('task-form').reset()
+  $('repository').replaceChildren()
+  $('agent').replaceChildren()
+  $('task-error').textContent = ''
+  $('task-search').value = panel.get('filter') ?? ''
+  found = null
+  $('now').hidden = Boolean(selected)
+  $('detail').hidden = !selected
 }
 
 function show (signedIn) {
   const here = screen()
   $('login').hidden = signedIn
+  $('tabs').hidden = !signedIn || !tabs?.list().length
+  $('waiting-page').hidden = !signedIn || view !== 'inbox'
   $('app').hidden = !signedIn || here !== 'work'
   $('account').hidden = !signedIn || view !== 'account'
   $('pair-approval').hidden = !signedIn || view !== 'pair'
@@ -163,7 +219,7 @@ function show (signedIn) {
   $('usage').hidden = !signedIn || here !== 'usage'
   $('views').hidden = !signedIn
   $('open-inbox').hidden = !signedIn
-  if (!signedIn) inbox.hide()
+  if (!signedIn) { inbox.hide(); $('project-context').hidden = true }
   $('project-nav').hidden = !signedIn || !(view === 'projects' && project)
   $('projects').hidden = !signedIn || here !== 'projects'
   $('computers').hidden = !signedIn || here !== 'computers'
@@ -177,36 +233,34 @@ function show (signedIn) {
   }
 }
 
-/** Tasks opened in this browser tab, newest last. Home shows what is running now. */
-let tabs = JSON.parse(sessionStorage.getItem(TABS) ?? '[]')
+const symbols = { task: 'list-checks', item: 'clipboard-list', run: 'workflow', workflow: 'workflow', call: 'calendar-days', conversation: 'messages-square' }
 
 function renderTabs () {
-  if (selected && !tabs.includes(selected)) tabs = [...tabs, selected].slice(-MAX_TABS)
-  sessionStorage.setItem(TABS, JSON.stringify(tabs))
-  // A tab of another project keeps its title.
-  const listed = overview.tasks
-  const title = id => {
-    const task = listed.find(t => t.id === id)
-    return task ? `#${task.number} ${task.instruction.slice(0, 28)}` : 'Task'
-  }
-  const state = id => listed.find(t => t.id === id)?.status ?? ''
-  draw('tabs', [selected, tabs.map(id => [id, title(id), state(id)])], () => {
-    $('tabs').replaceChildren(
-      el('button', { class: 'tab home', role: 'tab', 'aria-selected': String(!selected), title: 'Running now', onclick: () => select(null) },
-        icon('house', 12)),
-      ...tabs.map(id => el('span', { class: 'tab', role: 'presentation', 'data-selected': String(id === selected) },
-        el('button', { role: 'tab', 'aria-selected': String(id === selected), onclick: () => select(id) },
-          el('i', { class: `dot ${state(id)}` }), title(id)),
-        el('button', { class: 'close', title: 'Close tab', 'aria-label': `Close ${title(id)}`, onclick: () => closeTab(id) }, icon('x', 10)))))
+  const entries = tabs.list()
+  $('tabs').hidden = entries.length === 0
+  const current = nav.address(route)
+  draw('tabs', [entries, current], () => {
+    const strip = $('tabs')
+    strip.replaceChildren(...entries.map(({ href, kind, title, label }) => {
+      const name = title + ' · ' + label
+      return el('span', { class: 'tab', 'data-kind': kind, 'data-selected': String(href === current) },
+        el('a', { href, title: name, 'aria-current': href === current ? 'page' : null },
+          icon(symbols[kind], 16), el('strong', {}, title), el('span', {}, label)),
+        el('button', { class: 'close', title: 'Close tab', 'aria-label': 'Close ' + name, onclick: () => {
+          const index = entries.findIndex(t => t.href === href)
+          tabs.close(href)
+          const rest = tabs.list()
+          const next = rest[Math.min(index, rest.length - 1)]
+          if (href === current) navigate(next?.href ?? nav.address({ view, project, facet, device: route.device }))
+          else {
+            renderTabs()
+            strip.querySelector('[aria-current]')?.focus()
+          }
+        } }, icon('x', 14)))
+    }))
+    const active = strip.querySelector('[aria-current]')
+    if (active) active.parentElement.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   })
-  $('now').hidden = Boolean(selected)
-  $('detail').hidden = !selected
-}
-
-function closeTab (id) {
-  tabs = tabs.filter(t => t !== id)
-  if (id === selected) select(tabs.at(-1) ?? null)
-  else { sessionStorage.setItem(TABS, JSON.stringify(tabs)); renderTabs() }
 }
 
 function renderStatus () {
@@ -228,38 +282,105 @@ function pageError (text) {
 
 async function refresh () {
   clearTimeout(timer)
+  if (rendering) { again = true; return }
+  rendering = true
+  const hash = currentHash
   try {
-    overview = narrow(await api('/api/overview'))
+    const result = await api('/api/overview')
+    if (overview && result.accountId !== overview.accountId) {
+      loading = true
+      clearWindow()
+      return location.reload()
+    }
+    const page = await nav.resolve(nav.parse(hash), result, api)
+    if (hash !== currentHash) return
+    const entering = loading
+    if (entering && page.view === 'computers' && !page.device) {
+      const first = result.devices.find(d => !d.revoked_at)
+      if (first) {
+        history.replaceState(null, '', nav.address({ view: page.view, device: first.id }))
+        return visit()
+      }
+    }
+    if (entering) enterRoute(page, result.accountId)
+    route = page
+    overview = narrow(result)
     if (arrived && view !== 'pair') await showPairing(arrived)
-    show(true)
+    if (entering && screen() === 'work') await search()
+    if (hash !== currentHash) return
     renderProjectColor()
     renderOverview()
+    if (entering && screen() === 'work') restoreDraft()
     const here = screen()
-    if (here === 'computers') await computers.renderComputers()
+    if (here === 'computers') await computers.renderComputers(page.detail)
     if (view === 'projects') await workspace.render()
-    if (here === 'items') await work.renderItems()
+    if (view === 'account' && entering) await showAccount()
+    if (here === 'items') await work.renderItems(page.detail)
     if (here === 'usage') await work.renderUsage()
-    if (here === 'flows') await flow.renderFlows()
-    if (here === 'discovery') await discovery.renderDiscovery()
+    if (here === 'flows') await flow.renderFlows(page)
+    if (here === 'discovery') await discovery.renderDiscovery(page.detail)
     if (here === 'spending') await spend.renderSpending()
-    if (here === 'work' && selected) {
-      const [task, { items }] = await Promise.all([api(`/api/tasks/${selected}`), api('/api/items')])
-      renderTask(task, items)
+    if (here === 'inbox') inbox.renderNotice(page.detail)
+    if (here === 'work' && selected) renderTask(page.detail, (await api('/api/items')).items)
+    if (hash !== currentHash) return
+    tabs.open(page)
+    show(true)
+    $('destination').hidden = true
+    $('stage').hidden = false
+    renderTabs()
+    loading = false
+    if (entering) {
+      restoreInputs()
+      if (page.id) $('tabs').querySelector('[aria-current]')?.focus({ preventScroll: true })
+      else if (page.section) document.querySelector('.ws-tabs [aria-selected="true"]')?.focus({ preventScroll: true })
+      window.scrollTo(0, 0)
+      if (query.has('inbox')) { inbox.toggle(true); query.delete('inbox') }
     }
-    // Last, so that it knows what the view already shows.
     await inbox.render()
     $('connection').textContent = ''
   } catch (error) {
-    if (error.status === 401) return showLogin()
-    if (!error.outage) console.error(`${error.name}: ${error.message}\n${error.stack}`)
-    // Keep the last confirmed view and say that it may be stale, and which part failed.
-    $('connection').textContent = error.status === 404 ? error.message : outage.banner(error)
-    if (error.status === 404) {
-      tabs = tabs.filter(t => t !== selected)
-      selected = null
+    if (hash !== currentHash) return
+    if (error.status === 401) {
+      if (overview) {
+        loading = true
+        clearWindow()
+        return location.reload()
+      }
+      $('stage').hidden = false
+      $('destination').hidden = true
+      return await showLogin()
     }
+    if (error.status === 404) {
+      if (!loading) saveInputs()
+      tabs?.close(hash)
+      $('project-context').hidden = true
+      document.documentElement.style.removeProperty('--project')
+      view = 'missing'
+      project = ''
+      $('status-computers').textContent = ''
+      $('status-agents').hidden = true
+      $('inbox-count').hidden = true
+      inbox.hide()
+      show(true)
+      $('tabs').hidden = true
+      $('stage').hidden = true
+      $('destination').hidden = false
+      $('destination').replaceChildren(el('h2', {}, 'Not found'),
+        el('p', {}, 'This address is unavailable for this account.'),
+        el('a', { href: '#/projects' }, 'View my projects'))
+      $('connection').textContent = ''
+      loading = true
+      return
+    }
+    if (!error.outage) console.error(error)
+    const message = outage.banner(error)
+    if (loading) $('destination').textContent = message
+    $('connection').textContent = message
+  } finally {
+    rendering = false
+    if (again) { again = false; timer = setTimeout(refresh, 0) }
+    else if ($('login').hidden && view !== 'missing') timer = setTimeout(refresh, POLL_MS)
   }
-  timer = setTimeout(refresh, POLL_MS)
 }
 
 const AGENT_NAMES = { codex: 'Codex', claude: 'Claude Code', copilot: 'GitHub Copilot', antigravity: 'Antigravity', cline: 'Cline' }
@@ -344,11 +465,13 @@ function renderOverview () {
     const current = $('repository').value
     $('repository').replaceChildren(...repositories.map(r =>
       el('option', { value: r.id }, `${r.name} (${r.default_branch}) on ${r.device} — ${r.path}`)))
-    if (repositories.some(r => r.id === current)) $('repository').value = current
+    if (current && !loading && !repositories.some(r => r.id === current)) {
+      $('repository').value = ''
+      $('task-error').textContent = 'That repository is no longer available. Choose another repository.'
+    } else if (repositories.some(r => r.id === current)) $('repository').value = current
     $('no-repositories').hidden = repositories.length > 0
   })
   renderAgents()
-  renderTabs()
   renderStatus()
 
   const listed = found ? overview.within(found) : tasks
@@ -362,15 +485,8 @@ function renderOverview () {
 }
 
 function select (id) {
-  selected = id
-  // A task opened from a project's workspace is shown in its Tasks section.
-  if (id && view === 'projects' && project && facet !== 'tasks') { facet = 'tasks'; localStorage.setItem(FACET, facet) }
-  if (id) location.hash = id
-  else history.replaceState(null, '', location.pathname)
-  // Another task must not keep the previous one on screen while it loads.
-  $('detail').replaceChildren()
-  delete rendered.detail
-  refresh()
+  if (id) openObject('task', id)
+  else navigate(nav.address({ view: 'work', project, facet: 'tasks' }))
 }
 
 async function act (work) {
@@ -469,6 +585,7 @@ function renderTask (task, items) {
     const attempt = task.attempts.at(-1)
     const pending = task.approvals.filter(a => a.status === 'pending')
     $('detail').replaceChildren(
+      el('button', { class: 'plain', onclick: () => select(null) }, icon('chevron-left', 14), ' Running now'),
       el('h2', {}, `Task #${task.number} `, el('span', { class: `badge ${task.status}` }, task.status)),
       el('p', { class: 'instruction' }, task.instruction),
       el('p', {}, `${task.repository} · `, task.test_command
@@ -478,7 +595,7 @@ function renderTask (task, items) {
       ...[
         task.status_reason && el('p', { class: 'note' }, task.status_reason),
         !task.computer.online && ['assigned', 'running', 'cancelling'].includes(task.status) &&
-          el('p', { class: 'note' }, `${task.computer.name} is offline. This is the last status it confirmed` +
+          el('p', { class: 'note offline', role: 'status' }, `${task.computer.name} is offline. This is the last status it confirmed` +
             `${task.computer.last_seen_at ? `, ${new Date(task.computer.last_seen_at).toLocaleString()}` : ''}. It may be out of date.`),
         waitingNote(task),
         ...pending.map(a => inbox.card(a, agentName(task.agent), 'task')),
@@ -671,29 +788,35 @@ function historyView (task) {
 
 let found = null
 let searching = null
+async function search () {
+  const words = $('task-search').value.trim()
+  const scope = panel
+  const result = words ? (await api('/api/tasks?q=' + encodeURIComponent(words))).tasks : null
+  if (scope === panel && words === $('task-search').value.trim()) found = result
+}
+
 $('task-search').addEventListener('input', () => {
+  panel.put('filter', $('task-search').value)
   clearTimeout(searching)
-  searching = setTimeout(async () => {
-    const words = $('task-search').value.trim()
-    try {
-      found = words ? (await api(`/api/tasks?q=${encodeURIComponent(words)}`)).tasks : null
-      renderOverview()
-    } catch (error) {
-      pageError(error.message)
-    }
-  }, 300)
+  searching = setTimeout(() => search().then(renderOverview).catch(error => pageError(error.message)), 300)
 })
 
-$('sign-out').addEventListener('click', () => {
-  view = 'work'
-  delete rendered.account
-  // The next person on this browser must not inherit the open tasks.
-  tabs = []
-  select(null)
-  sessionStorage.removeItem(TABS)
-  // The subscription is withdrawn while the session still allows it.
-  act(async () => { await inbox.forget().catch(() => {}); await api('/api/session', { method: 'DELETE' }) })
+$('sign-out').addEventListener('click', async () => {
+  try {
+    await inbox.forget().catch(() => {})
+    await api('/api/session', { method: 'DELETE' })
+    clearWindow()
+    loading = true
+    history.replaceState(null, '', location.pathname)
+    location.reload()
+  } catch (error) { pageError(error.message) }
 })
+
+function clearWindow () {
+  for (const key of Object.keys(sessionStorage)) {
+    if (key.startsWith('nightshift.window.')) sessionStorage.removeItem(key)
+  }
+}
 
 /** A computer asked to be paired. Its owner compares the code and approves. */
 async function showPairing (id) {
@@ -803,13 +926,33 @@ async function showAccount () {
   })
 }
 
-$('open-account').addEventListener('click', async () => {
-  view = view === 'account' ? 'work' : 'account'
-  pageError(null)
-  $('notice').textContent = ''
-  show(true)
-  if (view === 'account') await showAccount().catch(error => pageError(error.message))
-})
+$('open-account').addEventListener('click', () => open(view === 'account' ? 'work' : 'account'))
+
+const draftFields = ['repository', 'agent', 'instruction', 'investigate', 'test-command', 'base-ref', 'priority']
+function saveDraft () {
+  const fields = Object.fromEntries(draftFields.map(id => [id, id === 'investigate' ? $(id).checked : $(id).value]))
+  panel.put('draft', fields)
+}
+
+function restoreDraft () {
+  const draft = panel.get('draft')
+  if (draft) {
+    for (const id of draftFields) {
+      if (id === 'investigate') $(id).checked = draft[id]
+      else $(id).value = draft[id]
+      if (id === 'repository') {
+        if (draft[id] && !$(id).value) $('task-error').textContent = 'That repository is no longer available. Choose another repository.'
+        renderAgents()
+      }
+    }
+    agentNote()
+  }
+  $('investigate').dispatchEvent(new Event('change'))
+}
+
+$('task-form').addEventListener('input', saveDraft)
+$('task-form').addEventListener('change', saveDraft)
+
 
 // The request key stays with the draft until the service confirms it, so a retry cannot create a second task.
 $('task-form').addEventListener('submit', async event => {
@@ -825,16 +968,22 @@ $('task-form').addEventListener('submit', async event => {
     ...($('investigate').checked ? { mode: 'investigate', testCommand: null } : {})
   }
   const signature = JSON.stringify(body)
-  let draft = JSON.parse(localStorage.getItem(DRAFT) ?? 'null')
+  const scope = panel
+  const saved = JSON.stringify(scope.get('draft'))
+  let draft = scope.get('request')
   if (draft?.signature !== signature) draft = { signature, key: crypto.randomUUID() }
-  localStorage.setItem(DRAFT, JSON.stringify(draft))
+  scope.put('request', draft)
   try {
     const task = await api('/api/tasks', { method: 'POST', body, headers: { 'Idempotency-Key': draft.key } })
-    localStorage.removeItem(DRAFT)
-    $('instruction').value = ''
-    select(task.id)
+    if (scope.get('request')?.key !== draft.key) return
+    scope.put('request', null)
+    if (JSON.stringify(scope.get('draft')) === saved) {
+      scope.put('draft', null)
+      if (scope === panel) $('instruction').value = ''
+    }
+    if (scope === panel && !loading) select(task.id)
   } catch (error) {
-    $('task-error').textContent = error.status
+    if (scope === panel) $('task-error').textContent = error.status
       ? error.message
       : 'Not confirmed. Submit again: the same request ID is reused'
   }
@@ -845,21 +994,8 @@ $('investigate').addEventListener('change', () => {
   $('test-command').required = !$('investigate').checked
 })
 
-/** Leave the project's workspace: the screens that follow are about the whole account. */
-function leaveProject () {
-  project = ''
-  localStorage.setItem(PROJECT, '')
-}
+function open (view) { navigate(nav.address({ view })) }
 
-function open (next) {
-  view = next
-  // Projects shows the list; any other screen closes the project that was open.
-  if (project) leaveProject()
-  // Each view redraws when it is shown again.
-  for (const key of Object.keys(rendered)) if (key.startsWith('ws-')) delete rendered[key]
-  for (const key of ['computer-list', 'computer-agents', 'computer-talk', 'projects', 'item-list', 'item-detail', 'usage', 'detail', 'flow-list', 'flow-detail', 'spending', 'discovery-page']) delete rendered[key]
-  refresh()
-}
 for (const button of $('views').querySelectorAll('button')) button.addEventListener('click', () => open(button.dataset.view))
 
 const helpers = {
@@ -869,50 +1005,32 @@ const helpers = {
   facet: () => facet,
   chooseProject,
   setFacet,
-  // A task opened from a project stays in the project's workspace.
-  openProjectTask: id => select(id),
-  // A task of the project that is open is shown in its workspace; any other one in Tasks, which is about every project.
+  openObject, navigate,
+  forget: (kind, id) => tabs.close(nav.objectLink(kind, id, project)),
+  panel: () => panel,
+  openProjectTask: select,
   openTask: id => {
-    delete rendered.detail
-    inbox.toggle(false)
     const task = overview.allTasks.find(t => t.id === id)
     const owner = overview.everything.find(r => r.id === task?.repository_id)?.project_id
-    if (!(view === 'projects' && project && owner === project)) { view = 'work'; leaveProject() }
-    select(id)
+    openObject('task', id, owner ?? project)
   },
-  // A run is shown in the project it belongs to, because that is where runs are started and followed.
-  openRun: async id => {
-    inbox.toggle(false)
-    const { runs } = await api('/api/workflows')
-    const projectId = overview.everything.find(r => r.id === runs.find(run => run.id === id)?.repository_id)?.project_id
-    if (projectId) chooseProject(projectId, 'flows')
-    else { leaveProject(); open('flows') }
-    flow.openRun(id)
-  },
-  openComputer: id => { computers.choose(id); view = 'computers'; delete rendered['computer-talk']; inbox.toggle(false); refresh() }
+  openComputer: (device, id) => navigate(nav.address({ view: 'computers', device, id }))
 }
+
 for (const module of [work, flow, spend, health, discovery, projects, workspace]) module.setup(helpers)
 computers.setup({ ...helpers, agentName })
-inbox.setup({
-  ...helpers,
-  refresh,
-  agentName,
-  openRun: helpers.openRun
-})
+inbox.setup(helpers)
 navigator.serviceWorker?.addEventListener('message', event => { if (event.data === 'inbox') inbox.toggle(true) })
-if (new URLSearchParams(location.search).has('inbox')) inbox.toggle(true)
 
 $('repository').addEventListener('change', renderAgents)
 $('agent').addEventListener('change', agentNote)
 
-$('status-agents').addEventListener('click', () => { view = 'work'; leaveProject(); select(null) })
+$('status-agents').addEventListener('click', () => open('work'))
 $('gallery-link').hidden = !['localhost', '127.0.0.1'].includes(location.hostname)
 
 setupAppearance()
 pageError(arrivedError)
 
-addEventListener('hashchange', () => {
-  if (location.hash.slice(1) && location.hash.slice(1) !== selected) select(location.hash.slice(1))
-})
-
+addEventListener('hashchange', visit)
+addEventListener('pageshow', event => { if (event.persisted) visit() })
 refresh()
