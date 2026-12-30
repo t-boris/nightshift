@@ -1,7 +1,7 @@
 ---
 type: feature
 id: f23-optional-idle-capacity-lending
-title: P2.15 · F23 Lend a computer to the project within a limit
+title: P2.16 · F23 Lend a computer to the project within a limit
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-29
@@ -24,11 +24,11 @@ priority: critical
 updated: 2026-12-30
 ---
 
-# P2.15 · F23 Lend a computer to the project within a limit
+# P2.16 · F23 Lend a computer to the project within a limit
 
 ## Idea
 
-**Delivery**  P2.15 · Team platform · Stage 2 · People and shared computers
+**Delivery**  P2.16 · Team platform · Stage 2 · People and shared computers
 
 **Requires**  [F19](../f19-machine-offers-and-owner-controls/overview.md) · [F06](../f06-permission-templates-and-resource-boundaries/overview.md)
 

@@ -1,7 +1,7 @@
 ---
 type: feature
 id: checks-on-mac-windows-and-linux-before-review
-title: P2.27 · F93 Checks on every system before review
+title: P2.28 · F93 Checks on every system before review
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-30
@@ -23,11 +23,11 @@ ui_change: yes
 priority: high
 ---
 
-# P2.27 · F93 Checks on every system before review
+# P2.28 · F93 Checks on every system before review
 
 ## Idea
 
-**Delivery**  P2.27 · Team platform · Stage 3 · From an issue to a merged pull request
+**Delivery**  P2.28 · Team platform · Stage 3 · From an issue to a merged pull request
 
 **Requires**  F62 (delivered) · NightShift on Linux · One repository on many computers
 

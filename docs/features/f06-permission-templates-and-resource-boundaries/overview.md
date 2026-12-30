@@ -1,7 +1,7 @@
 ---
 type: feature
 id: f06-permission-templates-and-resource-boundaries
-title: P2.11 · F06 What stays with the owner of a computer
+title: P2.12 · F06 What stays with the owner of a computer
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-29
@@ -24,11 +24,11 @@ priority: critical
 updated: 2026-12-30
 ---
 
-# P2.11 · F06 What stays with the owner of a computer
+# P2.12 · F06 What stays with the owner of a computer
 
 ## Idea
 
-**Delivery**  P2.11 · Team platform · Stage 2 · People and shared computers
+**Delivery**  P2.12 · Team platform · Stage 2 · People and shared computers
 
 **Requires**  [F05](../f05-projects-invitations-and-overlapping-teams/overview.md) · [F12](../f12-pairing-device-identity-and-revocation/overview.md)
 

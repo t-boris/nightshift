@@ -1,7 +1,7 @@
 ---
 type: feature
 id: f32-personal-inbox-and-portfolio
-title: P2.20 · F32 Catch-up since the last visit
+title: P2.21 · F32 Catch-up since the last visit
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-29
@@ -24,11 +24,11 @@ priority: critical
 updated: 2026-12-30
 ---
 
-# P2.20 · F32 Catch-up since the last visit
+# P2.21 · F32 Catch-up since the last visit
 
 ## Idea
 
-**Delivery**  P2.20 · Team platform · Stage 2 · People and shared computers
+**Delivery**  P2.21 · Team platform · Stage 2 · People and shared computers
 
 **Requires**  [F33](../f33-activity-tabs-and-project-selection/overview.md) · [F05](../f05-projects-invitations-and-overlapping-teams/overview.md) · [F09](../f09-online-history-and-data-ownership/overview.md) · [F27](../f27-usage-ledger-and-cost-drill-down/overview.md)
 

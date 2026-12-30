@@ -1,7 +1,7 @@
 ---
 type: feature
 id: f66-release-trace-and-feedback-classification
-title: P2.28 · F66 Releases, trace and findings
+title: P2.29 · F66 Releases, trace and findings
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-29
@@ -24,11 +24,11 @@ priority: high
 updated: 2026-12-30
 ---
 
-# P2.28 · F66 Releases, trace and findings
+# P2.29 · F66 Releases, trace and findings
 
 ## Idea
 
-**Delivery**  P2.28 · Team platform · Stage 3 · From an issue to a merged pull request
+**Delivery**  P2.29 · Team platform · Stage 3 · From an issue to a merged pull request
 
 **Requires**  [F65](../f65-build-verification-deployment-and-rollback/overview.md) · [F35](../f35-work-items-and-evidence-links/overview.md) · [F27](../f27-usage-ledger-and-cost-drill-down/overview.md) · [F38](../f38-github-and-jira-synchronization/overview.md)
 

@@ -1,7 +1,7 @@
 ---
 type: feature
 id: set-up-a-new-computer-with-one-command
-title: P2.07 · F80 Finish setting up a computer with one command
+title: P2.08 · F80 Finish setting up a computer with one command
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-30
@@ -23,11 +23,11 @@ ui_change: yes
 priority: critical
 ---
 
-# P2.07 · F80 Finish setting up a computer with one command
+# P2.08 · F80 Finish setting up a computer with one command
 
 ## Idea
 
-**Delivery**  P2.07 · Team platform · Stage 1 · Foundations for sharing
+**Delivery**  P2.08 · Team platform · Stage 1 · Foundations for sharing
 
 **Requires**  Set up a computer from the site with one line (delivered)
 

@@ -1,7 +1,7 @@
 ---
 type: feature
 id: know-and-respect-the-limits-of-each-subscription
-title: P2.09 · F83 Know and respect the limits of each subscription
+title: P2.10 · F83 Know and respect the limits of each subscription
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-30
@@ -23,11 +23,11 @@ ui_change: yes
 priority: critical
 ---
 
-# P2.09 · F83 Know and respect the limits of each subscription
+# P2.10 · F83 Know and respect the limits of each subscription
 
 ## Idea
 
-**Delivery**  P2.09 · Team platform · Stage 1 · Foundations for sharing
+**Delivery**  P2.10 · Team platform · Stage 1 · Foundations for sharing
 
 **Requires**  F30 · F29 · F21 · F26 (delivered)
 

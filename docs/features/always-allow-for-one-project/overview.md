@@ -1,7 +1,7 @@
 ---
 type: feature
 id: always-allow-for-one-project
-title: P2.05 · F94 Always allow for one project
+title: P2.06 · F94 Always allow for one project
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-30
@@ -23,11 +23,11 @@ ui_change: yes
 priority: critical
 ---
 
-# P2.05 · F94 Always allow for one project
+# P2.06 · F94 Always allow for one project
 
 ## Idea
 
-**Delivery**  P2.05 · Team platform · Stage 1 · Foundations for sharing
+**Delivery**  P2.06 · Team platform · Stage 1 · Foundations for sharing
 
 **Requires**  Concierge settings, permission modes and Always allow (delivered)
 

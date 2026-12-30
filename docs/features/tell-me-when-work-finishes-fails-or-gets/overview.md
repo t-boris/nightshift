@@ -1,7 +1,7 @@
 ---
 type: feature
 id: tell-me-when-work-finishes-fails-or-gets
-title: P2.19 · F84 Tell me when work finishes, fails or gets stuck
+title: P2.20 · F84 Tell me when work finishes, fails or gets stuck
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-30
@@ -23,11 +23,11 @@ ui_change: yes
 priority: critical
 ---
 
-# P2.19 · F84 Tell me when work finishes, fails or gets stuck
+# P2.20 · F84 Tell me when work finishes, fails or gets stuck
 
 ## Idea
 
-**Delivery**  P2.19 · Team platform · Stage 2 · People and shared computers
+**Delivery**  P2.20 · Team platform · Stage 2 · People and shared computers
 
 **Requires**  Agent questions and notifications · Push notification when a workflow gate opens · F77 (delivered)
 

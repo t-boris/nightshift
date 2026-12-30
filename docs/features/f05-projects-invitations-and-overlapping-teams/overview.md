@@ -1,7 +1,7 @@
 ---
 type: feature
 id: f05-projects-invitations-and-overlapping-teams
-title: P2.10 · F05 Share a project with people
+title: P2.11 · F05 Share a project with people
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-29
@@ -24,11 +24,11 @@ priority: critical
 updated: 2026-12-30
 ---
 
-# P2.10 · F05 Share a project with people
+# P2.11 · F05 Share a project with people
 
 ## Idea
 
-**Delivery**  P2.10 · Team platform · Stage 2 · People and shared computers
+**Delivery**  P2.11 · Team platform · Stage 2 · People and shared computers
 
 **Requires**  [F04](../f04-free-registration-and-account-sessions/overview.md) · [F35](../f35-work-items-and-evidence-links/overview.md)
 

@@ -1,7 +1,7 @@
 ---
 type: feature
 id: hand-work-to-another-computer-or-to-a
-title: P2.21 · F91 Hand work to another computer or to a teammate
+title: P2.22 · F91 Hand work to another computer or to a teammate
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-30
@@ -23,11 +23,11 @@ ui_change: yes
 priority: critical
 ---
 
-# P2.21 · F91 Hand work to another computer or to a teammate
+# P2.22 · F91 Hand work to another computer or to a teammate
 
 ## Idea
 
-**Delivery**  P2.21 · Team platform · Stage 2 · People and shared computers
+**Delivery**  P2.22 · Team platform · Stage 2 · People and shared computers
 
 **Requires**  F59 (delivered) · One repository on many computers · F05
 

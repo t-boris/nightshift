@@ -1,7 +1,7 @@
 ---
 type: feature
 id: f24-subscription-partitions-and-expiring-surplus
-title: P2.16 · F24 A share of a subscription for the project
+title: P2.17 · F24 A share of a subscription for the project
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-29
@@ -24,11 +24,11 @@ priority: critical
 updated: 2026-12-30
 ---
 
-# P2.16 · F24 A share of a subscription for the project
+# P2.17 · F24 A share of a subscription for the project
 
 ## Idea
 
-**Delivery**  P2.16 · Team platform · Stage 2 · People and shared computers
+**Delivery**  P2.17 · Team platform · Stage 2 · People and shared computers
 
 **Requires**  [F30](../f30-subscription-attribution-and-corrections/overview.md) · [F23](../f23-optional-idle-capacity-lending/overview.md)
 

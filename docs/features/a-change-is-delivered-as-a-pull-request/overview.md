@@ -1,7 +1,7 @@
 ---
 type: feature
 id: a-change-is-delivered-as-a-pull-request
-title: P2.23 · F92 A change is delivered as a pull request
+title: P2.24 · F92 A change is delivered as a pull request
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-30
@@ -23,11 +23,11 @@ ui_change: yes
 priority: high
 ---
 
-# P2.23 · F92 A change is delivered as a pull request
+# P2.24 · F92 A change is delivered as a pull request
 
 ## Idea
 
-**Delivery**  P2.23 · Team platform · Stage 3 · From an issue to a merged pull request
+**Delivery**  P2.24 · Team platform · Stage 3 · From an issue to a merged pull request
 
 **Requires**  F61 · F64 · F59 · F53 (delivered) · F82
 

@@ -1,7 +1,7 @@
 ---
 type: feature
 id: a-workflow-run-starts-by-itself-and-carries
-title: P2.24 · F98 A workflow run starts by itself and carries the item to the end
+title: P2.25 · F98 A workflow run starts by itself and carries the item to the end
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-30
@@ -23,11 +23,11 @@ ui_change: yes
 priority: high
 ---
 
-# P2.24 · F98 A workflow run starts by itself and carries the item to the end
+# P2.25 · F98 A workflow run starts by itself and carries the item to the end
 
 ## Idea
 
-**Delivery**  P2.24 · Team platform · Stage 3 · From an issue to a merged pull request
+**Delivery**  P2.25 · Team platform · Stage 3 · From an issue to a merged pull request
 
 **Requires**  F53 (delivered) · F92 · F20 · F34
 

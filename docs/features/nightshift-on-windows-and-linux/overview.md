@@ -1,7 +1,7 @@
 ---
 type: feature
 id: nightshift-on-windows-and-linux
-title: P2.06 · F79 NightShift on Linux
+title: P2.07 · F79 NightShift on Linux
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-30
@@ -23,11 +23,11 @@ ui_change: no
 priority: critical
 ---
 
-# P2.06 · F79 NightShift on Linux
+# P2.07 · F79 NightShift on Linux
 
 ## Idea
 
-**Delivery**  P2.06 · Team platform · Stage 1 · Foundations for sharing
+**Delivery**  P2.07 · Team platform · Stage 1 · Foundations for sharing
 
 **Requires**  F11 · F12 · F58 · F25 · F26 · Set up a computer from the site with one line (all delivered)
 

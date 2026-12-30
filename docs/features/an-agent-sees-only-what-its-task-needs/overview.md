@@ -1,7 +1,7 @@
 ---
 type: feature
 id: an-agent-sees-only-what-its-task-needs
-title: P2.14 · F96 An agent sees only what its task needs
+title: P2.15 · F96 An agent sees only what its task needs
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-30
@@ -23,11 +23,11 @@ ui_change: no
 priority: critical
 ---
 
-# P2.14 · F96 An agent sees only what its task needs
+# P2.15 · F96 An agent sees only what its task needs
 
 ## Idea
 
-**Delivery**  P2.14 · Team platform · Stage 2 · People and shared computers
+**Delivery**  P2.15 · Team platform · Stage 2 · People and shared computers
 
 **Requires**  F58 · F25 (delivered) · NightShift on Linux
 
