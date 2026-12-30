@@ -263,14 +263,21 @@ A recording and every converted copy stay in one directory under the NightShift 
 
 ## Computers, the concierge and speaking to agents
 
-**Computers** on the site lists your computers. Choose one to see its agents and what can be done to it: start or write
-to its concierge, stop one agent or all of them, pause the computer. Open an agent to read it as a terminal (commands,
-their output, its answers, your messages) and write to it. A message to a working agent reaches it during the run
-(Codex and Claude Code; agents connected over ACP cannot be spoken to while they work).
+**Computers** on the site is a control centre. The left column lists your computers. Choose one and you see, at once:
+
+- the **measurements** the computer takes of itself about every 30 seconds (processor load, memory, free disk, uptime,
+  the tools installed) and, under them, the **concierge's comment** on those numbers; the refresh icon asks for a new one;
+- **every agent** on it as a card: state (working, idle, needs you, done, failed, stopped), model and mode, how long it
+  runs or ran, steps, what it returned, its last lines of output, and a field to say something to it;
+- icons for the computer: launch an agent (`+`), comment, pause, stop all, defaults and permissions.
+
+Launching asks for the agent, its model, its mode and the first message; several agents can run on one computer, each
+as launched. The expand icon opens an agent as a terminal (commands, their output, its answers, your messages). A message
+to a working agent reaches it during the run (Codex and Claude Code; agents connected over ACP cannot be spoken to
+while they work).
 
 The **concierge** is an agent that looks after one computer: it reports resources, checks what is installed and signed
-in, and installs or changes things when you agree. A paired computer offers it, and it starts when you press **Start
-concierge** or write to it. To forbid it on a computer:
+in, and installs or changes things when you agree. A paired computer offers it, and it starts when you launch it with the `+` icon or write to one that is idle. To forbid it on a computer:
 
 ```sh
 npm run executor -- concierge off   # or the checkbox under "This computer" in the menu bar app

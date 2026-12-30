@@ -76,8 +76,14 @@ createInterface({ input: process.stdin }).on('line', line => {
     }
     if (text.startsWith('mode')) {
       const mode = process.argv[process.argv.indexOf('--permission-mode') + 1]
-      say(`Permission mode: ${mode}`)
+      const at = process.argv.indexOf('--model')
+      say(`Permission mode: ${mode}. Model: ${at > 0 ? process.argv[at + 1] : 'none'}`)
       return result('success', 'ok')
+    }
+    // A request for the computer's comment: the answer is what the owner will read.
+    if (text.startsWith('Write a short comment')) {
+      say('All is well. Nothing needs attention.')
+      return result('success', 'All is well. Nothing needs attention.')
     }
     // Waits to be interrupted.
     if (text.startsWith('slow') || text.startsWith('Count')) return

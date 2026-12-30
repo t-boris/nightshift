@@ -12,6 +12,7 @@ import { recoverInvocation, Runner } from './runner.mjs'
 import { conciergeOn, desk } from './concierge.mjs'
 import { takeSaid } from './live.mjs'
 import { Journal, readJson, writeJson } from './state.mjs'
+import { measure } from './stats.mjs'
 import { addToWorkspace, destinationsOf, reconcile } from './workspace.mjs'
 
 const BATCH_EVENTS = 20
@@ -23,6 +24,7 @@ const FALLBACK_MS = 5 * 60 * 1000
 const HOUSEKEEPING_MS = 5000
 // Installed tools change under a running executor, so what it offers is looked at again.
 const CAPABILITY_MS = 60000
+const STATS_MS = Number(process.env.NIGHTSHIFT_STATS_MS) || 30000
 const BRANCH_MS = Number(process.env.NIGHTSHIFT_BRANCH_MS) || 15000
 const SAY_MS = 500
 const REQUEST_MS = Number(process.env.NIGHTSHIFT_REQUEST_MS) || 10000
@@ -107,6 +109,13 @@ export class ExecutorClient {
     this.#reportedAgents = report
   }
 
+  /** What this computer measures about itself, so the site can show it. A miss is not worth a message. */
+  async #reportStats () {
+    const stats = await measure(this.home)
+    await callService(this.pairing.site, '/api/executor/stats',
+      { method: 'PUT', credential: this.pairing.credential, body: stats })
+  }
+
   #status (changes = {}) {
     writeJson(join(this.home, 'status.json'), {
       pid: process.pid,
@@ -150,6 +159,7 @@ export class ExecutorClient {
     this.#timers.push(setInterval(() => this.#hear(), SAY_MS))
     this.#timers.push(setInterval(() => this.#housekeeping(), HOUSEKEEPING_MS))
     this.#timers.push(setInterval(() => this.#reportAgents().catch(() => {}), CAPABILITY_MS))
+    this.#timers.push(setInterval(() => { if (this.#welcomed) this.#reportStats().catch(() => {}) }, STATS_MS))
     // Branches move under the executor's feet; the site decides about stale work from what is reported here.
     this.#timers.push(setInterval(() => { if (this.#welcomed) this.#syncRepositories().catch(() => {}) }, BRANCH_MS))
     this.#timers.push(setInterval(() => { if (this.#welcomed) this.#requests().catch(() => {}) }, REQUEST_MS))
@@ -227,6 +237,7 @@ export class ExecutorClient {
     const { token } = await callService(site, '/api/executor/token', { credential })
     await this.#syncRepositories()
     await this.#reportAgents({ always: true })
+    this.#reportStats().catch(() => {})
     if (this.#stopped) return
     if (this.#mode() === 'https') return this.#pollSession()
     const welcomed = await this.#socketSession(token)
