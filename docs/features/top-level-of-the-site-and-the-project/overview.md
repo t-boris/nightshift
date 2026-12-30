@@ -2,7 +2,7 @@
 type: feature
 id: top-level-of-the-site-and-the-project
 title: Top level of the site and the project as a place of its own
-status: in-progress
+status: done
 owner: Boris Tsekinovsky
 created: 2026-12-30
 provenance: Created by an AI agent through MarkView from Owner's messages of 2026-12-30; tasks/todo.md stage 4f

@@ -734,4 +734,4 @@ filter for calls without a project.
       where it came from). Runs are started from the project's templates. Proposal for what the owner did not say: the copy
       is independent (no silent changes of a project's workflow when the library changes); "Update from library" is a
       later button that shows the difference first. A project's template can be exported and imported like any other.
-- [ ] Tests (web modules, headless pass), release, owner test list
+- [x] 4f-1 tests (full suite 191 of 191, headless pass), released: PR #62 merged, production at 19969c9 (schema 22, no migration); owner test list given. 4f-2 (the two items above) is still to do.
