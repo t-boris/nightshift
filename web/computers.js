@@ -2,6 +2,7 @@
 // state, the measurements of the computer with the concierge's comment, and a terminal for the agent chosen.
 import * as inbox from './inbox.js'
 import { icon } from './icons.js'
+import * as voice from './voice.js'
 
 let ui
 const $ = id => document.getElementById(id)
@@ -19,7 +20,7 @@ let chosen = null
 let launching = false
 let configuring = false
 
-export function setup (helpers) { ui = helpers }
+export function setup (helpers) { ui = helpers; voice.setup(helpers) }
 
 /** Show one computer. */
 export function choose (id) {
@@ -161,6 +162,7 @@ function launchForm (computer) {
     el('div', { class: 'fields' }, el('label', {}, 'Agent', agent), el('label', {}, 'Model', model), el('label', {}, 'Mode', mode)),
     el('label', {}, 'First message', text),
     el('div', { class: 'row' }, !agents.length && el('span', { class: 'hint' }, 'No agent is ready on this computer.'),
+      voice.microphone(computer, `launch.${computer.id}`),
       el('button', { class: 'ib go', title: 'Launch', 'aria-label': 'Launch', disabled: !agents.length }, icon('play', 16))))
   form.addEventListener('submit', event => {
     event.preventDefault()
@@ -255,11 +257,19 @@ function card (computer, task) {
   const took = began ? lasting((live ? Date.now() : new Date(task.finished_at ?? task.updated_at).getTime()) - began) : null
   const title = task.mode === 'concierge' ? 'Concierge' : `#${task.number} ${task.repository}`
   const send = sender(computer, task)
-  const input = send && el('input', {
-    type: 'text', maxlength: 20000, 'aria-label': `Message to ${title}`, placeholder: task.status === 'running' ? 'Tell it something…' : 'Say something…',
+  // One line until there is more to read, as when a long phrase was spoken.
+  const input = send && el('textarea', {
+    rows: 1, maxlength: 20000, 'aria-label': `Message to ${title}`, placeholder: task.status === 'running' ? 'Tell it something…' : 'Say something…',
     'data-keep': `say.${task.id}`
   })
-  const say = send && el('form', { class: 'say' }, input, submit('send', 'Send'))
+  input?.addEventListener('input', () => {
+    input.style.height = 'auto'
+    input.style.height = `${Math.min(input.scrollHeight, 180)}px`
+  })
+  input?.addEventListener('keydown', event => {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); say.requestSubmit() }
+  })
+  const say = send && el('form', { class: 'say' }, input, voice.microphone(computer, `say.${task.id}`), submit('send', 'Send'))
   say?.addEventListener('submit', event => {
     event.preventDefault()
     const text = input.value
@@ -269,7 +279,15 @@ function card (computer, task) {
   const returned = !live && task.result ? task.result.replace(/\s+/g, ' ').slice(0, 140) : null
   return el('article', { class: `card ${chosen === task.id ? 'selected' : ''}`.trim() },
     el('div', { class: 'head' }, icon('bot', 16), el('b', { title: task.instruction }, title),
-      el('span', { class: 'pill' }, el('i', { class: `dot ${level}` }), word)),
+      el('span', { class: 'pill' }, el('i', { class: `dot ${level}` }), word),
+      tool('maximize-2', 'Open the terminal', () => { chosen = task.id; ui.refresh() }),
+      live && task.status !== 'cancelling' && tool('square', 'Stop', () => act(() => stop(task)), 'stop'),
+      !live && task.mode === 'concierge' && task.status !== 'succeeded' && tool('rotate-ccw', 'Start again', () => act(async () => {
+        const { id } = await post(`/api/computers/${computer.id}/concierge`, {
+          text: task.instruction, fresh: true, agent: task.agent, model: task.model ?? undefined, permission: task.permission ?? undefined
+        })
+        chosen = id
+      }), 'go')),
     el('div', { class: 'meta' },
       el('span', {}, `${agentName(task.agent)} · ${task.model ?? 'default model'}`),
       task.mode === 'concierge' && el('span', {}, task.permission ?? 'ask'),
@@ -278,15 +296,7 @@ function card (computer, task) {
       task.status === 'failed' && task.status_reason && el('span', { class: 'bad' }, task.status_reason.slice(0, 80)),
       returned && el('span', { title: task.result }, `returned: ${returned}`)),
     el('pre', {}, tail || (live ? 'Starting…' : '')),
-    el('div', { class: 'row' }, say ?? el('span', { class: 'hint grow' }, live ? 'Starting…' : 'Finished'),
-      tool('maximize-2', 'Open the terminal', () => { chosen = task.id; ui.refresh() }),
-      live && task.status !== 'cancelling' && tool('square', 'Stop', () => act(() => stop(task)), 'stop'),
-      !live && task.mode === 'concierge' && task.status !== 'succeeded' && tool('rotate-ccw', 'Start again', () => act(async () => {
-        const { id } = await post(`/api/computers/${computer.id}/concierge`, {
-          text: task.instruction, fresh: true, agent: task.agent, model: task.model ?? undefined, permission: task.permission ?? undefined
-        })
-        chosen = id
-      }), 'go')))
+    el('div', { class: 'row' }, say ?? el('span', { class: 'hint grow' }, live ? 'Starting…' : 'Finished')))
 }
 
 
@@ -300,7 +310,7 @@ function composer (computer, task) {
     placeholder: task.status === 'running' ? 'Tell it something while it works' : 'Ask for the next thing'
   })
   const form = el('form', { class: 'composer' }, input,
-    el('div', { class: 'actions' }, submit('send', 'Send'),
+    el('div', { class: 'actions' }, submit('send', 'Send'), voice.microphone(computer, `talk.${task.id}`),
       ACTIVE.includes(task.status) && tool('square', 'Stop', () => act(() => stop(task)), 'stop')))
   form.addEventListener('submit', event => {
     event.preventDefault()
@@ -342,7 +352,7 @@ export async function renderComputers () {
   })
 
   const minute = Math.floor(Date.now() / 30000)
-  draw('computer-agents', [device, chosen, launching, configuring, asking, minute, computer && [computer.online, computer.paused, computer.concierge,
+  draw('computer-agents', [device, chosen, launching, configuring, asking, minute, voice.voiceState(), computer && [computer.online, computer.paused, computer.concierge,
     computer.concierge_settings, computer.allow_rules, computer.agents, computer.stats, computer.note], shown.map(t => [t.id, t.status, t.steps, t.tail, t.pending_approvals, t.model, t.permission, t.result])], () => {
     if (!computer) return $('computer-agents').replaceChildren()
     const active = here.filter(c => ACTIVE.includes(c.status) && c.status !== 'cancelling')
@@ -376,7 +386,7 @@ export async function renderComputers () {
 
   const detail = current ? await api(`/api/tasks/${current.id}`) : null
   const outputs = detail ? await outputsOf(detail) : new Map()
-  draw('computer-talk', [device, chosen, computer?.online, computer?.paused, detail?.status,
+  draw('computer-talk', [device, chosen, voice.voiceState(), computer?.online, computer?.paused, detail?.status,
     detail?.events.length, outputs.size, detail?.messages.length, detail?.approvals.map(a => [a.id, a.status])], () => {
     if (!computer || !detail) return $('computer-talk').replaceChildren()
     const pending = detail.approvals.filter(a => a.status === 'pending')

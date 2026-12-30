@@ -276,6 +276,14 @@ as launched. The expand icon opens an agent as a terminal (commands, their outpu
 to a working agent reaches it during the run (Codex and Claude Code; agents connected over ACP cannot be spoken to
 while they work).
 
+**Speaking.** Every message field has a microphone. Press it, talk, press it again: the text appears in the field to read
+and send. A phrase can be as long as you like. The browser sends the sound in pieces of about three seconds while you
+talk, and the computer the agent works on takes them and turns them into text with its own speech model (the one
+under `record model`; `npm run executor -- record model download` fetches one). The service keeps a piece only until
+that computer has taken it and sweeps anything left after an hour; the computer erases the sound once the text is
+back; the text itself is kept for 15 minutes in case the page was closed. A computer that is offline, or has no speech
+model, `ffmpeg` or `whisper-cli`, shows the microphone dimmed with the reason.
+
 The **concierge** is an agent that looks after one computer: it reports resources, checks what is installed and signed
 in, and installs or changes things when you agree. A paired computer offers it, and it starts when you launch it with the `+` icon or write to one that is idle. To forbid it on a computer:
 

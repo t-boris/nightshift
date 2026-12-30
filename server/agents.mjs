@@ -35,6 +35,8 @@ export async function reportStats (pool, deviceId, input) {
     node: short(input?.node, 30),
     platform: short(input?.platform, 40),
     version: short(input?.version, 30),
+    // Whether this computer can turn speech into text, and if not, why.
+    voice: { ready: input?.voice?.ready === true, ...(input?.voice?.ready === true ? {} : { why: short(input?.voice?.why, 200) }) },
     at: new Date().toISOString()
   }
   await pool.query('UPDATE device SET stats = $2 WHERE id = $1', [deviceId, JSON.stringify(stats)])

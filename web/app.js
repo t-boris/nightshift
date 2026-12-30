@@ -69,6 +69,8 @@ function draw (key, data, build) {
     const node = document.querySelector(`[data-keep="${CSS.escape(name)}"]`)
     if (!node || !value) continue
     node.value = value
+    // Whatever sizes itself to its text does so again.
+    node.dispatchEvent(new Event('input'))
     if (focused) node.focus()
   }
   // Remembered only after it succeeded, so that a failed redraw is tried again.
@@ -838,7 +840,7 @@ function open (next) {
 for (const button of $('views').querySelectorAll('button')) button.addEventListener('click', () => open(button.dataset.view))
 
 const helpers = {
-  el, api, act, draw, refresh, open, agentChoices,
+  el, api, act, draw, refresh, open, agentChoices, notice: message => alertLine(message),
   overview: () => overview,
   openTask: id => { view = 'work'; delete rendered.detail; inbox.toggle(false); select(id) },
   openComputer: id => { computers.choose(id); view = 'computers'; delete rendered['computer-talk']; inbox.toggle(false); refresh() }

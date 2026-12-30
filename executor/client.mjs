@@ -7,7 +7,8 @@ import { blockReason } from '../shared/agents.mjs'
 import { processAnalysis } from './analysis.mjs'
 import { capabilities } from './capabilities.mjs'
 import { branchHead } from './git.mjs'
-import { processRecordings } from './recordings.mjs'
+import { processRecordings, speechReadiness } from './recordings.mjs'
+import { serveVoice } from './voice.mjs'
 import { recoverInvocation, Runner } from './runner.mjs'
 import { conciergeOn, desk } from './concierge.mjs'
 import { takeSaid } from './live.mjs'
@@ -28,6 +29,7 @@ const STATS_MS = Number(process.env.NIGHTSHIFT_STATS_MS) || 30000
 const BRANCH_MS = Number(process.env.NIGHTSHIFT_BRANCH_MS) || 15000
 const SAY_MS = 500
 const REQUEST_MS = Number(process.env.NIGHTSHIFT_REQUEST_MS) || 10000
+const VOICE_MS = Number(process.env.NIGHTSHIFT_VOICE_MS) || 2000
 const RECORDING_MS = Number(process.env.NIGHTSHIFT_RECORDING_MS) || 3000
 
 /** The owner's pause switch: a file, so the menu app and the command line share it with a running executor. */
@@ -82,6 +84,8 @@ export class ExecutorClient {
   #refusedUpgrades = 0
   #fallbackUntil = 0
   #transport = null
+  #hearing = false
+  #hearAgain = false
   #accepting = null
   #agents = []
   #transcribing = false
@@ -109,9 +113,26 @@ export class ExecutorClient {
     this.#reportedAgents = report
   }
 
+  /** Take the sound of what the owner is saying and turn it into text. One look at a time; a nudge during one asks for another. */
+  async #voice () {
+    if (this.#hearing) { this.#hearAgain = true; return }
+    this.#hearing = true
+    const call = (path, options) => callService(this.pairing.site, path, { credential: this.pairing.credential, method: 'POST', ...options })
+    try {
+      do {
+        this.#hearAgain = false
+        await serveVoice(this.home, call, { log: message => this.log(message) })
+      } while (this.#hearAgain)
+    } catch (error) {
+      this.log(`Voice: ${error.message}`)
+    } finally {
+      this.#hearing = false
+    }
+  }
+
   /** What this computer measures about itself, so the site can show it. A miss is not worth a message. */
   async #reportStats () {
-    const stats = await measure(this.home)
+    const stats = { ...await measure(this.home), voice: speechReadiness(this.home) }
     await callService(this.pairing.site, '/api/executor/stats',
       { method: 'PUT', credential: this.pairing.credential, body: stats })
   }
@@ -163,6 +184,8 @@ export class ExecutorClient {
     // Branches move under the executor's feet; the site decides about stale work from what is reported here.
     this.#timers.push(setInterval(() => { if (this.#welcomed) this.#syncRepositories().catch(() => {}) }, BRANCH_MS))
     this.#timers.push(setInterval(() => { if (this.#welcomed) this.#requests().catch(() => {}) }, REQUEST_MS))
+    // Over WebSocket the service says when there is sound to take. Over plain requests it has to be asked.
+    this.#timers.push(setInterval(() => { if (this.#welcomed && this.#transport === 'https') this.#voice() }, VOICE_MS))
     // Recordings are expired and erased whether or not the service can be reached.
     this.#timers.push(setInterval(() => this.#recordings(), RECORDING_MS))
     while (!this.#stopped) {
@@ -490,6 +513,9 @@ export class ExecutorClient {
       }
       case 'conflict':
         this.log(`The service reported a conflicting event ${frame.id}`)
+        break
+      case 'voice':
+        this.#voice()
         break
       case 'revoked':
         this.#revoked()
