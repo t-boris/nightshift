@@ -141,6 +141,28 @@ test('repositories found one level into a folder are offered, and one inside a r
   assert.ok(offered.includes('already-there') && offered.includes('loose'), 'those at the top stay as they were')
 })
 
+test('what a project manager is launched with is kept with the project, checked, and kept when the name changes', async () => {
+  const project = (await overview()).projects.find(p => p.name === 'Shop')
+  const device = (await overview()).devices[0].id
+  assert.equal(project.folder, 'Shop')
+  assert.deepEqual(project.settings, {})
+  const save = settings => service.call(`/api/projects/${project.id}`, { method: 'PATCH', body: { settings } })
+  assert.equal((await save({ deviceId: device, agent: 'claude', model: 'claude-sonnet-5-5', permission: 'auto', ignored: 'x' })).status, 200)
+  assert.deepEqual((await overview()).projects.find(p => p.id === project.id).settings,
+    { deviceId: device, agent: 'claude', model: 'claude-sonnet-5-5', permission: 'auto' })
+  // A manager is never given full access, a computer must be the owner's, a model name must be a name.
+  assert.equal((await save({ permission: 'full' })).status, 400)
+  assert.equal((await save({ deviceId: 'dev_nobody' })).status, 400)
+  assert.equal((await save({ model: 'a model; rm -rf /' })).status, 400)
+  assert.equal((await save({ agent: 'Not An Agent' })).status, 400)
+  assert.equal((await save('text')).status, 400)
+  assert.equal((await service.call(`/api/projects/${project.id}`, { method: 'PATCH', body: { name: 'Shop' } })).status, 200)
+  assert.equal((await overview()).projects.find(p => p.id === project.id).settings.agent, 'claude')
+  // Saving nothing clears them.
+  assert.equal((await save({})).status, 200)
+  assert.deepEqual((await overview()).projects.find(p => p.id === project.id).settings, {})
+})
+
 test('projects belong to their account and leave their repositories behind when deleted', async () => {
   const project = (await overview()).projects.find(p => p.name === 'Shop')
   const repository = (await overview()).repositories.find(r => r.project_id === project.id)

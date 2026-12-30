@@ -405,3 +405,54 @@ Steps (one pull request, tests first, then the launch UI)
       commands needed nobody, a `curl` went straight to the owner and never to the manager. First run: a question with
       nothing to go on was handed to the owner with the manager's reason. Not checked: Codex as manager or worker.
 - [ ] Owner's own test on the real computer (list in the report)
+
+## Stage 4c: the project workspace on the site (owner request, 2026-12-30) — built, in review
+
+Owner: the Projects view is "New project" and a list; a project cannot be opened, its repositories and computers cannot
+be seen, and the project chooser is at the top, so project settings do not belong on that page. Wanted: choose the
+project in the header ("All projects", each project, "+ Add project" right there); the chosen project shows everything
+about it (computers, repositories, agents, tasks, manager, costs) with real settings, and work can be started from it
+(a project manager, a task).
+
+Mockup (4 screens, drawn with the site's own colours and icons): `docs/features/the-project-workspace-on-the-site/preview/`.
+Approved by the owner on 2026-12-30 with three answers: limits and settings live on the site (the computer only needs
+its working folder); Agents, Tasks, Discovery and Costs are embedded in the project page, not jumps; real per-project
+limits now.
+
+Design (as built)
+- Header: the `<select>` is a menu: All projects, each project (colour dot, state), divider, "Add project…" with the
+  name field right in the menu. The "New project" section of the Projects page is gone.
+- Projects view with "All projects": one card per project (repositories, computers, working, waiting; manager state;
+  Open, Manager, Task) and an "Add project" card, then the repositories that belong to no project.
+- Projects view with a project chosen = its workspace: a left list (Overview, Repositories, Computers, Agents, Tasks,
+  Discovery, Costs; Settings below) and the content. Tasks, Discovery and Costs are the site's own screens shown next to
+  the list (the page keeps one set of containers; `screen()` in app.js says which one is on show). On a phone the list
+  becomes a row on top.
+- Overview: tiles (waiting for you, agents working, tasks this week, spend so far, repositories), the manager card
+  (state, computer, last line, open on the computer, stop; or "no manager" with Start), recent agents and tasks,
+  repositories.
+- "Start" menu: Project manager…, New task…, Discovery conversation…, Add repository….
+- Computers: per computer that holds the project: its project folder, repositories there, manager and agents,
+  "Add repository here", "New task".
+- Settings: name, colour, folder (read-only), manager defaults (computer, agent, model, ask or auto, never full),
+  limits of the whole project, delete (two presses).
+
+Server: schema 21 `project.settings jsonb` (manager defaults), validated on `PATCH /api/projects/:id` (a computer of the owner that is not
+revoked, an agent name, a model name, ask or auto only; anything else is dropped or refused); the project
+list carries each project's `folder`. Spend of a project is read from `/api/usage?project=` when its page is opened.
+Limits of a whole project: schema 20, committed earlier (`limits-of-a-whole-project`).
+
+Known gaps (said to the owner, not hidden)
+- The path of the project folder on a computer is shown as `<working folder>/<folder>`: the working folder of a
+  computer is not part of what the service knows.
+- Tasks inside a project show the site's whole task screen (computer list, task list, task, new task), as agreed
+  ("embed"), not a rebuilt, narrower one.
+
+Steps (branch `feat/project-workspace`)
+- [x] Header project menu with "Add project…" (select removed, stored choice kept)
+- [x] All-projects cards; workspace shell with the left list; Overview with Start menu
+- [x] Repositories, Computers and Agents sections (take out, add existing, add here, start a manager)
+- [x] Settings (schema 21, validation, tests); manager launched from the project uses its defaults
+- [x] Limits of a whole project (schema 20)
+- [x] Real Chrome pass on every screen, every icon and button clicked once, phone width
+- [ ] Full test suite, one PR, independent review, release (schema 21), owner test list
