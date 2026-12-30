@@ -74,6 +74,11 @@ createInterface({ input: process.stdin }).on('line', line => {
       return send({ type: 'control_request', request_id: 'ask', request: { subtype: 'can_use_tool', tool_name: 'AskUserQuestion',
         input: { questions: [{ question: 'Which colour?', header: 'Colour', options: [{ label: 'Red', description: '' }] }] } } })
     }
+    if (text.startsWith('mode')) {
+      const mode = process.argv[process.argv.indexOf('--permission-mode') + 1]
+      say(`Permission mode: ${mode}`)
+      return result('success', 'ok')
+    }
     // Waits to be interrupted.
     if (text.startsWith('slow') || text.startsWith('Count')) return
     marker = text.includes('executed.marker')

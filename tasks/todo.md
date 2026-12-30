@@ -292,3 +292,11 @@ Review: PR #27, revision b6f2c8b, no schema change. The concierge of the owner's
 Not checked: the signed-in Computers view on production, clicks inside the real app window.
 
 Later: a way to analyse the collected work (export with output, search). The data is kept; no tool reads it yet.
+
+## Stage 2c: how much the concierge asks (owner request, 2026-12-29)
+
+- [x] Per computer: which agent is the concierge; per agent a model from a list and a mode (ask, auto, full)
+- [x] Full access only for agents allowed on the computer itself
+- [x] "Always allow" on requests, rules listed and removable
+- [x] Fix: the chosen mode never reached Claude Code and ACP agents (a function shadowed the parameter)
+- [ ] Release, production check, rebuilt app

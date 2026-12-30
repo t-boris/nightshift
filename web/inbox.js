@@ -45,6 +45,9 @@ export function card (approval, agent, place) {
     d.reason && el('p', {}, d.reason),
     el('div', { class: 'actions' },
       el('button', { onclick: () => send({ decision: 'accept' }) }, 'Allow once'),
+      d.always && el('button', { class: 'plain', onclick: () => send({ decision: 'accept', always: true }) },
+        d.always.files ? 'Always allow file changes'
+          : d.always.exact ? 'Always allow this exact command' : `Always allow “${d.always.command} …”`),
       el('button', { class: 'danger', onclick: () => send({ decision: 'decline' }) }, 'Decline')))
 }
 

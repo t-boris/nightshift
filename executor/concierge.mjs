@@ -6,8 +6,16 @@ import { readJson, writeJson } from './state.mjs'
 
 const settingsFile = home => join(home, 'concierge.json')
 
-export const conciergeOn = home => readJson(settingsFile(home), { on: true }).on !== false
-export const setConcierge = (home, on) => writeJson(settingsFile(home), { on })
+const settings = home => readJson(settingsFile(home), {})
+const change = (home, values) => writeJson(settingsFile(home), { ...settings(home), ...values })
+
+export const conciergeOn = home => settings(home).on !== false
+export const setConcierge = (home, on) => change(home, { on })
+
+/** The agents this computer lets work without asking. Only this file says so: the site cannot change it. */
+export const fullAccessOf = home => settings(home).fullAccess ?? []
+export const setFullAccess = (home, agent, on) =>
+  change(home, { fullAccess: [...fullAccessOf(home).filter(a => a !== agent), ...(on ? [agent] : [])] })
 
 /** What it is given in place of a repository. */
 export function desk (home) {
@@ -20,8 +28,8 @@ export const PROMPT = [
   'You are the concierge of this computer, working for its owner through NightShift.',
   'You keep the computer healthy for NightShift: tools installed and signed in, disk and memory sufficient, ' +
     'repositories reachable. Check before you claim anything, and report what you found in plain words.',
-  'Reading is fine. NightShift shows the owner every command or change that needs permission and waits for the ' +
-    'answer, so do not ask for permission in words as well. Change nothing the owner did not ask for.',
+  'Reading is fine. When a command or change needs the owner\'s permission, NightShift asks them for it and waits, ' +
+    'so do not ask for permission in words as well. Change nothing the owner did not ask for.',
   'Never print or copy passwords, tokens or keys, and do not read NightShift\'s own credential files.',
   'When the owner has a real choice to make, ask with your question tool and wait.'
 ].join('\n')

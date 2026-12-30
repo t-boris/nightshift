@@ -26,7 +26,7 @@ export function usageOf (usage) {
   }
 }
 
-export function createSession ({ binary, args, cwd, resume, hooks }) {
+export function createSession ({ binary, args, cwd, resume, permission = 'ask', hooks }) {
   let child
   let session = null
   let cancelled = false
@@ -69,11 +69,11 @@ export function createSession ({ binary, args, cwd, resume, hooks }) {
     }
   }
 
-  async function permission (id, params) {
+  async function decide (id, params) {
     const call = { ...calls.get(params.toolCall?.toolCallId), ...params.toolCall }
     const command = commandOf(call)
     asked.add(id)
-    const decision = await hooks.approve(command ? 'command' : 'file_change', {
+    const decision = permission === 'full' ? 'accept' : await hooks.approve(command ? 'command' : 'file_change', {
       command,
       cwd,
       reason: call.title ?? null,
@@ -95,7 +95,7 @@ export function createSession ({ binary, args, cwd, resume, hooks }) {
 
   function message (m) {
     if (m.method === 'session/update') return update(m.params?.update ?? {})
-    if (m.method === 'session/request_permission') return permission(m.id, m.params ?? {})
+    if (m.method === 'session/request_permission') return decide(m.id, m.params ?? {})
     if (m.method) {
       if (m.id !== undefined) child.write({ jsonrpc: '2.0', id: m.id, error: { code: -32601, message: 'Not supported' } })
       return

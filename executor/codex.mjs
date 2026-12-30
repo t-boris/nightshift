@@ -94,3 +94,15 @@ export class CodexAppServer {
 
   get diagnostics () { return this.#stderr }
 }
+
+/** The models this account may use, as Codex lists them. */
+export async function codexModels () {
+  const codex = new CodexAppServer({ cwd: process.cwd(), onNotification () {}, onRequest () {}, onExit () {} })
+  try {
+    await codex.initialize()
+    const { data } = await codex.request('model/list', {}, 15000)
+    return (data ?? []).filter(m => !m.hidden).map(m => m.id)
+  } finally {
+    await codex.close()
+  }
+}

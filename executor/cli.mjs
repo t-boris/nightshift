@@ -9,7 +9,7 @@ import { assertSafeSite } from '../shared/protocol.mjs'
 import { DEFAULT_DESTINATIONS } from '../shared/agents.mjs'
 import { AGENTS } from './agents/index.mjs'
 import { capabilities, probe } from './capabilities.mjs'
-import { conciergeOn, desk, setConcierge } from './concierge.mjs'
+import { conciergeOn, desk, fullAccessOf, setConcierge, setFullAccess } from './concierge.mjs'
 import * as live from './live.mjs'
 import * as model from './model.mjs'
 import * as recordings from './recordings.mjs'
@@ -32,6 +32,8 @@ const USAGE = `Usage: npm run executor -- <command>
       [--repo owner/name] [--allow-rerun]     The repository on GitHub, and leave to start failed runs again
   workspace set <folder> | off | show         The working folder: every Git repository in it is offered
   concierge on | off | status                 Allow or forbid the agent that looks after this computer
+  concierge full-access <agent> on | off      Let an agent be run here without asking for anything
+  concierge settings [json]                   Show or change the concierge's agent, models, modes and rules
   live list | log | stop <attempt> | say <attempt> <text>  Follow the agents working now
   repo list                                   Show permitted repositories
   repo remove <path>                          Withdraw permission
@@ -391,8 +393,32 @@ const commands = {
     }
   },
 
-  async concierge ([action = 'status']) {
+  async concierge ([action = 'status', ...rest]) {
     if (action === 'status') return console.log(conciergeOn(home) ? 'The concierge is on' : 'The concierge is off')
+    if (action === 'full-access') {
+      const [agent, value] = rest
+      if (!AGENTS[agent] || !['on', 'off'].includes(value)) throw new Error(USAGE)
+      setFullAccess(home, agent, value === 'on')
+      const pairing = readJson(files.pairing, null)
+      if (pairing && !pairing.revoked) {
+        const agents = (await capabilities(home)).map(({ command, controls, ...reported }) => reported)
+        await callService(pairing.site, '/api/executor/agents', { method: 'PUT', credential: pairing.credential, body: { agents } })
+      }
+      return console.log(value === 'on'
+        ? `${AGENTS[agent].name} may now be given full access here: any command, without asking`
+        : `${AGENTS[agent].name} no longer has full access here`)
+    }
+    if (action === 'settings') {
+      const pairing = requirePairing()
+      const [json] = rest
+      const changes = json ? JSON.parse(json) : null
+      const device = await callService(pairing.site, '/api/executor/limits', {
+        method: changes ? 'PUT' : 'GET', credential: pairing.credential, ...(changes ? { body: changes } : {})
+      })
+      return console.log(JSON.stringify({
+        settings: device.concierge_settings, rules: device.allow_rules, fullAccess: fullAccessOf(home)
+      }))
+    }
     if (action !== 'on' && action !== 'off') throw new Error(USAGE)
     setConcierge(home, action === 'on')
     const pairing = readJson(files.pairing, null)

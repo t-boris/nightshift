@@ -5,6 +5,7 @@ import { redeemAccessToken } from './auth.mjs'
 import { recordHolds, secondsAllowed, settle } from './budget.mjs'
 import { transaction } from './db.mjs'
 import { announce } from './push.mjs'
+import { covered, ruleFor } from './rules.mjs'
 import { price } from './pricing.mjs'
 import { lockDevice, nextEligible } from './scheduler.mjs'
 import { advanceRuns } from './workflow.mjs'
@@ -43,7 +44,11 @@ async function dispatchOne (pool, deviceId, leaseSeconds) {
       op: 'start', attempt: attemptId, generation, task: task.id, number: Number(task.number),
       repository: task.repository_id, testCommand: task.test_command, baseRef: task.base_ref, agent,
       maxSeconds: secondsAllowed(task) ?? undefined,
-      ...next
+      ...next,
+      // How the owner wants this agent to work as concierge. The computer still decides about full access.
+      ...(next.mode === 'concierge'
+        ? { model: device.concierge_settings.models?.[agent], permission: device.concierge_settings.modes?.[agent] ?? 'ask' }
+        : {})
     })
     return true
   })
@@ -241,12 +246,30 @@ async function applyEvent (db, deviceId, event) {
     case 'turn_started':
       await db.query('UPDATE attempt SET thread_id = $2, turn_id = $3 WHERE id = $1', [attempt.id, data.threadId, data.turnId])
       return true
-    case 'approval_requested':
+    case 'approval_requested': {
       if (attempt.status === 'cancelling') return false
-      await db.query(`INSERT INTO approval (id, attempt_id, question, revision, kind, detail)
-        VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (attempt_id, question) DO NOTHING`,
-      [newId('apr'), attempt.id, String(data.question), data.revision ?? 1, String(data.kind), data.detail ?? {}])
+      const kind = String(data.kind)
+      const detail = data.detail ?? {}
+      const rule = ruleFor(kind, detail)
+      const { rows: [computer] } = await db.query(
+        `SELECT d.id, d.allow_rules, a.generation FROM attempt a JOIN device d ON d.id = a.device_id WHERE a.id = $1`,
+        [attempt.id])
+      // Allowed before with "Always allow": answered at once and kept in the history as such.
+      const allowed = covered(computer.allow_rules, kind, detail)
+      const inserted = await db.query(`INSERT INTO approval (id, attempt_id, question, revision, kind, detail, status, decision, answered_at)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,CASE WHEN $8::text IS NULL THEN NULL ELSE now() END)
+        ON CONFLICT (attempt_id, question) DO NOTHING`,
+      [newId('apr'), attempt.id, String(data.question), data.revision ?? 1, kind,
+        allowed ? { ...detail, byRule: true } : rule ? { ...detail, always: rule } : detail,
+        allowed ? 'answered' : 'pending', allowed ? 'accept' : null])
+      if (allowed && inserted.rowCount) {
+        await appendCommand(db, computer.id, attempt.id, {
+          op: 'answer', attempt: attempt.id, generation: computer.generation,
+          question: String(data.question), revision: data.revision ?? 1, decision: 'accept'
+        })
+      }
       return true
+    }
     case 'approval_resolved':
       await db.query(`UPDATE approval SET applied = $3,
           status = CASE WHEN status = 'pending' THEN 'expired' ELSE status END

@@ -68,7 +68,7 @@ function turn (turnId, text) {
     complete(turnId, 'completed')
   }
   send({ id: 900 + turnCount, method: 'item/commandExecution/requestApproval',
-    params: { threadId, turnId, itemId: 'i1', command: 'node --test', cwd, reason: 'Run the tests' } })
+    params: { threadId, turnId, itemId: 'i1', command: text.startsWith('install') ? 'brew install gh' : 'node --test', cwd, reason: 'Run the tests' } })
 }
 
 createInterface({ input: process.stdin }).on('line', line => {
@@ -79,6 +79,7 @@ createInterface({ input: process.stdin }).on('line', line => {
     return
   }
   if (method === 'initialize') send({ id, result: {} })
+  else if (method === 'model/list') send({ id, result: { data: [{ id: 'gpt-5.4', isDefault: true }, { id: 'gpt-5.4-mini' }] } })
   else if (method === 'thread/start' || method === 'thread/resume') { cwd = params.cwd; send({ id, result: { thread: { id: threadId }, model: 'gpt-5.4' } }) }
   else if (method === 'turn/start') {
     const turnId = `turn-${++turnCount}`
