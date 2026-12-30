@@ -193,6 +193,36 @@ test('every route declares what it reaches, and a route that does not is refused
   assert.deepEqual(valuesAt({ e: [{ f: 'z' }, { f: 2 }] }, 'e[].f'), ['z', '2'])
 })
 
+// Loads the real server/app.mjs with one route added to its table that declares nothing, as a careless change would.
+const UNDECLARED = `
+import { register } from 'node:module'
+import { pathToFileURL } from 'node:url'
+register('data:text/javascript,' + encodeURIComponent(\`
+  export async function load (url, context, next) {
+    const loaded = await next(url, context)
+    if (!url.endsWith('/server/app.mjs')) return loaded
+    const source = String(loaded.source).replace('const signedInRoutes = table([',
+      "const signedInRoutes = table([ route('GET', '/api/undeclared', {}, ({ response }) => response.end()),")
+    return { format: loaded.format, source, shortCircuit: true }
+  }\`))
+const { createApp } = await import(pathToFileURL(process.argv[1]).href)
+await createApp({ databaseUrl: 'postgres://127.0.0.1:1/never-reached', log: () => {} })
+  .then(() => console.log('started'), error => console.log(error.message))
+`
+
+test('a route added to the service without a declaration stops it from starting, and the start ends', async () => {
+  const child = spawn(process.execPath, ['--input-type=module', '-e', UNDECLARED, join(root, 'server/app.mjs')],
+    { stdio: ['ignore', 'pipe', 'inherit'] })
+  let output = ''
+  child.stdout.on('data', chunk => { output += chunk })
+  const timer = setTimeout(() => child.kill(), 15000)
+  const code = await new Promise(resolve => child.on('exit', (exitCode, signal) => resolve(signal ?? exitCode)))
+  clearTimeout(timer)
+  assert.match(output, /Routes without an access declaration:\nGET \/api\/undeclared: reaches no thing/)
+  // Nothing was left running by the refused start: the process ended by itself.
+  assert.equal(code, 0, `the refused start kept the process alive (${code}); it said: ${output}`)
+})
+
 test('a session is turned into an account in one place only: the router of the routes that check access', () => {
   const calls = name => readdirSync(join(root, 'server')).filter(f => f.endsWith('.mjs'))
     .flatMap(file => [...readFileSync(join(root, 'server', file), 'utf8').matchAll(new RegExp(`\\b${name}\\(`, 'g'))].map(() => file))

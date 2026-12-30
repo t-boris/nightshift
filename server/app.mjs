@@ -111,14 +111,6 @@ export async function createApp ({
     log(`One-time setup secret for the first account (valid for one hour):\n\n    ${await accounts.createSetupSecret(pool)}\n`)
   }
 
-  const channel = createChannel({ pool, leaseSeconds, tickMs, isReady: () => ready, webSocket })
-  const server = createServer(handle)
-  server.on('upgrade', (request, socket, head) => {
-    socket.on('error', () => {})
-    if (!originOf(request) || request.url !== CHANNEL_PATH) return rejectUpgrade(socket, 403, 'Forbidden')
-    channel.upgrade(request, socket, head)
-  })
-
   async function handle (request, response) {
     response.setHeader('X-Content-Type-Options', 'nosniff')
     response.setHeader('Referrer-Policy', 'no-referrer')
@@ -723,6 +715,16 @@ export async function createApp ({
 
     return signedInRequest(request, response, path)
   }
+
+  // Started only after both route tables were accepted: the channel's timers keep the process alive,
+  // so a table refused above must find nothing running, and the start ends with its reason.
+  const channel = createChannel({ pool, leaseSeconds, tickMs, isReady: () => ready, webSocket })
+  const server = createServer(handle)
+  server.on('upgrade', (request, socket, head) => {
+    socket.on('error', () => {})
+    if (!originOf(request) || request.url !== CHANNEL_PATH) return rejectUpgrade(socket, 403, 'Forbidden')
+    channel.upgrade(request, socket, head)
+  })
 
   await prepare()
 
