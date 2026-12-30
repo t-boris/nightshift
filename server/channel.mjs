@@ -387,6 +387,8 @@ export function createChannel ({ pool, leaseSeconds, tickMs = 1000, isReady, web
         await expireLeases(pool)
         await dropRevoked()
         await advanceRuns(pool)
+        // A gate that a run has just reached waits for the owner without any agent having asked.
+        await announce(pool).catch(error => console.error(error.message))
         for (const [deviceId, session] of sessions) {
           if (!session.ready) continue
           await dispatch(pool, deviceId, leaseSeconds)

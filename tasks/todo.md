@@ -247,7 +247,7 @@ Roles
 Stages (one pull request each, verified before the next)
 - [x] 1. Questions and notifications: free-text questions from Claude Code and Codex (check what each supports),
       one inbox for all open questions, pop-ups, system notifications when the window is in the background
-- [ ] 2. Concierge: a conversation per computer on the site with a choice of agent and model; permissions per the
+- [x] 2. Concierge: a conversation per computer on the site with a choice of agent and model; permissions per the
       owner's decision; off until enabled on the computer itself; every command recorded
 - [ ] 3. Project folder: `<working folder>/<project>/<repository>`; repositories found one level deeper; existing
       repositories stay where they are
@@ -351,5 +351,7 @@ skills from `--plugin-dir` without loading anyone's settings (our permission set
       and a fake microphone; the macOS microphone permission needs the owner's first press
 - [x] Release D (PR #40, main 259073c, no server change, schema 18): the Mac app rebuilt and running (executor
       connected); `live overview` and `dictate state` answer from the packaged app
+- [x] Fixes after the owner's tests: the delete icon of an agent card (BUG-005, PR #43, guard test PR #44); a workflow
+      gate that opens by itself is now pushed once (the owner agreed), `announce` runs after every workflow pass
 - [ ] Project manager appears in the role list when stage 4 delivers it (it does not exist yet)
 - [ ] Then continue: stage 3 (parked on branch feat/project-folders, unfinished), 4, 5
