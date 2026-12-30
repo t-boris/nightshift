@@ -100,7 +100,7 @@ export async function setLimits (pool, accountId, deviceId, input = {}) {
   if (input.allowRules !== undefined) {
     const rules = input.allowRules
     if (!Array.isArray(rules) || rules.length > 200 ||
-        !rules.every(r => r?.files === true || (typeof r?.command === 'string' && r.command.length <= 500))) {
+        !rules.every(r => r?.files === true || typeof r?.command === 'string')) {
       throw new HttpError(400, 'Rules must be a list')
     }
     // Rules are made only with "Always allow" on a real request. Here they can only be taken away.

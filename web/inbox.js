@@ -19,7 +19,7 @@ export function card (approval, agent, place) {
     const inputs = d.questions.map(q => el('textarea', {
       rows: 2, maxlength: 4000, 'aria-label': q.question, placeholder: 'Your answer', 'data-keep': `${place}.${approval.id}.${q.id}`
     }))
-    return el('div', { class: 'approval' },
+    return el('div', { class: 'approval', 'data-approval': approval.id },
       el('h3', {}, `${agent} asks`),
       d.questions.map((q, i) => el('div', { class: 'asked' },
         el('p', {}, q.question),
@@ -34,7 +34,7 @@ export function card (approval, agent, place) {
         el('button', { class: 'plain', onclick: () => send({ decision: 'decline' }) }, 'Skip')))
   }
 
-  return el('div', { class: 'approval' },
+  return el('div', { class: 'approval', 'data-approval': approval.id },
     el('h3', {}, `${agent} asks to ${approval.kind === 'command' ? 'run a command' : 'change files'}`),
     d.command && el('pre', {}, d.command),
     d.files?.length && el('pre', {}, d.files.join('\n')),
@@ -115,7 +115,10 @@ export async function render () {
   $('inbox-empty').hidden = waiting > 0
   sync('panel', $('inbox-list'), list, (entry, node) => node)
   // At most three pop-ups at once. The rest are in the panel.
-  const popups = $('inbox').hidden ? list.filter(entry => !dismissed.has(entry.id)).slice(0, 3) : []
+  // Not for what the page already shows: the pop-up would only cover it.
+  const onPage = id => [...document.querySelectorAll(`[data-approval="${CSS.escape(id)}"]`)]
+    .some(node => !node.closest('#toasts, #inbox') && node.offsetParent)
+  const popups = $('inbox').hidden ? list.filter(entry => !dismissed.has(entry.id) && !onPage(entry.id)).slice(0, 3) : []
   sync('toasts', $('toasts'), popups, (entry, node) => el('div', { class: 'toast', role: 'alertdialog', 'aria-label': entry.title },
     el('button', {
       class: 'close', title: 'Dismiss', 'aria-label': 'Dismiss',
