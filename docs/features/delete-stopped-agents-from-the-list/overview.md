@@ -2,7 +2,7 @@
 type: feature
 id: delete-stopped-agents-from-the-list
 title: Delete stopped agents from the list
-status: in-progress
+status: done
 owner: Boris Tsekinovsky
 created: 2026-12-30
 provenance: Created by an AI agent through MarkView
