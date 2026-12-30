@@ -1,7 +1,7 @@
 ---
 type: feature
 id: f24-subscription-partitions-and-expiring-surplus
-title: P2.45 · F24 Subscriptions of a shared project
+title: P2.16 · F24 A share of a subscription for the project
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-29
@@ -20,25 +20,25 @@ understanding:
   Acceptance Criteria: known
 schema: 1
 ui_change: yes
-priority: low
+priority: critical
 updated: 2026-12-30
 ---
 
-# P2.45 · F24 Subscriptions of a shared project
+# P2.16 · F24 A share of a subscription for the project
 
 ## Idea
 
-**Delivery**  P2.45 · Team platform · Stage 6 · Shared capacity and people outside
+**Delivery**  P2.16 · Team platform · Stage 2 · People and shared computers
 
 **Requires**  [F30](../f30-subscription-attribution-and-corrections/overview.md) · [F23](../f23-optional-idle-capacity-lending/overview.md)
 
 **Also needs**  [F83 Know and respect the limits of each subscription](../know-and-respect-the-limits-of-each-subscription/overview.md)
 
-**Build at this stage**  The project page shows the subscriptions its members bring: per person which plans, what is known of the current window, when it resets, and how the month's price splits over the project's work. A member may mark a part of a plan as available to the project. Work started by others can be sent to that member's computer only within that part, and only once agent runs on offered computers exist (F23, later).
+**Build at this stage**  A subscription that runs on a lent computer is shared within a part its owner sets: a share of the plan's window or an amount per week for the project. The project's Settings › Costs shows the subscriptions its members bring: whose, which agent, what is known of the current window, when it resets and how the month's price splits over the project's work. Work started by others stops at the lent part and waits or moves to a fallback, and never switches to paid use of the owner's key. The owner keeps a reserve for their own work.
 
-**Pass this stage**  Three members with their plans: the project shows three lines with resets, and shares that sum to the price of each plan. Mark 20% of one plan as available: the page shows it, and nothing runs on it until its owner also offers a computer.
+**Pass this stage**  Three members with their plans: the project shows three lines with resets, and shares that sum to the price of each plan. Lend 20% of one plan: teammates' runs on that computer stop at the part with "lent part used, resets 14:00", the owner's own work goes on. A run paid by an API key is never started for a guest unless its owner allowed that with an amount.
 
-**Later**  Reserves, surplus that expires before a reset, one plan split across several teams, forecasts.
+**Later**  Surplus that expires before a reset offered to low-priority work, one plan split over several projects, forecasts.
 
 The full specification below was written before the product existed and spans multiple releases. Where it speaks of teams, roles or libraries in other words than the stage above, the stage above holds. Leave later criteria open when the stage passes.
 

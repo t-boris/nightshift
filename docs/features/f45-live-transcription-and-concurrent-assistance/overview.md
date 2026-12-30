@@ -1,7 +1,7 @@
 ---
 type: feature
 id: f45-live-transcription-and-concurrent-assistance
-title: P2.41 · F45 Live transcript during a call
+title: P3.08 · F45 Read the call so far for contradictions and gaps
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-29
@@ -20,23 +20,25 @@ understanding:
   Acceptance Criteria: known
 schema: 1
 ui_change: yes
-priority: medium
+priority: high
 updated: 2026-12-30
 ---
 
-# P2.41 · F45 Live transcript during a call
+# P3.08 · F45 Read the call so far for contradictions and gaps
 
 ## Idea
 
-**Delivery**  P2.41 · Team platform · Stage 5 · Knowledge and reuse
+**Delivery**  P3.08 · Product record, calls and communication · Stage 2 · From a call to work
 
 **Requires**  [F43](../f43-meetings-screen-sharing-and-external-capture/overview.md) · [F42](../f42-local-ai-analysis-of-conversations/overview.md)
 
-**Build at this stage**  While a call is recorded on a Mac, the computer transcribes it in segments of about half a minute and sends the passages to the discovery space of the project, where every member sees the transcript grow, with its delay. On a press one agent reads what was said so far against the space's proposals and returns contradictions and open questions with their passages. A segment that could not be transcribed stays a marked gap with its time. Sound never leaves the computer.
+**Also needs**  [F105 Work from a call, as features, bugs and epics](../work-from-a-call-features-bugs-and-epics/overview.md)
 
-**Pass this stage**  Record a call of three minutes and state two rules that cannot both hold: passages appear within about a minute, and "read so far" before the end returns the contradiction with both passages. A teammate sees the same on a phone. Stop the executor for 30 seconds: a marked gap, no invented text. After the stop the recording is erased and verified as today.
+**Build at this stage**  Live words on the call page, the assistant of a call and its summary are delivered. This adds the reading during the call: "Read so far" gives one agent the words heard so far and the call's proposals, and it returns contradictions and open questions as proposals that cite the live lines, attached to passages when the transcript arrives. A piece that could not be transcribed in time stays a marked gap with its time and is never filled with invented text. In a shared project the members see the same page.
 
-**Later**  Readings on a timer, several assistants, speakers by name, calls inside NightShift, capture on Windows and Linux.
+**Pass this stage**  In a recorded call state two rules that cannot both hold and press "Read so far" before the end: the contradiction is returned with both lines. Stop the executor for 30 seconds: a marked gap. After the call the two lines of the contradiction point at passages of the transcript.
+
+**Later**  Readings on a timer, speakers by name, capture on Windows and Linux.
 
 The full specification below was written before the product existed and spans multiple releases. Where it speaks of teams, roles or libraries in other words than the stage above, the stage above holds. Leave later criteria open when the stage passes.
 

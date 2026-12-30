@@ -1,7 +1,7 @@
 ---
 type: feature
 id: checks-on-mac-windows-and-linux-before-review
-title: P2.23 · F93 Checks on Mac, Windows and Linux before review
+title: P2.27 · F93 Checks on every system before review
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-30
@@ -23,21 +23,21 @@ ui_change: yes
 priority: high
 ---
 
-# P2.23 · F93 Checks on Mac, Windows and Linux before review
+# P2.27 · F93 Checks on every system before review
 
 ## Idea
 
-**Delivery**  P2.23 · Team platform · Stage 3 · GitHub is the backbone
+**Delivery**  P2.27 · Team platform · Stage 3 · From an issue to a merged pull request
 
-**Requires**  F62 (delivered) · NightShift on Windows and Linux · One repository on many computers
+**Requires**  F62 (delivered) · NightShift on Linux · One repository on many computers
 
-**Problem**  Large software has to work on several systems, and the team already owns them: a Mac Studio, a Windows machine, a Linux machine. Today a check runs only on the computer where the task ran, so a change made on a Mac is first tried on Windows by the hosted CI, late and slowly, or by nobody.
+**Problem**  Large software has to work on several systems, and the team already owns them. Today a check runs only on the computer where the task ran, so a change made on a Mac is first tried elsewhere by the hosted CI, late and slowly, or by nobody.
 
-**Build at this stage**  A project names the systems its checks must pass on, with a test command per system when they differ. After a change, the exact revision is fetched on one of the person's computers of each named system and the check runs there in the sandbox, with no agent. The work item shows one result per system; a failure can be sent to the agent as a repair with the output of that system. A system with no computer online is shown as "not checked", never as passed.
+**Build at this stage**  In Settings › General a project names the systems its checks must pass on, with a test command per system when they differ. After a change, the exact revision is fetched on a computer of each named system, the person's own or one lent to the project, and the check runs there in the sandbox, with no agent. The work item shows one result per system; a failure can be sent to the agent as a repair with the output of that system. A workflow check step may ask for every named system. A system with no computer online is shown as "not checked", never as passed.
 
-**Pass this stage**  Name macOS, Windows and Linux for a project. Make a change on the Mac that breaks a path on Windows: the item shows passed, failed, passed, with the Windows output. Send the failure to the agent: after the repair all three pass on the new revision. Turn the Linux machine off: its result is "not checked" and review is held.
+**Pass this stage**  Name macOS and Linux for a project. Make a change on the Mac that breaks a path on Linux: the item shows passed, failed, with the Linux output. Send the failure to the agent: after the repair both pass on the new revision. Turn the Linux machine off: its result is "not checked" and review is held.
 
-**Later**  Checks on a teammate's computer that is offered to the project (F23), a matrix of versions.
+**Later**  Windows (with NightShift on Windows), a matrix of versions.
 
 ## Problem
 

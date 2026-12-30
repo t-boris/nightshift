@@ -1,7 +1,7 @@
 ---
 type: feature
 id: f47-presenter-mode-and-controlled-co-editing
-title: P2.48 · F47 Follow one screen together
+title: P4.11 · F47 Follow one screen together
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-29
@@ -24,15 +24,17 @@ priority: low
 updated: 2026-12-30
 ---
 
-# P2.48 · F47 Follow one screen together
+# P4.11 · F47 Follow one screen together
 
 ## Idea
 
-**Delivery**  P2.48 · Team platform · Stage 6 · Shared capacity and people outside
+**Delivery**  P4.11 · Knowledge, reuse and people outside · Stage 2 · People outside, and calls of our own
 
 **Requires**  [F41](../f41-team-channels-threads-and-searchable-history/overview.md) · [F18](../f18-persistent-sessions-and-investigation-handoff/overview.md)
 
-**Build at this stage**  Follow one screen together: a member shares a view of the site (a work item, a run, an agent's terminal) with the members of the project as a link. The others see it move as the presenter moves, read only, and can leave comments tied to what is shown.
+**Also needs**  [F109 Team calls with audio, video and screen sharing](../team-calls-audio-video-and-screen-sharing/overview.md)
+
+**Build at this stage**  Follow one screen of the site together: a member shares a view (a work item, a run, an agent's terminal) with the members of the project as a link, alone or inside a team call. The others see it move as the presenter moves, read only, and can leave comments tied to what is shown.
 
 **Pass this stage**  Share a run with two teammates: both see the presenter's place within a second or two and cannot act. A comment made by one appears for all. The presenter stops: the others stay on the last screen with a note.
 

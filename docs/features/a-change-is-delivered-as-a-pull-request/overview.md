@@ -1,7 +1,7 @@
 ---
 type: feature
 id: a-change-is-delivered-as-a-pull-request
-title: P2.21 · F92 A change is delivered as a pull request
+title: P2.23 · F92 A change is delivered as a pull request
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-30
@@ -23,17 +23,17 @@ ui_change: yes
 priority: high
 ---
 
-# P2.21 · F92 A change is delivered as a pull request
+# P2.23 · F92 A change is delivered as a pull request
 
 ## Idea
 
-**Delivery**  P2.21 · Team platform · Stage 3 · GitHub is the backbone
+**Delivery**  P2.23 · Team platform · Stage 3 · From an issue to a merged pull request
 
-**Requires**  F61 · F64 · F59 · F53 (delivered) · F38
+**Requires**  F61 · F64 · F59 · F53 (delivered) · F82
 
-**Problem**  Delivery today is a squash merge on one computer after a click of the owner, with a diff on the site cut at 400 KB. A team reviews on GitHub: a pull request, comments, required checks and branch protection. And a workflow run does not finish the work: it ends "succeeded" while the item stays in "implementing", and review and merge are separate hand actions.
+**Problem**  Delivery today is a squash merge on one computer after a click of the owner, with a diff on the site cut at 400 KB. A team reviews on GitHub: a pull request, comments, required checks and branch protection. And a workflow run does not finish the work: it ends "succeeded" while the item stays in "implementing", and review and merge are separate hand actions. The task branch is already pushed at each checkpoint when the computer has the grant; nothing opens a pull request.
 
-**Build at this stage**  With a grant given on the computer, a finished task pushes its branch and opens a pull request through that person's own `gh`, linked to the work item and its issue, with the summary, the evidence and the cost. The site shows the state of the pull request: reviews, checks, conflicts. Review comments on GitHub can be sent back to the agent as a follow-up with one press. Merging happens through GitHub under its branch protection; the work item becomes done when the pull request is merged. A workflow gets two step kinds, "open pull request" and "wait for merge", so a run can carry an item to the end. The local squash merge stays for repositories without a remote.
+**Build at this stage**  With a grant given on the computer, a finished task opens one pull request on its pushed branch through that person's own `gh`, linked to the work item and its issue, with the summary, the evidence and the cost. The task and the item show its state: reviews, checks, conflicts. A review comment on GitHub is sent back to the agent as a follow-up with one press. Merging happens through GitHub under its branch protection; a pull request merged there records the integration and, by a rule the project states, moves the work item to done. A workflow gets two step kinds, "open pull request" and "wait for merge", so a run started in the project's Workflows can carry an item to the end. The local squash merge stays for repositories without a remote.
 
 **Pass this stage**  Run a work item through a workflow in a repository with branch protection: a pull request appears under the member's name, with required checks. A teammate requests a change on GitHub: one press sends it to the agent, a new commit arrives. The teammate approves and merges on GitHub: the item is done, the run succeeded, the issue is closed. Cut the connection while the pull request is being opened: exactly one exists.
 

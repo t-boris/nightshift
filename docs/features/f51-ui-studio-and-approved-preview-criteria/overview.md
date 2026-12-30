@@ -1,7 +1,7 @@
 ---
 type: feature
 id: f51-ui-studio-and-approved-preview-criteria
-title: P2.31 · F51 Approved previews and screenshots
+title: P3.12 · F51 Approved previews and screenshots
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-29
@@ -20,21 +20,21 @@ understanding:
   Acceptance Criteria: known
 schema: 1
 ui_change: yes
-priority: medium
+priority: high
 updated: 2026-12-30
 ---
 
-# P2.31 · F51 Approved previews and screenshots
+# P3.12 · F51 Approved previews and screenshots
 
 ## Idea
 
-**Delivery**  P2.31 · Team platform · Stage 4 · Rules and quality of the work
+**Delivery**  P3.12 · Product record, calls and communication · Stage 2 · From a call to work
 
 **Requires**  [F35](../f35-work-items-and-evidence-links/overview.md) · [F62](../f62-scenario-authoring-and-test-execution/overview.md)
 
 **Also needs**  [F92 A change is delivered as a pull request](../a-change-is-delivered-as-a-pull-request/overview.md)
 
-**Build at this stage**  A work item can name a preview: an HTML file in its repository. A member opens it on the site and approves it; the approval is bound to the content of the file. An item marked "needs a preview" cannot become ready without one, and a changed file shows the approval as out of date. After implementation a screenshot check runs the computer's own headless browser on declared addresses at desktop and phone width. The pictures are kept as evidence, shown beside the approved preview and attached to the pull request.
+**Build at this stage**  A work item can name a preview: an HTML file in its repository. A member opens it on the work item's page, in the sandbox used for the files of a call, and approves it; the approval is bound to the content of the file. An item marked "needs a preview" cannot become ready without one, and a changed file shows the approval as out of date. After implementation a screenshot check runs the computer's own headless browser on declared addresses at desktop and phone width. The pictures are kept as evidence, shown beside the approved preview and attached to the pull request.
 
 **Pass this stage**  Approve a preview and edit the file: the item says "approved for the earlier version" and cannot become ready. Approve again, implement and run the screenshot check: two pictures next to the preview, with their revision. A failing behaviour check still blocks review although the pictures look right.
 

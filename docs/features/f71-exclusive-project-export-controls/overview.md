@@ -1,7 +1,7 @@
 ---
 type: feature
 id: f71-exclusive-project-export-controls
-title: P2.49 · F71 Nothing leaves this project
+title: P4.07 · F71 Nothing leaves this project
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-29
@@ -24,15 +24,15 @@ priority: low
 updated: 2026-12-30
 ---
 
-# P2.49 · F71 Nothing leaves this project
+# P4.07 · F71 Nothing leaves this project
 
 ## Idea
 
-**Delivery**  P2.49 · Team platform · Stage 6 · Shared capacity and people outside
+**Delivery**  P4.07 · Knowledge, reuse and people outside · Stage 1 · Knowledge and reuse
 
 **Requires**  [F70](../f70-personal-libraries-and-sharing-review/overview.md)
 
-**Build at this stage**  A project setting "nothing leaves this project". While it is on, nothing from its folders or agents can be added to a personal skill library, comparisons and suggestions for other projects leave its runs out, and an export leaves it out unless it is asked for by name. What was taken before the switch stays.
+**Build at this stage**  A switch "nothing leaves this project" in the project's Settings › General. While it is on, nothing from its folders or agents can be added to a personal skill library, comparisons and suggestions for other projects leave its runs out, and an export of a workflow, a template or the history leaves it out unless it is asked for by name. What was taken before the switch stays.
 
 **Pass this stage**  Take a skill from project A into the library, then close A: the earlier skill still works elsewhere, a second taking is refused naming the setting, and a comparison across projects shows A as left out, with the number of runs.
 

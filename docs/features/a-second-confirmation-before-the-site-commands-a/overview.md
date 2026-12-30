@@ -1,7 +1,7 @@
 ---
 type: feature
 id: a-second-confirmation-before-the-site-commands-a
-title: P2.12 · F88 A second confirmation before the site commands a computer
+title: P2.18 · F88 A second confirmation before the site commands a computer
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-30
@@ -20,22 +20,22 @@ understanding:
   Acceptance Criteria: unknown
 schema: 1
 ui_change: yes
-priority: high
+priority: critical
 ---
 
-# P2.12 · F88 A second confirmation before the site commands a computer
+# P2.18 · F88 A second confirmation before the site commands a computer
 
 ## Idea
 
-**Delivery**  P2.12 · Team platform · Stage 2 · Three people, one project
+**Delivery**  P2.18 · Team platform · Stage 2 · People and shared computers
 
-**Requires**  F04 · Computers view, concierge and speaking to agents (delivered)
+**Requires**  F04 · Computers view, concierge and speaking to agents (delivered) · F86
 
 **Problem**  Whoever holds a signed-in browser session commands every computer of that account for thirty days: launch an agent, talk to the concierge, allow a command. With three accounts and about eight computers, one lost laptop or stolen session reaches a lot.
 
-**Build at this stage**  An account can switch on a second factor (a passkey or a code from an authenticator app). Actions that command a computer (launching an agent, a message to the concierge, "always allow", changing a mode, pairing) ask for it again when the last confirmation is older than a time the person sets. Each computer can also require its own approval, in its menu app or terminal, for a browser it has not seen before. Sessions list where they were used and can be ended.
+**Build at this stage**  An account can switch on a second factor (a passkey or a code from an authenticator app). Actions that command a computer (launching an agent, a message to the concierge, "always allow", changing a mode, pairing, lending a computer, and starting work on another member's computer) ask for it again when the last confirmation is older than a time the person sets. Each computer can also require its own approval, in its menu app or terminal, for a browser it has not seen before.
 
-**Pass this stage**  Sign in on a new browser with the second factor. Launch an agent: confirmed once, then not again within the set time. Copy the session cookie to another browser: the first command asks for the factor and the computer shows "new browser". End the session from the list: the copy stops working at once.
+**Pass this stage**  Sign in on a new browser with the second factor. Launch an agent: confirmed once, then not again within the set time. Copy the session cookie to another browser: the first command asks for the factor and the computer shows "new browser". Lend a computer: the factor is asked.
 
 **Later**  Hardware keys required for full access, sign-in alerts.
 

@@ -1,7 +1,7 @@
 ---
 type: feature
 id: a-signed-app-and-executors-that-update-themselves
-title: P2.03 · F81 A signed app and executors that update themselves
+title: P3.25 · F81 Update a computer from the site
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-30
@@ -20,24 +20,24 @@ understanding:
   Acceptance Criteria: unknown
 schema: 1
 ui_change: yes
-priority: critical
+priority: medium
 ---
 
-# P2.03 · F81 A signed app and executors that update themselves
+# P3.25 · F81 Update a computer from the site
 
 ## Idea
 
-**Delivery**  P2.03 · Team platform · Stage 1 · Every computer
+**Delivery**  P3.25 · Product record, calls and communication · Stage 5 · Around the project
 
-**Requires**  Set up a new computer with one command
+**Requires**  Set up a computer from the site with one line (delivered) · F85
 
-**Problem**  The Mac app is unsigned and has a fixed version 0.1.0. A teammate gets a system warning on first start, every release means rebuilding and reinstalling by hand on every computer, and the site cannot tell that a computer runs an old executor.
+**Problem**  The site shows which revision a computer runs and the command to update it, and `nightshift update` works. But every computer is updated by hand in its own terminal, the site cannot tell whether an old revision still speaks the protocol, and a failed update leaves a computer wherever it stopped.
 
-**Build at this stage**  The Mac app is signed and notarized. Every executor reports its version, and the site shows which computers are behind the service and whether that matters for the protocol. A computer is updated with one press on the site, or by itself while it is idle. Running work finishes first. An update that fails returns the computer to the version it had and says so.
+**Build at this stage**  The Computers page marks a computer whose revision is too old for the protocol. "Update" in a computer's settings sends a command that the computer carries out when no task runs, and a computer can be set to update itself while idle. A failed update returns to the previous commit and reports why. Nothing is updated without the owner's press or that setting.
 
-**Pass this stage**  A teammate installs the app on a Mac with a double click and no warning. Release a new version: three computers on three systems show "update available". Update them from the site, one of them while a task runs: the task finishes first. Break an update on purpose: the computer comes back on the old version with the reason.
+**Pass this stage**  Release a new revision: the computers show "update available". Update two from the site, one of them while a task runs: the task finishes first. Break an update on purpose: the computer comes back on the old revision with the reason. Switch one to "update while idle": it follows the next release by itself.
 
-**Later**  Updates in steps (one computer first), a signing certificate for Windows.
+**Later**  Updates in steps (one computer first), a notice before a breaking protocol change.
 
 **Needs the owner**  An Apple Developer ID for signing and notarization.
 

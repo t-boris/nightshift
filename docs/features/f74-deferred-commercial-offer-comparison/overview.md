@@ -1,7 +1,7 @@
 ---
 type: feature
 id: f74-deferred-commercial-offer-comparison
-title: P2.52 · F74 Deferred commercial offer comparison
+title: P4.12 · F74 Deferred commercial offer comparison
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-29
@@ -24,11 +24,11 @@ priority: low
 updated: 2026-12-30
 ---
 
-# P2.52 · F74 Deferred commercial offer comparison
+# P4.12 · F74 Deferred commercial offer comparison
 
 ## Idea
 
-**Delivery**  P2.52 · Further development · Parked, outside the active plan
+**Delivery**  P4.12 · Further development · Parked, outside the active plan
 
 **Requires**  [F73](../f73-reuse-comparison-and-adoption-modes/overview.md)
 

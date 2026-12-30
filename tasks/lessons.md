@@ -261,6 +261,19 @@ on a computer). Deleting is two presses and is refused while the object is in us
   When one failed test leaves a server open, `node --test` does not exit: look for the first `not ok`, not for the hang.
 
 
+## A plan written in the morning is stale by the evening when stages ship the same day
+
+The first refresh of P2 called the installer, live transcripts and project workflows future work; all three were
+released within hours, and the site's top level changed under the texts. It also wrote "nobody launches on another
+person's computer", my own assumption, where the owner wanted the opposite.
+
+- Before refreshing a backlog, read the releases since it was written (`tasks/todo.md`, `git log`) and check every
+  card's first stage against the code, with file references.
+- A restriction that shapes the whole product (who may use whose resources) is the owner's decision: ask it, do not
+  write it into cards as a fact.
+- Name screens as they are in the current design, and check the names against `web/` before writing them.
+
+
 ## A signal that only reaches the site is no signal for the person at the computer
 
 - Pattern: the call watcher noticed a Google Meet call and asked the owner on the site and by push. The owner sat at the

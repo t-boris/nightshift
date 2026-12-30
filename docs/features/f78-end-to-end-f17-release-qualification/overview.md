@@ -1,7 +1,7 @@
 ---
 type: feature
 id: f78-end-to-end-f17-release-qualification
-title: P2.09 · F78 Qualification on real computers and agents
+title: P2.30 · F78 Qualification on real computers and agents
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-29
@@ -20,25 +20,25 @@ understanding:
   Acceptance Criteria: known
 schema: 1
 ui_change: no
-priority: critical
+priority: high
 updated: 2026-12-30
 ---
 
-# P2.09 · F78 Qualification on real computers and agents
+# P2.30 · F78 Qualification on real computers and agents
 
 ## Idea
 
-**Delivery**  P2.09 · Team platform · Stage 1 · Every computer
+**Delivery**  P2.30 · Team platform · Stage 3 · From an issue to a merged pull request
 
-**Requires**  [F17](../f17-adapter-sdk-and-conformance-lab/overview.md) · [F65](../f65-build-verification-deployment-and-rollback/overview.md) · [F77](../f77-operational-diagnostics-and-outage-recovery/overview.md)
+**Requires**  [F65](../f65-build-verification-deployment-and-rollback/overview.md) · [F77](../f77-operational-diagnostics-and-outage-recovery/overview.md)
 
-**Also needs**  [F79 NightShift on Windows and Linux](../nightshift-on-windows-and-linux/overview.md) · [F85 NightShift is tested on GitHub and released with one command](../nightshift-is-tested-on-github-and-released-with/overview.md)
+**Also needs**  [F85 NightShift is tested on GitHub and released with one command](../nightshift-is-tested-on-github-and-released-with/overview.md) · [F79 NightShift on Linux](../nightshift-on-windows-and-linux/overview.md) · [F80 Finish setting up a computer with one command](../set-up-a-new-computer-with-one-command/overview.md)
 
-**Build at this stage**  One repeatable run, kept in the repository, drives a disposable account and repository through the checks of the platform with a real browser and the real Claude Code and Codex, chosen explicitly: the four P1 stage checks, a manager answering a worker, a limit stopping a run. It writes an evidence folder (revision, schema, system, agent versions, each step with its attempts, usage and price, and what was not checked) and ticks the acceptance criteria of the cards it proves. A skipped cell counts as failed. It runs against Compose and a preview deployment, with executors on macOS, Windows and Linux, and removes its account afterwards.
+**Build at this stage**  One repeatable run, kept in the repository, drives disposable accounts and a repository through the checks of the platform with a real browser and the real Claude Code and Codex, chosen explicitly: a computer installed with the one line, the four P1 stage checks, a manager answering a worker, a limit stopping a run, and the team story of this wave with three accounts (share a project, lend a computer, carry an issue to a merged pull request). It writes an evidence folder (revision, schema, system, agent versions, each step with its attempts, usage and price, and what was not checked) and ticks the acceptance criteria of the cards it proves. A skipped cell counts as failed. It runs against Compose and a preview deployment, with executors on macOS and Linux, and removes its accounts afterwards.
 
-**Pass this stage**  Run it on a fresh Compose and on a preview: two evidence folders with the same steps, every cell passed or failed with a reason. Remove a price on purpose: the run fails at the priced-usage step and keeps its files. Run the executor part on the Windows and the Linux machine. The Health view shows the last qualification of each installation.
+**Pass this stage**  Run it on a fresh Compose and on a preview: two evidence folders with the same steps, every cell passed or failed with a reason. Remove a price on purpose: the run fails at the priced-usage step and keeps its files. Run the executor part on the Linux machine. The health card on the Computers page shows the last qualification of each installation.
 
-**Later**  The team story with three accounts, other agents, a real Zoom or Meet call, the transport measurement with 100 computers.
+**Later**  Windows, other agents, a real Zoom or Meet call, the transport measurement with 100 computers.
 
 The full specification below was written before the product existed and spans multiple releases. Where it speaks of teams, roles or libraries in other words than the stage above, the stage above holds. Leave later criteria open when the stage passes.
 

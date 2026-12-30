@@ -1,7 +1,7 @@
 ---
 type: feature
 id: f23-optional-idle-capacity-lending
-title: P2.44 · F23 Offer a computer to the project
+title: P2.15 · F23 Lend a computer to the project within a limit
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-29
@@ -20,25 +20,25 @@ understanding:
   Acceptance Criteria: known
 schema: 1
 ui_change: yes
-priority: low
+priority: critical
 updated: 2026-12-30
 ---
 
-# P2.44 · F23 Offer a computer to the project
+# P2.15 · F23 Lend a computer to the project within a limit
 
 ## Idea
 
-**Delivery**  P2.44 · Team platform · Stage 6 · Shared capacity and people outside
+**Delivery**  P2.15 · Team platform · Stage 2 · People and shared computers
 
-**Requires**  [F19](../f19-machine-offers-and-owner-controls/overview.md) · [F06](../f06-permission-templates-and-resource-boundaries/overview.md) · [F20](../f20-delegation-and-execution-isolation/overview.md)
+**Requires**  [F19](../f19-machine-offers-and-owner-controls/overview.md) · [F06](../f06-permission-templates-and-resource-boundaries/overview.md)
 
-**Also needs**  [F79 NightShift on Windows and Linux](../nightshift-on-windows-and-linux/overview.md) · [F93 Checks on Mac, Windows and Linux before review](../checks-on-mac-windows-and-linux-before-review/overview.md)
+**Also needs**  [F86 One place for access checks, and who did what](../one-place-for-access-checks-and-who-did/overview.md) · [F89 One repository on many computers](../one-repository-on-many-computers/overview.md) · [F96 An agent sees only what its task needs](../an-agent-sees-only-what-its-task-needs/overview.md) · [F83 Know and respect the limits of each subscription](../know-and-respect-the-limits-of-each-subscription/overview.md)
 
-**Build at this stage**  Offer a computer to a project for checks. Its owner switches the offer on per project, with slots and hours. Then the checks of the project's members (no agents, no subscription) may run there in the sandbox, in a disposable clone fetched from GitHub that is removed and verified afterwards. The owner sees every run, whose it was and what it used, can stop it or withdraw the offer, and the owner's own work always goes first.
+**Build at this stage**  A member lends a computer to a project in the project's Settings › Computers: which agents, how many slots, which hours, and a limit per day or week in runs, tokens or money, for the project as a whole or per member. Members then choose that computer for a task, a check or a workflow step, and see what is left of the allowance. The agent runs there isolated, in a clone of the project's repository, in ask mode or under the rules its owner allowed; full access is the owner's alone. Whoever started the work answers its questions and may stop it; the owner of the computer sees every run, whose it was and what it used, can stop any of them or withdraw the loan, and the owner's own work always goes first. Usage is counted to the starter as "ran for me" and to the owner as "ran on my computers for others".
 
-**Pass this stage**  A teammate offers their Windows server to the project. Your change made on a Mac gets its Windows check there: the result names that computer and its owner, who sees the run in their list. The disposable clone is gone afterwards. The owner starts a task of their own: it goes first. The offer is withdrawn: the next check says that no Windows computer is available.
+**Pass this stage**  Lend a Mac to the project: Claude Code only, one slot, 20 runs a week. A teammate starts a task there from a phone: it runs in the project's clone and its question reaches the teammate, not the owner. The owner starts a task of their own: it goes first. A read of the owner's home folder is refused by the system. The 21st run of the week is refused naming the limit. The owner stops a guest's run: it stops and the guest is told. Withdraw the loan while a task waits: its starter is told and can move it to another computer.
 
-**Later**  Agent runs on a teammate's computer and subscription, giving capacity back when its owner needs it, shares in percent.
+**Later**  Giving a running slot back at once when its owner needs it, lending to every project of a team.
 
 The full specification below was written before the product existed and spans multiple releases. Where it speaks of teams, roles or libraries in other words than the stage above, the stage above holds. Leave later criteria open when the stage passes.
 

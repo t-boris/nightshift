@@ -1,7 +1,7 @@
 ---
 type: feature
 id: f07-team-admission-and-voting
-title: P2.46 · F07 Admission by vote
+title: P2.12 · F07 Removing a member by vote
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-29
@@ -20,23 +20,23 @@ understanding:
   Acceptance Criteria: known
 schema: 1
 ui_change: yes
-priority: low
+priority: critical
 updated: 2026-12-30
 ---
 
-# P2.46 · F07 Admission by vote
+# P2.12 · F07 Removing a member by vote
 
 ## Idea
 
-**Delivery**  P2.46 · Team platform · Stage 6 · Shared capacity and people outside
+**Delivery**  P2.12 · Team platform · Stage 2 · People and shared computers
 
 **Requires**  [F06](../f06-permission-templates-and-resource-boundaries/overview.md)
 
-**Build at this stage**  A project can require that a new person is admitted by its members, not by the owner alone: all agree, a majority, or the owner decides (the default). The request waits in each member's inbox with a notification. A member removed while a vote runs asks for a fresh decision.
+**Build at this stage**  A member is removed from a project only by vote. Any member proposes it with a reason; every other member except the one concerned votes, and the removal happens when all of them agreed. The request waits in each voter's inbox with a notification and closes without effect after a set time. While it is open nothing changes for the member. On removal their access ends at the next request, their running work on other members' computers is stopped, their own computers leave the project, and what they did stays in the history. A member can always leave by themselves. In a project of two, removal needs the operator of the service.
 
-**Pass this stage**  Three members invite a fourth with "all agree": two agree and the fourth sees nothing; the third agrees and access appears. Repeat with one refusal: no access, and the request is closed with the result.
+**Pass this stage**  In a project of four, propose to remove one: the three others get the request and the member concerned has no vote. Two agree: nothing changes. The third agrees: the member's next request answers "not found" and their run on a lent computer stops. Repeat with one refusal: the member stays and the request closes with the result.
 
-**Later**  Votes on rules and limits, teams with shared capacity.
+**Later**  Votes on rules and limits, a majority instead of everyone for larger groups.
 
 The full specification below was written before the product existed and spans multiple releases. Where it speaks of teams, roles or libraries in other words than the stage above, the stage above holds. Leave later criteria open when the stage passes.
 

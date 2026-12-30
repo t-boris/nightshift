@@ -838,6 +838,69 @@ Decisions (to disclose in the report; none changes the model or a library):
 - [x] Headless pass (workflows at the top and in a project, calls, Settings sections, Tasks, Computers): no errors
 - [x] Full suite 204 of 204, MarkView card, PR #64 merged, released: production at 6545239, schema 23
 
+
+## Second refresh of P2: a whole product for a team (owner request, 2026-12-30, after stages 4d to 5 were released)
+
+Owner: on the current code and the new design go through every P2 card again, order them by priority and fill them in
+until they match reality. The result of the wave must be an application with which three people run a fully automated
+software development process: resources of the team that members share within limits (a member's agents may run on
+another member's computer), practically everything MarkView does (workflows replace its cockpit), requirements taken
+from calls (features, bugs, epics made from a call), a project configured from start to end, new people added.
+
+- [x] Research: what stages 4d to 5 changed for each P2 card; what MarkView does that NightShift lacks; what running on
+      a teammate's computer needs in the code (four read-only reviews, all with file references)
+- [x] Decide the order and the missing cards; say what changed against the first refresh (sharing moves up)
+- [x] Apply: card texts and priorities, 16 new cards through MarkView, backlog, gallery; `node scripts/check-backlog.mjs` passes
+- [x] Review section and report to the owner: what is missing, what needs his decision
+
+Owner, while the work ran: split what is left into two or three waves and think about the order; and add communication
+inside the team (calls, screen sharing, video and audio conferences on an open-source product).
+
+### Result: three waves
+
+- **P2 · Team platform** (28 cards, critical then high). Stage 1 foundations for sharing (access function, addresses,
+  one repository on many computers, model/mode/skills on tasks and steps, always allow per project, Linux, the rest of
+  the installer, secrets, subscription limits). Stage 2 people and shared computers (share a project, rights, own
+  manager, isolation, **lend a computer within a limit**, a share of a subscription, second factor, notifications,
+  catch-up, hand-over). Stage 3 from an issue to a merged pull request (issues, pull request, **a run that starts by
+  itself**, delivery rules, project defaults and templates, checks per system, releases, CI of NightShift, qualification).
+- **P3 · Product record, calls and communication** (29 cards, high then medium). The product record (epics,
+  specification, bugs, statuses, MCP tools, files); from a call to work (features, bugs and epics proposed from a call,
+  reading during a call, explore, specification review, research, previews, prototypes); the team talks (GitHub thread,
+  **team calls with video and screen sharing**, follow one screen, search); rules and quality; around the project
+  (deployments, a browser for agents, Windows, update from the site, signed Mac app, adapters).
+- **P4 · Knowledge, reuse and people outside** (10 cards and the 2 parked, low).
+
+### What changed against the first refresh, and why
+
+- "Nobody launches on another person's computer" is gone: the owner wants members to run work on each other's
+  computers within limits. F23 became "Lend a computer to the project within a limit" (agent runs, not only checks) and
+  F24 the share of a subscription; both moved from the last stage into P2, with isolation (F96) before them.
+- Cards overtaken by releases of the same day were cut to what remains: F80 (installer), F81 (update; signing split
+  off as F113), F45 (live words are delivered; the reading during a call remains), F34 (project workflows exist), F69.
+- F79 is Linux only; Windows is its own card (F112) in P3. The owner has Windows machines: this order puts sharing and
+  automation before a third system, and he may want it the other way round.
+- Texts name the screens of the new design (Projects list, the project's rail and Settings tabs, Computers with health).
+- New cards F98 to F113: the run that starts by itself; the MarkView record (epics, specification, bugs, statuses, MCP
+  tools, files, explore, specification review, prototypes, deployments, browser); work from a call; team calls;
+  Windows; the signed Mac app.
+
+### Not done, said plainly
+
+- The requirement files of the 32 original cards are still the pre-product text (their "later scope"); only the stage
+  block of each was rewritten. The new cards have one requirement each, all draft: none is approved by the owner.
+- No card has an HTML preview yet for its new scope; MarkView will ask for one before a UI card becomes ready.
+- Nothing was built or tested; this is a plan. `npm test` was not run (no code changed).
+
+### Needs the owner
+
+- [ ] Who answers the questions of an agent that a guest started on a lent computer: the guest (written into F23), the
+      owner of the computer, or the guest's manager
+- [ ] The media server for team calls: LiveKit (proposed) or Jitsi, and where it runs (a new service and a library)
+- [ ] Windows in P3, or earlier
+- [ ] May members read each other's agent output by default (cards say no: a switch per member)
+- [ ] Apple Developer ID (F113), a domain (F85), an e-mail service (F97)
+
 ## Follow-ups of 2026-12-30 (after the Stage 5 report)
 
 The owner tried a real Google Meet call and wrote three things.
@@ -853,8 +916,7 @@ The owner tried a real Google Meet call and wrote three things.
       of that computer; an open question of another origin never makes this computer record.
 - [x] One helper only (`#opening` guard); `record watch ignore <name>` for programs that are not calls; slower polling.
 - [x] Tests in `test/callnotice.test.mjs` (10 pass).
-- [x] Released with PR #71 (production 3e7b9f6, schema 27); the Mac app was rebuilt, installed and restarted: one helper listens, connected.
-- [ ] Owner: a real Meet call with the new Mac app (the title should show `● CALL?`). `record watch ignore MarkView` once, so that MarkView is not taken for a call.
+- [ ] Owner: a real Meet call after the new Mac app is installed. Run `record watch ignore MarkView` once.
 
 ### Agents work with full access everywhere (owner's decision)
 
@@ -872,3 +934,20 @@ The owner tried a real Google Meet call and wrote three things.
 - [x] The site: a 30 s time limit on every request, causes `offline`, `network`, `timeout`, gateway, and a mistake of the page
       is told as such (`web/outage.js`). The executor writes `outage` into `status.json`; the menu line, `status` and the
       desktop UI show it (`executor/outage.mjs`). Tests: `test/outage.test.mjs`.
+
+### Owner's decisions after the report (2026-12-30), applied to the cards
+
+- A guest's agent on a lent computer is answered by whoever started it; no manager between. The owner of the computer
+  can stop it. (F23, F90)
+- A group has no chief: every member may do everything, any member invites by a link and the person is in at once.
+  F06 shrank to what stays with the owner of a computer (lending and limits, full access, the record of who did what).
+- A member is removed only by a vote of all the others (F07, moved into P2 beside F05).
+- Members see every agent of the team and may write to it: new card F114, after the removal of secrets (F87).
+- Communication is a chat first: project chat, direct chats, files, voice messages, "share with the team" (F41,
+  rewritten). Calls of our own (F109) and following a screen (F47) are last in P4; Zoom until then.
+- Mail: Resend through the Vercel Marketplace (F97). Domain: nightshiftdev.app through Vercel (F85), free on
+  2026-12-30 at 9.99 USD for the first year and 15 USD to renew; NOT bought yet: the registrar needs the owner's
+  contact details and his approval of the quote.
+- Apple: a Developer ID Application certificate is on the owner's Mac; notarization still needs a credential (F113).
+
+Counts now: P2 30, P3 27, P4 11 and 2 parked; F79 to F114 added. `node scripts/check-backlog.mjs` passes.

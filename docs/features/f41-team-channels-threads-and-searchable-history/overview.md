@@ -1,7 +1,7 @@
 ---
 type: feature
 id: f41-team-channels-threads-and-searchable-history
-title: P2.22 · F41 Discussion in the GitHub thread, with the manager
+title: P3.14 · F41 Team chat, direct chats and sharing with the team
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-29
@@ -24,21 +24,21 @@ priority: high
 updated: 2026-12-30
 ---
 
-# P2.22 · F41 Discussion in the GitHub thread, with the manager
+# P3.14 · F41 Team chat, direct chats and sharing with the team
 
 ## Idea
 
-**Delivery**  P2.22 · Team platform · Stage 3 · GitHub is the backbone
+**Delivery**  P3.14 · Product record, calls and communication · Stage 3 · The team talks
 
 **Requires**  [F38](../f38-github-and-jira-synchronization/overview.md) · [F35](../f35-work-items-and-evidence-links/overview.md) · [F18](../f18-persistent-sessions-and-investigation-handoff/overview.md)
 
-**Also needs**  [F90 Each member's own project manager](../each-member-s-own-project-manager/overview.md) · [F92 A change is delivered as a pull request](../a-change-is-delivered-as-a-pull-request/overview.md)
+**Also needs**  [F90 Each member's own project manager](../each-member-s-own-project-manager/overview.md) · [F114 The agents of the team, seen and written to by every member](../the-agents-of-the-team-seen-and-written/overview.md)
 
-**Build at this stage**  The discussion of a work item is the thread of its GitHub issue and pull request, shown on the item and written from it under the member's own name, so the team keeps one conversation. Writing `@manager` hands the message to that member's project manager, and its answer is posted to the thread, marked as the manager's. Search covers these threads together with messages to agents and notes. A project also has a plain notes thread of its own for what belongs to no issue.
+**Build at this stage**  A project has a chat of its members, and any two members have a chat of their own. A message carries text, files, pictures and voice messages; a voice message is turned into text on a computer with the speech model it already has. "Share with the team" on anything of the project (a task, an agent's output, a call, a file, a work item, a prototype, a run) posts it to the chat as a card that opens the thing. Messages arrive at once on the site and by push, with unread marks per chat. Writing `@manager` hands the message to the writer's project manager, whose answer is posted marked as the manager's. The comments of a work item's GitHub issue and pull request are shown on the item and can be answered from it.
 
-**Pass this stage**  Comment on an issue on GitHub: the comment appears on the work item. Answer from NightShift on a phone with the computers off: it is posted once when a computer returns, under your name. Ask the manager in the thread: its answer appears on GitHub, marked as written by an agent. Find the thread by a word.
+**Pass this stage**  Three members write in the project chat from two laptops and a phone: each message arrives within a second or two, with an unread mark for those who are away. Send a voice message: it plays and shows its words. Share a failed task with the team: the card opens the task. Write to one member directly: the third does not see it, also by direct request. Delete a message with a file: the file is gone from the service.
 
-**Later**  Mentions with notifications, direct messages, calls inside NightShift, attachments.
+**Later**  Threads and reactions, calls from a chat (team calls), messages to people outside.
 
 The full specification below was written before the product existed and spans multiple releases. Where it speaks of teams, roles or libraries in other words than the stage above, the stage above holds. Leave later criteria open when the stage passes.
 

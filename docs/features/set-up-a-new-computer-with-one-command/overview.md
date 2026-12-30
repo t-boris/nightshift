@@ -1,7 +1,7 @@
 ---
 type: feature
 id: set-up-a-new-computer-with-one-command
-title: P2.02 · F80 Set up a new computer with one command
+title: P2.07 · F80 Finish setting up a computer with one command
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-30
@@ -23,19 +23,19 @@ ui_change: yes
 priority: critical
 ---
 
-# P2.02 · F80 Set up a new computer with one command
+# P2.07 · F80 Finish setting up a computer with one command
 
 ## Idea
 
-**Delivery**  P2.02 · Team platform · Stage 1 · Every computer
+**Delivery**  P2.07 · Team platform · Stage 1 · Foundations for sharing
 
-**Requires**  F11 · F12 (delivered) · NightShift on Windows and Linux
+**Requires**  Set up a computer from the site with one line (delivered)
 
-**Problem**  Adding a computer means a checkout of the repository, Node 22 and a build by hand, and after a reboot nothing starts the executor. Three people with about eight computers cannot work like that, and a teammate should not need the source at all.
+**Problem**  The install line, start at login, renaming and the revision of a computer are delivered for macOS and Linux. What is left makes a second paste create a second computer, keeps the working folder out of reach of the site, and stops the installer on a machine without git or Node.
 
-**Build at this stage**  The site has "Add a computer" with one line to paste for macOS, Windows and Linux. It downloads a self-contained NightShift (its own runtime, no checkout, no build), pairs with the one-time code inside the line, registers itself to start with the computer (launchd, systemd, a Windows service) and reports which agents are installed and signed in. The settings of a computer live on the site: its name, its working folder, slots and hours. Full access and the concierge stay switches on the computer itself. At every start the executor removes recordings past their deadline.
+**Build at this stage**  Pasting the line on a computer that is already paired updates it and does not pair it twice. The working folder of a computer is changed from its settings on the Computers page. A computer without git or Node gets them from the installer after one question, or exact instructions where it cannot. The panel says what the line will do before it is copied.
 
-**Pass this stage**  Paste the line on an empty Mac, an empty Windows machine and an empty Linux machine: each appears on the site within minutes with its name, its agents and what is missing. Reboot: each is back by itself and a waiting task starts. Rename one and change its working folder from the site. Paste the line a second time: nothing is duplicated.
+**Pass this stage**  Paste the line twice on one machine: one computer on the site, on the new revision. Change the working folder from the site: the next project is created there. Run the line on a machine without Node: one question, then it is installed and paired.
 
 **Later**  The concierge installs and signs in missing agents, enrolment of many computers at once.
 

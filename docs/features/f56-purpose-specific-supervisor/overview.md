@@ -1,7 +1,7 @@
 ---
 type: feature
 id: f56-purpose-specific-supervisor
-title: P2.30 · F56 A reviewer with a purpose
+title: P3.18 · F56 A reviewer with a purpose
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-29
@@ -24,17 +24,17 @@ priority: medium
 updated: 2026-12-30
 ---
 
-# P2.30 · F56 A reviewer with a purpose
+# P3.18 · F56 A reviewer with a purpose
 
 ## Idea
 
-**Delivery**  P2.30 · Team platform · Stage 4 · Rules and quality of the work
+**Delivery**  P3.18 · Product record, calls and communication · Stage 4 · Rules and quality
 
-**Requires**  [F53](../f53-visual-workflow-editor-and-graph-validation/overview.md) · [F54](../f54-local-planning-complexity-and-risk-estimates/overview.md)
+**Requires**  [F53](../f53-visual-workflow-editor-and-graph-validation/overview.md)
 
-**Also needs**  [F82 Model, mode and skills for every task and workflow step](../model-mode-and-skills-for-every-task-and/overview.md) · [F92 A change is delivered as a pull request](../a-change-is-delivered-as-a-pull-request/overview.md)
+**Also needs**  [F82 Model, permission mode and skills for every task and workflow step](../model-mode-and-skills-for-every-task-and/overview.md) · [F92 A change is delivered as a pull request](../a-change-is-delivered-as-a-pull-request/overview.md)
 
-**Build at this stage**  No new role. A workflow review step gets a purpose (free text or a review skill such as "access checks"), a model and a level. Block is today's behaviour. Advise records a finding bound to the reviewed commit and lets the run go on. Findings are posted to the pull request as comments marked as an agent's and shown in the item's review with agent, model and revision. Usage can be grouped by role, so the cost of reviewing is one line.
+**Build at this stage**  No new role. A workflow review step gets a purpose (free text or a review skill such as "access checks"), a model and a level. Block is today's behaviour. Advise records a finding bound to the reviewed commit and lets the run go on. Findings are posted to the pull request as comments marked as an agent's and shown in the item's review with agent, model and revision. Usage and a project's Costs can be grouped by role, so the cost of reviewing is one line.
 
 **Pass this stage**  Publish a workflow with an "access reviewer" on a chosen model and plant a change that prints a token. With block the run goes to repair. With advise it finishes, and the finding is on the pull request and in the review with agent, model, revision and one cost line. Take the reviewer's agent offline: the step waits.
 

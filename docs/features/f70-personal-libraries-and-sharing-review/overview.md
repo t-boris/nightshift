@@ -1,7 +1,7 @@
 ---
 type: feature
 id: f70-personal-libraries-and-sharing-review
-title: P2.37 · F70 Skills from the repository and a personal library
+title: P4.01 · F70 Skills from the repository and a personal library
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-29
@@ -20,21 +20,21 @@ understanding:
   Acceptance Criteria: known
 schema: 1
 ui_change: yes
-priority: medium
+priority: low
 updated: 2026-12-30
 ---
 
-# P2.37 · F70 Skills from the repository and a personal library
+# P4.01 · F70 Skills from the repository and a personal library
 
 ## Idea
 
-**Delivery**  P2.37 · Team platform · Stage 5 · Knowledge and reuse
+**Delivery**  P4.01 · Knowledge, reuse and people outside · Stage 1 · Knowledge and reuse
 
 **Requires**  [F16](../f16-managed-agent-cli-and-local-mcp-integration/overview.md)
 
-**Also needs**  [F82 Model, mode and skills for every task and workflow step](../model-mode-and-skills-for-every-task-and/overview.md)
+**Also needs**  [F82 Model, permission mode and skills for every task and workflow step](../model-mode-and-skills-for-every-task-and/overview.md)
 
-**Build at this stage**  Skills come from three places. Skills committed in the project's repository are offered to every member's agents working there, on any computer. A personal library on the site holds a person's own skills and delivers them to all their computers: a skill is added by taking one that exists on a computer or by writing it on the site. NightShift's own skills are delivered the same way, so a new one needs no new app. Each skill shows where it came from and which agents ran with it.
+**Build at this stage**  Skills of a computer can already be chosen when a conversation is launched; this adds two sources and worker tasks. Skills committed in a project's repository are offered to every agent working there, on any computer, including the steps of a workflow. A Skills page of the account holds a personal library: a skill is taken from a computer or written on the site, and is delivered as text to every computer of its owner. The launch form and the project's Agents show where each skill comes from, and a task shows the skills it ran with. A folder with a binary or an oversized file is refused with the reason.
 
 **Pass this stage**  Commit a skill to the repository: a teammate's agent on Windows is offered it without any setup. Take a skill that exists only on the laptop into the library and launch an agent with it on the Linux machine: it uses it. Edit it on the site and launch again: the new text. A folder with a binary or an oversized file is refused with the reason.
 
