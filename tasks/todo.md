@@ -895,10 +895,12 @@ inside the team (calls, screen sharing, video and audio conferences on an open-s
 ### Needs the owner
 
 - [x] Who answers the questions of an agent that a guest started on a lent computer: the guest (owner, 2026-12-30; F23 DEC-001)
-- [x] The owner of a project (who created it) cannot be removed by vote; they may leave, and then a new owner is chosen
-      (owner, 2026-12-30; F07 DEC-001 and REQ-004)
-- [ ] Who chooses the new owner: the leaving owner names a member who accepts (recommended; the text of F07 assumes it), or
-      the remaining members vote (F07 Q-001)
+- [x] The owner of a project is a role that is handed to another member: while held it cannot be removed by vote; after the
+      handover the former owner is an ordinary member who can be voted out (owner, 2026-12-30; F07 DEC-001, REQ-004, Q-001)
+- [ ] Agent roles with an editable system prompt (card agent-roles-with-a-system-prompt-that-is, not yet in the backlog table):
+      where it stands (recommended: P2 Stage 1 right after F82), whether the supervisor only is a role or also launches
+      agents (recommended: a role only), and whether starter roles are edited in place or copied (recommended: in place,
+      with "reset to the original")
 - [ ] The media server for team calls: LiveKit (proposed) or Jitsi, and where it runs (a new service and a library)
 - [ ] Windows in P3, or earlier
 - [ ] May members read each other's agent output by default (cards say no: a switch per member)
@@ -944,8 +946,9 @@ The owner tried a real Google Meet call and wrote three things.
   can stop it. (F23, F90)
 - A group has no chief: every member may do everything, any member invites by a link and the person is in at once.
   F06 shrank to what stays with the owner of a computer (lending and limits, full access, the record of who did what).
-- A member is removed only by a vote of all the others (F07, moved into P2 beside F05). The creator of the project is its owner:
-  not removable by vote; to leave, they hand the project to a member who accepts (owner's decision, 2026-12-30).
+- A member is removed only by a vote of all the others (F07, moved into P2 beside F05). Ownership is a role, first the
+  creator's: not removable by vote while held; it is handed to a member who accepts, after which the former owner can be
+  voted out (owner's decision, 2026-12-30).
 - Members see every agent of the team and may write to it: new card F114, after the removal of secrets (F87).
 - Communication is a chat first: project chat, direct chats, files, voice messages, "share with the team" (F41,
   rewritten). Calls of our own (F109) and following a screen (F47) are last in P4; Zoom until then.
