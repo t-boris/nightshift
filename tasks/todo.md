@@ -894,8 +894,11 @@ inside the team (calls, screen sharing, video and audio conferences on an open-s
 
 ### Needs the owner
 
-- [ ] Who answers the questions of an agent that a guest started on a lent computer: the guest (written into F23), the
-      owner of the computer, or the guest's manager
+- [x] Who answers the questions of an agent that a guest started on a lent computer: the guest (owner, 2026-12-30; F23 DEC-001)
+- [x] The owner of a project (who created it) cannot be removed by vote; they may leave, and then a new owner is chosen
+      (owner, 2026-12-30; F07 DEC-001 and REQ-004)
+- [ ] Who chooses the new owner: the leaving owner names a member who accepts (recommended; the text of F07 assumes it), or
+      the remaining members vote (F07 Q-001)
 - [ ] The media server for team calls: LiveKit (proposed) or Jitsi, and where it runs (a new service and a library)
 - [ ] Windows in P3, or earlier
 - [ ] May members read each other's agent output by default (cards say no: a switch per member)
@@ -941,7 +944,8 @@ The owner tried a real Google Meet call and wrote three things.
   can stop it. (F23, F90)
 - A group has no chief: every member may do everything, any member invites by a link and the person is in at once.
   F06 shrank to what stays with the owner of a computer (lending and limits, full access, the record of who did what).
-- A member is removed only by a vote of all the others (F07, moved into P2 beside F05).
+- A member is removed only by a vote of all the others (F07, moved into P2 beside F05). The creator of the project is its owner:
+  not removable by vote; to leave, they hand the project to a member who accepts (owner's decision, 2026-12-30).
 - Members see every agent of the team and may write to it: new card F114, after the removal of secrets (F87).
 - Communication is a chat first: project chat, direct chats, files, voice messages, "share with the team" (F41,
   rewritten). Calls of our own (F109) and following a screen (F47) are last in P4; Zoom until then.
