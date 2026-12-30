@@ -55,3 +55,9 @@ passed. Only a run with the real agent showed it.
 
 - A setting passed to an external program gets a test that reads what the program was started with.
 - Ask for the mode and models when a new way of running an agent is designed, not after the owner asks.
+
+## An operations view is a control surface, not a form
+
+The Computers view was built as a list with text buttons ("Start concierge", "Write to concierge") and the owner could
+not tell what it did. For anything the owner watches and steers: show everything at once (computers, their agents,
+numbers), use icons with titles, and draw a mockup for the owner before building.

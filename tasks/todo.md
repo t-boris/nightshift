@@ -302,3 +302,37 @@ Later: a way to analyse the collected work (export with output, search). The dat
 - [x] Release, production check, rebuilt app (PR #29, revision 87ae8e4, schema 16)
 
 - [x] Fix (BUG-001): long commands had no "Always allow" button (PR #31, revision bab3a84)
+
+## Mission control for computers (owner request, 2026-12-29/30) — plan, waiting for the owner's look at the mockup
+
+Owner: the Computers view must read like a mission control. Icons, not text buttons. Choose a computer and see all of
+its agents at once, plus statistics of the computer with a comment from the concierge. Launch, stop, restart, speak
+to any agent. Voice input, recognised on the computer. A computer is a host for agents: how many, how long they run,
+errors, what they returned, idle / exited / needs update, memory, CPU, free disk. Agents have skills that we can
+develop and add; the owner picks skills when launching, and the configured agents already have some.
+
+Mockup: /private/tmp/claude-501/s/130145915488/scratchpad/mockup.html
+
+Verified on this Mac: Codex app-server answers `skills/list` (name, description, path); Claude Code loads a set of
+skills from `--plugin-dir` without loading anyone's settings (our permission settings stay in force).
+
+- [ ] A. Control centre on the site
+  - [ ] Executor measures the computer (load, memory, free disk, uptime, versions) and reports it about every 30 s;
+        migration 017 `device.stats` and `device.note`
+  - [ ] Several agents per computer: "+" launches one (role, agent, model, mode, first message); model and mode are
+        kept on the task and override the computer's defaults, which become the defaults of the launch form
+  - [ ] Agent cards: state (working, idle, exited, failed, needs you, needs update), running time, steps, what it
+        returned, last lines of output; icons to say, open the terminal, stop, start again
+  - [ ] Computer strip: statistics tiles, icon toolbar (launch, report, pause, stop all, settings), concierge comment
+        (the concierge is asked for a short comment on the measurements; the answer is stored as the note)
+  - [ ] No text buttons left in the view; every icon has a title and an accessible name
+- [ ] B. Voice: a microphone icon at every message field. The browser records up to 30 s as 16 kHz mono WAV, the
+      service relays it to the chosen computer, the computer transcribes with the local whisper model and returns the
+      text into the field. Audio is not kept on the service after delivery.
+- [ ] C. Skills: each agent reports the skills it has (Codex `skills/list`, Claude Code from its skill folders);
+      NightShift's own skills (for example `computer-check`) live in this repository and are installed on the
+      computer; the launch form offers both; Claude Code gets the chosen set through `--plugin-dir`, Codex through
+      skill input items (to be verified with a real run)
+- [ ] D. The same control centre in the menu app (Working now page)
+- [ ] Project manager appears in the role list when stage 4 delivers it (it does not exist yet)
+- [ ] Then continue: stage 3 (parked on branch feat/project-folders, unfinished), 4, 5
