@@ -641,3 +641,91 @@ Steps (branch `feat/calls-in-projects`)
   with indexes, strict ISO start, failed recordings do not count as heard, open panels kept, phone week scrolls sideways
 - [x] Full test suite: 188 tests; two timing-sensitive ones (projects, voice) failed once under load and passed alone twice
 - [ ] PR, release (schema 22), owner test list
+
+## Stage 4e: live calls (owner request, 2026-12-30; plan, NOT approved yet)
+
+Owner's idea (his words, shortened): on the site calls are not created or edited, only opened, read and moved to a project.
+The app on the computer notices a call by itself (any app: Zoom, Meet, Skype, Telegram, WhatsApp, a plain call), offers a
+project or "outside of projects", and records quietly. While the call runs the site shows the transcript almost as it is
+spoken, and the owner can attach an assistant agent (on the computer, in the project folder or a default folder) and write
+to it during the call ("make a demo site for this"). When the call ends: a summary, and the call is kept in Calls as a
+dialogue with its pictures. What the agent makes is kept as HTML files that can be shared.
+
+What exists (kept): `executor/capture` (mic + the computer's sound), whisper on the computer (`executor/recordings.mjs`),
+passages and requirement lines (`discovery`), the Calls page and calendar (stage 4d), agents started in a folder, the
+Tauri menu app. What is new:
+
+1. **Noticing a call (menu app).** macOS tells which processes use the microphone (CoreAudio "device is running
+   somewhere", and the audio process list). The app asks "Record this call? Project / outside / not now" in a
+   notification. Nothing is recorded before the owner answers. Decision for the owner: the app has to be told the call
+   app is a call (a microphone in use by a dictation tool is not one): proposal, a short list of known call apps plus
+   "any app that holds the microphone for more than 20 seconds", editable in the app.
+2. **Recording without showing.** The capture program already writes `mic.m4a` and `system.m4a`; a call starts it with
+   `--system`. Nothing is shown on the site until the call is over, except the live transcript below.
+3. **Live transcript.** The capture program also writes short pieces (about 10 seconds, with a little overlap); the
+   computer turns each into text with whisper at once and sends it as events of the call; the site follows them through
+   the channel it already has. Speakers are "me" (microphone) and "them" (computer sound), as for recorded calls today.
+   Cost to say plainly: a big model may not keep up in real time on every Mac; the app measures it and falls back to the
+   small model or to "text at the end" (a warning on the call).
+4. **Assistant of the call.** A normal agent task started by the call, in the project folder (or the default folder
+   `~/.nightshift/calls/<call>`), that receives the transcript as it grows and the owner's lines typed on the call page.
+   Same permission rules as every agent (stage 4 worker mode); the project manager is not involved.
+5. **Results as HTML.** Whatever the agent shows (a demo page, a table, a generated picture) is written as a file in the
+   call's folder, uploaded to the call and opened inline on its page, and shared by a link the owner makes (read-only,
+   revocable, expires). Nothing is published without the owner pressing "Share".
+6. **After the call.** Summary (decisions, open questions, who promised what) by the agent that is already on the call
+   or, without one, by the manager of the project; kept with the transcript, pictures and files as one dialogue.
+7. **Site.** Calls loses the create/edit forms (the call page keeps title, project and delete). The Calls page shows
+   running calls first. A call page has: live transcript, a line to write to the assistant, files, summary.
+
+Not decided (the owner is asked, with a recommendation):
+- Consent of the people on the call. The owner records for himself; some places require telling the other side.
+  Recommendation: a visible "recording" state in the menu bar (exists) and a one-line reminder in the notification,
+  nothing automatic is said to the other side.
+- Phone calls from a phone: out of scope (only calls that go through this computer's microphone and sound).
+- Sound of the other side for apps that block system capture (some hide it): the call then has "me" only; shown on the call.
+
+Order (each step released and tested with the owner before the next):
+- [ ] A. Calls without forms; a call started by hand from the menu app with `--system`, live transcript on the call page
+- [ ] B. Noticing a call and asking for a project
+- [ ] C. Assistant of the call (agent in the project/default folder, lines from the site)
+- [ ] D. HTML results and sharing
+- [ ] E. Summary and the call as a dialogue
+
+## Stage 4f: the site's top level and the project as a place of its own (owner request, 2026-12-30; plan, not started)
+
+Owner: the top bar mixes things of the whole account and things of a project, and the project is chosen "at the top".
+Inside a project it should look like MarkView with a folder open. Choosing a project belongs to Projects.
+
+Top level after the change (everything of the account, nothing of one project):
+| Now | After |
+|---|---|
+| Project picker in the top bar | gone; Projects is the list of projects, opening one enters its workspace |
+| Computers + Health | Computers, with the service health and the computers' health on the same page (Health leaves the bar) |
+| Projects | Projects: list, "New project", open |
+| Tasks | Tasks of all projects at once (the project filter of the bar is gone; a project's own tasks are in its workspace) |
+| Work items | gone from the top; a section of the project |
+| Discovery | only ideas that belong to no project; open, read, move into a project or start a project from it; no creating |
+| Workflows | the templates and their settings only; a run is started from a project |
+| Usage | the whole account |
+| Limits and costs | stays |
+
+Inside a project (left rail of icons, stage 4d): Overview, Repositories, Computers, Agents, Tasks, **Work items** (new),
+**Workflows** (new: choose a template, start a run, see the runs of this project), Calls, Costs, Settings. A way back
+to "All projects" at the top of the rail. Nothing of another project is shown in it.
+
+Code: `project` is the project that is open in the workspace and nothing else (no account-wide choice that filters the
+top-level screens); `SECTIONS`/`settle()` and the top bar's hiding of Tasks/Discovery/Usage go; Work items and Workflows
+screens are borrowed by the workspace and filtered by its project; Health's cards move into the Computers page; Discovery
+loses "start space". No server change expected except filters that exist already (`?project=`) and, for Discovery, a
+filter for calls without a project.
+
+- [ ] Plan agreed with the owner (mockup of the top bar and of the project rail)
+- [ ] Top bar, Projects, Tasks (all projects), Computers + Health
+- [ ] Project sections Work items and Workflows; runs started only there
+- [ ] Discovery outside projects only; Workflows templates only at the top
+- [ ] Workflows are shared: export a template as one file (versioned JSON: steps, gates, agents by role, limits; no ids of
+      the account, no computers, no secrets, no run history) and import it from a file as a new template (validated by the
+      same rules as a template made on the site; a name that exists gets a suffix; an unknown version or a field the site
+      does not know is refused with the reason). Owner's answer, 2026-12-30: templates are edited at the top level.
+- [ ] Tests (web modules, headless pass), release, owner test list
