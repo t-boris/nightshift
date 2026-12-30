@@ -252,7 +252,7 @@ Stages (one pull request each, verified before the next)
 - [x] 3. Project folder: `<working folder>/<project>/<repository>`; repositories found one level deeper; existing
       repositories stay where they are
 - [ ] 4. Manager and routing: worker -> manager -> person; the answer's author is shown
-- [ ] 5. Install button, a one-line installer for an empty computer, computer settings on the site
+- [x] 5. Install button, a one-line installer for an empty computer, computer settings on the site
 
 Risks
 - A concierge is remote control of the computer: whoever signs in to the site account can use it.
@@ -751,12 +751,21 @@ Design, and why it is the careful one:
   Without it the install panel says so and offers only the manual commands.
 - Not in this stage: building or signing the Mac app on a new computer (the Tauri app needs Rust and a signing identity: a separate backlog item).
 
+Review (done)
+- The installer was run for real against production and GitHub into a temporary home (no pairing): it cloned, moved to the site's commit
+  (cace7a8), wrote the launcher, and `version` reported "made by the installer". Pairing and the code that works once are covered by the test
+  against a local repository and the real service.
+- Not verified: a second physical computer, `service install` for real (only `--dry-run`: a real LaunchAgent would fight the menu app that
+  runs the executor on this Mac), the script on Linux.
+- The release command now carries `NIGHTSHIFT_COMMIT` (docs/deployment.md, docs/install-a-computer.md). A site released without it switches
+  the one line off and says why.
+
 Steps
 - [x] 1. Site: `commit` in `/api/version`, `GET /install.sh`, the revision in a computer's stats, rename of a computer
 - [x] 2. CLI: `version`, `update`, `service install|uninstall|status`
 - [x] 3. Installer script and its tests (a temporary home, a local copy of the repository, a real pairing against the test service)
 - [x] 4. Site: the install panel with the one line, copy, options, the script link; computer settings with revision and rename
-- [ ] 5. Full suite, headless Chrome pass, MarkView card with preview, release (with `NIGHTSHIFT_COMMIT`), docs PR, lessons
+- [x] 5. Full suite (227/227), headless Chrome pass, MarkView card with preview, release (production at cace7a8, no migration, `NIGHTSHIFT_COMMIT` set), docs PR, lessons
 
 ## Stage 4f: the site's top level and the project as a place of its own (owner request, 2026-12-30; 4f-1 built on branch feat/top-level-and-project-templates; 4f-2 (import/export, project templates) not started)
 

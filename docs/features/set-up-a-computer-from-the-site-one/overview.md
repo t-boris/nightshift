@@ -2,7 +2,7 @@
 type: feature
 id: set-up-a-computer-from-the-site-one
 title: "Set up a computer from the site: one line to install, and settings with its version"
-status: in-progress
+status: done
 owner: Boris Tsekinovsky
 created: 2026-12-30
 provenance: Created by an AI agent through MarkView
