@@ -354,7 +354,8 @@ skills from `--plugin-dir` without loading anyone's settings (our permission set
 - [x] Fixes after the owner's tests: the delete icon of an agent card (BUG-005, PR #43, guard test PR #44); a workflow
       gate that opens by itself is now pushed once (the owner agreed), `announce` runs after every workflow pass
 - [ ] Project manager appears in the role list when stage 4 delivers it (it does not exist yet)
-- [ ] Then continue: stage 3 (parked on branch feat/project-folders, unfinished), 4, 5
+- [x] Stage 3 released (PR #48, revision 626cd95, schema 18, Mac app rebuilt)
+- [ ] Then continue: stage 4, 5
 
 ## Stage 3: project folders (approved order, 2026-12-29)
 

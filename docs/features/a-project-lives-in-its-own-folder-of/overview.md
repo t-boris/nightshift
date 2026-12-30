@@ -2,7 +2,7 @@
 type: feature
 id: a-project-lives-in-its-own-folder-of
 title: A project lives in its own folder of the working folder
-status: in-progress
+status: done
 owner: Boris Tsekinovsky
 created: 2026-12-30
 provenance: Created by an AI agent through MarkView
