@@ -2,7 +2,7 @@
 type: bug
 id: BUG-013
 title: The site and the menu say "unreachable" for every failure and do not name the part that failed
-status: in-progress
+status: done
 severity: medium
 reporter: Boris Tsekinovsky
 created: 2026-12-30

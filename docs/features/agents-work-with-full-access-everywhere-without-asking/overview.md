@@ -2,7 +2,7 @@
 type: feature
 id: agents-work-with-full-access-everywhere-without-asking
 title: Agents work with full access everywhere, without asking
-status: in-progress
+status: done
 owner: Boris Tsekinovsky
 created: 2026-12-30
 provenance: "Created by an AI agent through MarkView from Owner, 2026-12-30: \"Везде DangerouslySkipPermissions, и все, без всяких асков\""
