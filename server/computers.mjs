@@ -3,6 +3,7 @@
 import { folderOfProject } from '../shared/address.mjs'
 import { blockReason } from '../shared/agents.mjs'
 import { newId, sha256 } from '../shared/protocol.mjs'
+import { person, record } from './activity.mjs'
 import { transaction } from './db.mjs'
 import { HttpError } from './errors.mjs'
 import { appendCommand, FINISHED, insertTask, lockComputerOf, queueAttempt } from './tasks.mjs'
@@ -31,6 +32,7 @@ export async function say (pool, accountId, taskId, input) {
       [taskId, accountId])
     if (!task) throw new HttpError(404, 'Unknown task')
     await deliver(db, task.id, text)
+    await record(db, { owner: accountId, by: person(accountId), subject: 'task', id: task.id, action: 'say' })
     return {}
   })
 }
@@ -85,15 +87,18 @@ export async function talk (pool, accountId, deviceId, requestKey, input) {
     const data = { ...(task ? { model: task.data?.model, permission: task.data?.permission, skills: task.data?.skills, manager: task.data?.manager, call: task.data?.call } : {}), ...chosen,
       ...(lead ? { manager: lead } : {}), ...(call ? { call } : {}), ...(input?.note === true ? { note: true } : {}) }
     for (const key of Object.keys(data)) if (data[key] === undefined) delete data[key]
+    const by = person(accountId)
     if (!task) {
       const created = await insertTask(db, accountId, requestKey,
-        { repositoryId: desk.id, instruction: text, mode: 'concierge', agent, data })
+        { repositoryId: desk.id, instruction: text, mode: 'concierge', agent, data }, by)
       return { id: created.id }
     }
     if (task.status === 'running') {
       await deliver(db, task.id, text)
+      await record(db, { owner: accountId, by, subject: 'task', id: task.id, action: 'say' })
     } else if (FINISHED.includes(task.status)) {
-      await queueAttempt(db, task, { requestKey, hash: sha256(text), body: text, mode: 'concierge', data, agent })
+      await queueAttempt(db, task, { requestKey, hash: sha256(text), body: text, mode: 'concierge', data, agent, by })
+      await record(db, { owner: accountId, by, subject: 'task', id: task.id, action: 'follow_up' })
     } else {
       throw new HttpError(409, 'The concierge has not started on the earlier message yet. Try again in a moment')
     }
@@ -148,21 +153,28 @@ export const GONE = `(data @> '{"dismissed": true}')`
  * agent did stays in the log and in the costs; it only stops being shown, and the conversation cannot be continued.
  */
 export async function dismiss (pool, accountId, deviceId, taskId) {
-  const { rows: [desk] } = await pool.query(
-    `SELECT r.id FROM repository r JOIN device d ON d.id = r.device_id
-     WHERE d.id = $1 AND d.account_id = $2 AND d.revoked_at IS NULL AND r.kind = 'concierge'`, [deviceId, accountId])
-  if (!desk) throw new HttpError(404, 'Unknown computer')
-  if (taskId) {
-    const { rows: [task] } = await pool.query(
-      'SELECT status FROM task WHERE id = $1 AND repository_id = $2 AND mode = \'concierge\'', [taskId, desk.id])
-    if (!task) throw new HttpError(404, 'Unknown agent on this computer')
-    if (!FINISHED.includes(task.status)) throw new HttpError(409, 'Stop the agent first')
-  }
-  const { rowCount } = await pool.query(
-    `UPDATE task SET data = data || '{"dismissed": true}'
-     WHERE repository_id = $1 AND mode = 'concierge' AND NOT ${GONE} AND status = ANY($2) AND ($3::text IS NULL OR id = $3)`,
-    [desk.id, taskId ? FINISHED : FINISHED.filter(status => status !== 'succeeded'), taskId ?? null])
-  return { dismissed: rowCount }
+  return transaction(pool, async db => {
+    const { rows: [desk] } = await db.query(
+      `SELECT r.id FROM repository r JOIN device d ON d.id = r.device_id
+       WHERE d.id = $1 AND d.account_id = $2 AND d.revoked_at IS NULL AND r.kind = 'concierge'`, [deviceId, accountId])
+    if (!desk) throw new HttpError(404, 'Unknown computer')
+    if (taskId) {
+      const { rows: [task] } = await db.query(
+        'SELECT status FROM task WHERE id = $1 AND repository_id = $2 AND mode = \'concierge\' FOR UPDATE', [taskId, desk.id])
+      if (!task) throw new HttpError(404, 'Unknown agent on this computer')
+      if (!FINISHED.includes(task.status)) throw new HttpError(409, 'Stop the agent first')
+    }
+    const { rowCount } = await db.query(
+      `UPDATE task SET data = data || '{"dismissed": true}'
+       WHERE repository_id = $1 AND mode = 'concierge' AND NOT ${GONE} AND status = ANY($2) AND ($3::text IS NULL OR id = $3)`,
+      [desk.id, taskId ? FINISHED : FINISHED.filter(status => status !== 'succeeded'), taskId ?? null])
+    if (rowCount) {
+      await record(db, taskId
+        ? { owner: accountId, by: person(accountId), subject: 'task', id: taskId, action: 'dismiss', detail: { deviceId } }
+        : { owner: accountId, by: person(accountId), subject: 'device', id: deviceId, action: 'dismiss_agents', detail: { dismissed: rowCount } })
+    }
+    return { dismissed: rowCount }
+  })
 }
 
 /** The skills each agent on a computer can be given. */

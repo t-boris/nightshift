@@ -134,10 +134,13 @@ export async function request (pool, accountId, input) {
   const name = String(input?.name ?? '').trim() || (url ? folderNameOf(url) : '')
   if (!isFolderName(name)) throw new HttpError(400, 'The folder name may hold letters, digits, dot, dash and underscore')
   const id = newId('repreq')
-  await pool.query(
-    'INSERT INTO repository_request (id, account_id, device_id, project_id, kind, url, name) VALUES ($1,$2,$3,$4,$5,$6,$7)',
-    [id, accountId, device.id, projectId, kind, url, name])
-  return { id }
+  return transaction(pool, async db => {
+    await db.query(
+      'INSERT INTO repository_request (id, account_id, device_id, project_id, kind, url, name) VALUES ($1,$2,$3,$4,$5,$6,$7)',
+      [id, accountId, device.id, projectId, kind, url, name])
+    await record(db, { owner: accountId, by: person(accountId), subject: 'device', id: device.id, action: 'repository_request', detail: { requestId: id, kind, projectId } })
+    return { id }
+  })
 }
 
 export async function pending (pool, deviceId) {

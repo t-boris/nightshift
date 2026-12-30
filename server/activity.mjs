@@ -4,7 +4,10 @@
 import { HttpError } from './errors.mjs'
 
 // The things whose changes are kept here, and the kind of thing access.mjs checks before their history is shown.
-export const SUBJECTS = ['budget', 'candidate', 'device', 'discovery', 'project', 'repository', 'run', 'source', 'task', 'workflow']
+export const SUBJECTS = [
+  'budget', 'candidate', 'device', 'discovery', 'expense', 'item', 'project', 'rate',
+  'repository', 'run', 'source', 'subscription', 'task', 'voice', 'workflow'
+]
 
 /** A person who signed in. */
 export const person = accountId => ({ actor: 'person', account: accountId })
@@ -12,16 +15,21 @@ export const person = accountId => ({ actor: 'person', account: accountId })
 /** The computer a change was made on, by whoever sat at it. */
 export const computer = deviceId => ({ actor: 'computer', device: deviceId })
 
+/** An automatic action by the service (such as a workflow stopping a sibling or hitting a limit), never a person. */
+export const system = (source = 'workflow') => ({ actor: 'system', source })
+
 /**
- * Keep one change, inside the caller's transaction. `owner` is whose thing it is, `by` is `person(...)` or
- * `computer(...)`, `detail` the values that were set.
+ * Keep one change, inside the caller's transaction. `owner` is whose thing it is, `by` is `person(...)`,
+ * `computer(...)` or `system(...)`, `detail` holds safe metadata (never a secret).
  */
 export async function record (db, { owner, by, subject, id, action, detail = {} }) {
   if (!SUBJECTS.includes(subject)) throw new Error(`No history is kept for ${subject}`)
+  if (!by || !['person', 'computer', 'system'].includes(by.actor)) throw new Error('Activity requires an actor')
+  const stored = by.actor === 'system' && by.source ? { source: by.source, ...detail } : detail
   await db.query(
     `INSERT INTO activity (account_id, subject, subject_id, action, actor, actor_account, actor_device, detail)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-    [owner, subject, id, action, by.actor, by.account ?? null, by.device ?? null, detail])
+    [owner, subject, id, action, by.actor, by.account ?? null, by.device ?? null, stored])
 }
 
 /** What was changed on one thing, oldest first. The caller has checked that the thing is the account's. */

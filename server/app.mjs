@@ -20,10 +20,10 @@ import * as subscriptions from './subscriptions.mjs'
 import { reportAgents, reportStats } from './agents.mjs'
 import * as auth from './auth.mjs'
 import { createChannel } from './channel.mjs'
-import { createPool, loadMigrations, migrate, schemaIsCurrent } from './db.mjs'
+import { createPool, loadMigrations, migrate, schemaIsCurrent, transaction } from './db.mjs'
 import { HttpError } from './errors.mjs'
 import { COMPUTER_KINDS } from './access.mjs'
-import { checkBody, checkPath, describe, find, route, table } from './router.mjs'
+import { checkBody, checkPath, describe, find, pickBody, pickSearch, route, table } from './router.mjs'
 import * as oauth from './oauth.mjs'
 import * as outage from './outage.mjs'
 import * as projects from './projects.mjs'
@@ -230,45 +230,54 @@ export async function createApp ({
   }
 
   // Operations of a paired computer for its owner, used by its local MCP server (F16). They reach only this computer's
-  // folders and the tasks in them. Approvals are not offered: an IDE agent must not approve its own work.
+  // active Git folders and non-concierge tasks in them. Every operation runs inside a transaction that locks the device
+  // row and verifies it is not revoked, so a revocation in flight cannot race past authentication.
   const computerRoutes = table([
-    route('GET', '/api/executor/workspace', { own: "lists this computer's own folders" }, async ({ response, device }) => {
-      const { rows } = await pool.query(
+    route('GET', '/api/executor/workspace', { own: "lists this computer's own folders" }, async ({ db, device }) => {
+      const { rows } = await db.query(
         'SELECT id, name, path, destinations FROM repository WHERE device_id = $1 AND removed_at IS NULL AND kind = \'git\' ORDER BY name',
         [device.id])
-      return json(response, 200, { device: device.name, repositories: rows, agents: device.agents ?? [] })
+      return { status: 200, body: { device: device.name, repositories: rows, agents: device.agents ?? [] } }
     }),
-    route('POST', '/api/executor/tasks', { json: true, body: { repositoryId: 'repository' } }, async ({ request, response, device, body }) => {
-      // The folder is this computer's. A folder that was withdrawn, or the concierge's, takes no task from an IDE.
-      const { rowCount } = await pool.query(
-        'SELECT 1 FROM repository WHERE id = $1 AND device_id = $2 AND removed_at IS NULL AND kind = \'git\'', [body?.repositoryId, device.id])
-      if (!rowCount) throw new HttpError(400, 'This computer does not permit that repository')
-      const result = await tasks.submitTask(pool, device.account_id, request.headers['idempotency-key'], body)
-      channel.tick()
-      return json(response, result.existing ? 200 : 201, result)
+    route('POST', '/api/executor/tasks', {
+      json: true, body: { repositoryId: 'repository' },
+      fields: ['instruction', 'testCommand', 'baseRef', 'agent', 'mode', 'priority', 'fallbackAgents']
+    }, async ({ db, request, device, body }) => {
+      const result = await tasks.submitTaskIn(db, device.account_id, request.headers['idempotency-key'], body, activity.computer(device.id))
+      return { status: result.existing ? 200 : 201, body: result, tick: true }
     }),
-    route('GET', '/api/executor/tasks/:task', {}, async ({ response, device, params }) =>
-      json(response, 200, await tasks.taskDetail(pool, device.account_id, params.task))),
-    route('POST', '/api/executor/tasks/:task/cancel', {}, async ({ response, device, params }) => {
-      const result = await tasks.cancelTask(pool, device.account_id, params.task, activity.computer(device.id))
-      channel.tick()
-      return json(response, 200, result)
+    route('GET', '/api/executor/tasks/:task', {}, async ({ db, device, params }) =>
+      ({ status: 200, body: await tasks.taskDetailOn(db, device.account_id, params.task) })),
+    route('POST', '/api/executor/tasks/:task/cancel', {}, async ({ db, device, params }) => {
+      const result = await tasks.cancelTaskIn(db, device.account_id, params.task, activity.computer(device.id), { lockedDevice: device.id })
+      return { status: 200, body: result, tick: true }
     })
   ], COMPUTER_KINDS)
 
-  /** A computer acting for its owner: the things the route reaches are checked against this computer first. */
+  /** A computer acting for its owner: device lock + active check + access check + handler run in one transaction. */
   async function computerRequest (request, response, path, deviceId, body) {
     const found = find(computerRoutes, request.method, path)
     if (!found) throw new HttpError(404, 'Not found')
-    const { rows: [device] } = await pool.query('SELECT id, account_id, name, agents FROM device WHERE id = $1', [deviceId])
-    const who = { account: device.account_id, device: device.id }
-    await checkPath(pool, who, found, new URL(request.url, 'http://localhost').searchParams)
-    await checkBody(pool, who, found, body)
-    return found.route.handler({ request, response, device, params: found.params, body })
+    const search = new URL(request.url, 'http://localhost').searchParams
+    const lock = request.method === 'GET' ? 'FOR SHARE' : 'FOR UPDATE'
+    const outcome = await transaction(pool, async db => {
+      const device = await auth.requireActiveDevice(db, deviceId, lock)
+      const who = { account: device.account_id, device: device.id }
+      await checkPath(db, who, found, search)
+      const filteredBody = found.route.access.json ? pickBody(body, found.route.access) : undefined
+      if (found.route.access.json) await checkBody(db, who, found, filteredBody)
+      const filteredSearch = pickSearch(search, found.route.access)
+      return found.route.handler({
+        db, request, response, device, params: found.params, search: filteredSearch, body: filteredBody
+      })
+    })
+    if (outcome.tick) channel.tick()
+    return json(response, outcome.status, outcome.body)
   }
 
-  // Every route of a person who signed in. Each names the things it reaches (see router.mjs); access.mjs answers for them
-  // before the route runs, and a thing of another account is "not found", as one that does not exist.
+  // Every route of a person who signed in. Each names the things it reaches and every plain input field it reads
+  // (see router.mjs); access.mjs answers for every resource id before the route runs, undeclared fields are stripped,
+  // and a thing of another account is "not found", as one that does not exist.
   const signedInRoutes = table([
     route('DELETE', '/api/session', { own: 'ends the sign-in it is sent with' }, async ({ request, response, session }) => {
       await accounts.revokeSession(pool, session.accountId, session.id)
@@ -277,7 +286,9 @@ export async function createApp ({
     }),
     route('GET', '/api/account', { own: "the caller's own profile" }, async ({ response, session }) =>
       json(response, 200, await accounts.profile(pool, session))),
-    route('PATCH', '/api/account', { own: "the caller's own profile", json: true }, async ({ response, session, body }) => {
+    route('PATCH', '/api/account', {
+      own: "the caller's own profile", json: true, fields: ['name', 'email', 'password', 'currentPassword']
+    }, async ({ response, session, body }) => {
       await accounts.updateProfile(pool, session, body)
       return json(response, 200, {})
     }),
@@ -296,28 +307,34 @@ export async function createApp ({
       json(response, 200, { ...await tasks.overview(pool, account), ...await projects.list(pool, account) })),
     route('GET', '/api/questions', { own: "the questions waiting for the caller" }, async ({ response, account }) =>
       json(response, 200, await questions.open(pool, account))),
-    route('POST', '/api/call-notices/:callNotice/answer', { json: true, body: { projectId: 'project' } }, async ({ response, account, params, body }) =>
-      json(response, 200, await callnotice.answer(pool, account, params.callNotice, body))),
+    route('POST', '/api/call-notices/:callNotice/answer', { json: true, body: { projectId: 'project' }, fields: ['action'] },
+      async ({ response, account, params, body }) =>
+        json(response, 200, await callnotice.answer(pool, account, params.callNotice, body))),
     route('GET', '/api/push', { own: 'the public key of this service' }, async ({ response }) =>
       json(response, 200, await push.publicKey(pool))),
-    route('PUT', '/api/push', { own: "a browser of the caller's", json: true }, async ({ response, account, body }) =>
+    route('PUT', '/api/push', { json: true, action: 'claim', body: { endpoint: 'pushSubscription' } }, async ({ response, account, body }) =>
       json(response, 200, await push.subscribe(pool, account, body))),
-    route('DELETE', '/api/push', { own: "a browser of the caller's", json: true }, async ({ response, account, body }) =>
+    route('DELETE', '/api/push', { json: true, body: { endpoint: 'pushSubscription' } }, async ({ response, account, body }) =>
       json(response, 200, await push.unsubscribe(pool, account, body))),
-    route('POST', '/api/projects', { own: 'a new project of the caller', json: true }, async ({ response, account, body }) =>
+    route('POST', '/api/projects', { own: 'a new project of the caller', json: true, fields: ['name', 'color'] }, async ({ response, account, body }) =>
       json(response, 201, await projects.create(pool, account, body))),
-    route('PATCH', '/api/projects/:project', { json: true, body: { 'settings.deviceId': 'device' } }, async ({ response, account, params, body }) =>
+    route('PATCH', '/api/projects/:project', {
+      json: true, body: { 'settings.deviceId': 'device' },
+      fields: ['name', 'color', 'settings.agent', 'settings.model', 'settings.permission']
+    }, async ({ response, account, params, body }) =>
       json(response, 200, await projects.change(pool, account, params.project, body))),
     route('DELETE', '/api/projects/:project', {}, async ({ response, account, params }) =>
       json(response, 200, await projects.remove(pool, account, params.project))),
     route('PUT', '/api/repositories/:repository/project', { json: true, body: { projectId: 'project' } }, async ({ response, account, params, body }) =>
       json(response, 200, await projects.assign(pool, account, params.repository, body))),
-    route('POST', '/api/repository-requests', { json: true, body: { deviceId: 'device', projectId: 'project' } }, async ({ response, account, body }) =>
+    route('POST', '/api/repository-requests', {
+      json: true, body: { deviceId: 'device', projectId: 'project' }, fields: ['kind', 'url', 'name']
+    }, async ({ response, account, body }) =>
       json(response, 201, await projects.request(pool, account, body))),
     route('POST', '/api/pairing-codes', { own: 'a pairing code for a computer of the caller' }, async ({ response, account }) =>
       json(response, 201, await auth.createPairingCode(pool, account))),
-    route('GET', '/api/pair-requests/:pairRequest', {}, async ({ response, params }) =>
-      json(response, 200, await auth.pendingPairing(pool, params.pairRequest))),
+    route('GET', '/api/pair-requests/:pairRequest', {}, async ({ response, account, params }) =>
+      json(response, 200, await auth.pendingPairing(pool, account, params.pairRequest))),
     route('POST', '/api/pair-requests/:pairRequest/approve', {}, async ({ response, account, params }) => {
       await auth.approvePairing(pool, account, params.pairRequest)
       return json(response, 200, {})
@@ -327,60 +344,73 @@ export async function createApp ({
       channel.disconnect(params.device)
       return json(response, 200, {})
     }),
-    route('POST', '/api/tasks', { json: true, body: { repositoryId: 'repository' } }, async ({ response, account, key, body }) => {
-      const result = await tasks.submitTask(pool, account, key, body)
+    route('POST', '/api/tasks', {
+      json: true, body: { repositoryId: 'repository' },
+      fields: ['instruction', 'testCommand', 'baseRef', 'agent', 'mode', 'priority', 'fallbackAgents']
+    }, async ({ response, account, key, body }) => {
+      const result = await tasks.submitTask(pool, account, key, body, activity.person(account))
       channel.tick()
       return json(response, result.existing ? 200 : 201, result)
     }),
-    route('GET', '/api/tasks', { own: "the caller's own tasks" }, async ({ response, account, search }) =>
+    route('GET', '/api/tasks', { own: "the caller's own tasks", queryFields: ['before', 'q'] }, async ({ response, account, search }) =>
       json(response, 200, await tasks.searchTasks(pool, account, { before: search.get('before'), query: search.get('q') }))),
     // Work items, their evidence and the steps from a reviewed change to the base branch.
     route('GET', '/api/items', { own: "the caller's own work items" }, async ({ response, account }) =>
       json(response, 200, await work.listItems(pool, account))),
-    route('POST', '/api/items', { json: true, body: { repositoryId: 'repository' } }, async ({ response, account, body }) =>
+    route('POST', '/api/items', {
+      json: true, body: { repositoryId: 'repository' }, fields: ['kind', 'title', 'description', 'criteria']
+    }, async ({ response, account, body }) =>
       json(response, 201, await work.createItem(pool, account, body))),
     route('GET', '/api/discoveries', { own: "the caller's own calls" }, async ({ response, account }) =>
       json(response, 200, await discovery.listSpaces(pool, account))),
-    route('POST', '/api/discoveries', { json: true, body: { projectId: 'project' } }, async ({ response, account, body }) =>
+    route('POST', '/api/discoveries', {
+      json: true, body: { projectId: 'project' }, fields: ['title', 'retentionHours', 'startsAt', 'minutes', 'venue']
+    }, async ({ response, account, body }) =>
       json(response, 201, await discovery.createSpace(pool, account, body))),
     route('GET', '/api/discoveries/:discovery', {}, async ({ response, account, params }) => {
       const found = await discovery.detail(pool, account, params.discovery)
       return json(response, 200, { ...found, ...await callassistant.overview(pool, account, found.id) })
     }),
-    route('POST', '/api/discoveries/:discovery/assistant', { json: true, body: { computerId: 'device' } }, async ({ response, account, params, key, body }) => {
+    route('POST', '/api/discoveries/:discovery/assistant', {
+      json: true, body: { computerId: 'device' }, fields: ['text', 'agent', 'model', 'permission']
+    }, async ({ response, account, params, key, body }) => {
       const made = await callassistant.say(pool, account, params.discovery, key, body)
       channel.tick()
       return json(response, 201, made)
     }),
-    route('POST', '/api/discoveries/:discovery/assistant/listening', { json: true }, async ({ response, account, params, body }) =>
+    route('POST', '/api/discoveries/:discovery/assistant/listening', { json: true, fields: ['on'] }, async ({ response, account, params, body }) =>
       json(response, 200, await callassistant.listen(pool, account, params.discovery, body.on !== false))),
     route('GET', '/api/discoveries/:discovery/files/:file', {}, async ({ response, account, params }) =>
       sendFile(response, await callassistant.readFile(pool, account, params.discovery, params.file), { shared: false })),
     route('DELETE', '/api/discoveries/:discovery/files/:file', {}, async ({ response, account, params }) =>
       json(response, 200, await callassistant.removeFile(pool, account, params.discovery, params.file))),
-    route('POST', '/api/discoveries/:discovery/files/:file/share', { json: true }, async ({ response, account, params, body }) =>
+    route('POST', '/api/discoveries/:discovery/files/:file/share', { json: true, fields: ['days'] }, async ({ response, account, params, body }) =>
       json(response, 201, await callassistant.share(pool, account, params.discovery, params.file, body))),
     route('DELETE', '/api/discoveries/:discovery/files/:file/share/:share', {}, async ({ response, account, params }) =>
       json(response, 200, await callassistant.revokeShare(pool, account, params.discovery, params.file, params.share))),
-    route('PATCH', '/api/discoveries/:discovery', { json: true, body: { projectId: 'project' } }, async ({ response, account, params, body }) =>
+    route('PATCH', '/api/discoveries/:discovery', {
+      json: true, body: { projectId: 'project' }, fields: ['title', 'startsAt', 'minutes', 'venue']
+    }, async ({ response, account, params, body }) =>
       json(response, 200, await discovery.updateSpace(pool, account, params.discovery, body))),
     route('DELETE', '/api/discoveries/:discovery', {}, async ({ response, account, params }) =>
       json(response, 200, await discovery.removeSpace(pool, account, params.discovery))),
-    route('POST', '/api/discoveries/:discovery/project', { json: true }, async ({ response, account, params, body }) =>
+    route('POST', '/api/discoveries/:discovery/project', { json: true, fields: ['name'] }, async ({ response, account, params, body }) =>
       json(response, 201, await discovery.startProject(pool, account, params.discovery, body))),
-    route('POST', '/api/discoveries/:discovery/notes', { json: EXCHANGE_BODY_LIMIT }, async ({ response, account, params, body }) =>
+    route('POST', '/api/discoveries/:discovery/notes', { json: EXCHANGE_BODY_LIMIT, fields: ['title', 'body'] }, async ({ response, account, params, body }) =>
       json(response, 201, await discovery.addNote(pool, account, params.discovery, body))),
-    route('POST', '/api/discoveries/:discovery/candidates', { json: EXCHANGE_BODY_LIMIT, body: { 'passages[]': 'passage' } },
-      async ({ response, account, params, body }) => json(response, 201, await discovery.addCandidate(pool, account, params.discovery, body))),
-    route('POST', '/api/discoveries/:discovery/promote', { json: EXCHANGE_BODY_LIMIT, body: { 'candidates[]': 'candidate', repositoryId: 'repository' } },
-      async ({ response, account, params, body }) => json(response, 201, await discovery.promote(pool, account, params.discovery, body))),
+    route('POST', '/api/discoveries/:discovery/candidates', {
+      json: EXCHANGE_BODY_LIMIT, body: { 'passages[]': 'passage' }, fields: ['kind', 'body']
+    }, async ({ response, account, params, body }) => json(response, 201, await discovery.addCandidate(pool, account, params.discovery, body))),
+    route('POST', '/api/discoveries/:discovery/promote', {
+      json: EXCHANGE_BODY_LIMIT, body: { 'candidates[]': 'candidate', repositoryId: 'repository' }, fields: ['title', 'kind']
+    }, async ({ response, account, params, body }) => json(response, 201, await discovery.promote(pool, account, params.discovery, body))),
     route('GET', '/api/proposals', { query: { project: 'project' } }, async ({ response, account, search }) =>
       json(response, 200, await discovery.listProposals(pool, account, search.get('project')))),
-    route('PATCH', '/api/candidates/:candidate', { json: true }, async ({ response, account, params, body }) =>
+    route('PATCH', '/api/candidates/:candidate', { json: true, fields: ['status', 'body'] }, async ({ response, account, params, body }) =>
       json(response, 200, await discovery.decide(pool, account, params.candidate, body))),
-    route('PATCH', '/api/passages/:passage', { json: true }, async ({ response, account, params, body }) =>
+    route('PATCH', '/api/passages/:passage', { json: true, fields: ['body', 'speaker'] }, async ({ response, account, params, body }) =>
       json(response, 200, await discovery.correct(pool, account, params.passage, body))),
-    route('POST', '/api/sources/:source/analyses', { json: true, body: { deviceId: 'device' } }, async ({ response, account, params, body }) =>
+    route('POST', '/api/sources/:source/analyses', { json: true, body: { deviceId: 'device' }, fields: ['agent'] }, async ({ response, account, params, body }) =>
       json(response, 200, await discovery.requestAnalysis(pool, account, params.source, body))),
     route('POST', '/api/sources/:source/revoke', {}, async ({ response, account, params }) =>
       json(response, 200, await discovery.revoke(pool, account, params.source))),
@@ -388,84 +418,106 @@ export async function createApp ({
       const item = await work.itemDetail(pool, account, params.item)
       return json(response, 200, { ...item, origin: await discovery.originOf(pool, item.id) })
     }),
-    route('PATCH', '/api/items/:item', { json: true }, async ({ response, account, params, body }) =>
+    route('PATCH', '/api/items/:item', {
+      json: true, body: { removeCriterion: 'criterion' }, fields: ['title', 'description', 'addCriterion']
+    }, async ({ response, account, params, body }) =>
       json(response, 200, await work.editItem(pool, account, params.item, body))),
     ...[
-      ['state', {}, ({ account, params, body }) => work.transition(pool, account, params.item, body.state)],
-      ['implement', {}, ({ account, params, key, body }) => work.implement(pool, account, params.item, key, body)],
-      ['checks', { criterionId: 'criterion' }, ({ account, params, key, body }) => work.runCheck(pool, account, params.item, key, body)],
-      ['notes', {}, ({ account, params, body }) => work.addNote(pool, account, params.item, body)],
-      ['tasks', { taskId: 'task' }, ({ account, params, body }) => work.linkTask(pool, account, params.item, body.taskId)]
-    ].map(([action, refs, act]) => route('POST', `/api/items/:item/${action}`, { json: true, body: refs }, async context => {
+      ['state', {}, ['state'], ({ account, params, body }) => work.transition(pool, account, params.item, body.state)],
+      ['implement', {}, ['instruction', 'testCommand', 'baseRef', 'agent'], ({ account, params, key, body }) => work.implement(pool, account, params.item, key, body)],
+      ['checks', { criterionId: 'criterion' }, ['revision'], ({ account, params, key, body }) => work.runCheck(pool, account, params.item, key, body)],
+      ['notes', {}, ['kind', 'body'], ({ account, params, body }) => work.addNote(pool, account, params.item, body)],
+      ['tasks', { taskId: 'task' }, [], ({ account, params, body }) => work.linkTask(pool, account, params.item, body.taskId)]
+    ].map(([action, refs, fields, act]) => route('POST', `/api/items/:item/${action}`, { json: true, body: refs, fields }, async context => {
       const result = await act(context)
       channel.tick()
       return json(context.response, 200, result)
     })),
-    route('POST', '/api/notes/:note/accept', { json: true }, async ({ response, account, params, body }) => {
+    route('POST', '/api/notes/:note/accept', { json: true, fields: ['answer'] }, async ({ response, account, params, body }) => {
       const result = await work.acceptNote(pool, account, params.note, body)
       channel.tick()
       return json(response, 200, result)
     }),
     route('POST', '/api/evidence/:evidence/bug', {}, async ({ response, account, params }) =>
       json(response, 200, await work.bugFromEvidence(pool, account, params.evidence))),
-    ...['review', 'refresh', 'merge', 'ci'].map(step => route('POST', `/api/tasks/:task/${step}`, { json: true },
+    ...[
+      ['review', ['verdict', 'headCommit', 'note']],
+      ['refresh', []],
+      ['merge', []],
+      ['ci', ['rerun']]
+    ].map(([step, fields]) => route('POST', `/api/tasks/:task/${step}`, { json: true, fields },
       async ({ response, account, params, body }) => {
         const result = await delivery[step](pool, account, params.task, body)
         channel.tick()
         return json(response, 200, result)
       })),
     // What the computers may do, what it costs and what stops it.
-    route('PATCH', '/api/devices/:device/limits', { json: true }, async ({ response, account, params, body }) => {
+    route('PATCH', '/api/devices/:device/limits', {
+      json: true, fields: ['slots', 'hours', 'allowedAgents', 'paused', 'name', 'concierge', 'allowRules']
+    }, async ({ response, account, params, body }) => {
       const result = await tasks.setLimits(pool, account, params.device, body)
       channel.tick()
       return json(response, 200, result)
     }),
-    route('POST', '/api/tasks/:task/priority', { json: true }, async ({ response, account, params, body }) => {
+    route('POST', '/api/tasks/:task/priority', { json: true, fields: ['priority'] }, async ({ response, account, params, body }) => {
       const result = await tasks.setPriority(pool, account, params.task, body)
       channel.tick()
       return json(response, 200, result)
     }),
     route('GET', '/api/rates', { own: 'the published prices and those the caller added' }, async ({ response, account }) =>
       json(response, 200, await listRates(pool, account))),
-    route('POST', '/api/rates', { own: 'a price of the caller', json: true }, async ({ response, account, body }) =>
+    route('POST', '/api/rates', {
+      own: 'a price of the caller', json: true,
+      fields: ['provider', 'model', 'source', 'effectiveFrom', 'input', 'cacheRead', 'cacheWrite', 'output']
+    }, async ({ response, account, body }) =>
       json(response, 201, await addRate(pool, account, body))),
     route('POST', '/api/rates/check', { own: "the published prices against the caller's" }, async ({ response, account }) =>
       json(response, 200, await checkPrices(pool, account))),
-    route('POST', '/api/rates/apply', { own: 'prices of the caller', json: true }, async ({ response, account, body }) =>
+    route('POST', '/api/rates/apply', { own: 'prices of the caller', json: true, fields: ['revision'] }, async ({ response, account, body }) =>
       json(response, 200, await applyPrices(pool, account, body))),
     route('GET', '/api/budgets', { own: "the caller's own limits" }, async ({ response, account }) =>
       json(response, 200, await budgets.listBudgets(pool, account))),
-    route('POST', '/api/budgets', { json: true, body: { scopeKey: body => budgets.SCOPE_KINDS[body?.scope] } }, async ({ response, account, body }) =>
+    route('POST', '/api/budgets', {
+      json: true,
+      body: { scopeKey: body => Object.hasOwn(budgets.SCOPE_KINDS, body?.scope) ? budgets.SCOPE_KINDS[body.scope] : null },
+      fields: ['scope', 'metric', 'amount', 'perStep']
+    }, async ({ response, account, body }) =>
       json(response, 201, await budgets.createBudget(pool, account, body))),
-    route('PATCH', '/api/budgets/:budget', { json: true }, async ({ response, account, params, body }) => {
+    route('PATCH', '/api/budgets/:budget', { json: true, fields: ['amount', 'remove'] }, async ({ response, account, params, body }) => {
       const result = await budgets.changeBudget(pool, account, params.budget, body)
       channel.tick()
       return json(response, 200, result)
     }),
-    route('GET', '/api/statement', { own: "the caller's own costs of a month" }, async ({ response, account, search }) => {
+    route('GET', '/api/statement', { own: "the caller's own costs of a month", queryFields: ['period'] }, async ({ response, account, search }) => {
       const statement = await subscriptions.statement(pool, account, search.get('period'))
       return json(response, 200, { ...statement, ...await expenses.projectCosts(pool, account, statement) })
     }),
-    route('POST', '/api/expenses', { own: 'an expense of the caller', json: true }, async ({ response, account, key, body }) =>
+    route('POST', '/api/expenses', {
+      own: 'an expense of the caller', json: true, fields: ['period', 'name', 'usd', 'shares']
+    }, async ({ response, account, key, body }) =>
       json(response, 201, await expenses.addExpense(pool, account, key, body))),
-    route('PATCH', '/api/expenses/:expense', { json: true }, async ({ response, account, params, body }) =>
+    route('PATCH', '/api/expenses/:expense', { json: true, fields: ['remove', 'shares'] }, async ({ response, account, params, body }) =>
       json(response, 200, await expenses.changeExpense(pool, account, params.expense, body))),
-    route('POST', '/api/subscriptions', { own: 'a subscription of the caller', json: true }, async ({ response, account, body }) =>
+    route('POST', '/api/subscriptions', {
+      own: 'a subscription of the caller', json: true, fields: ['name', 'provider', 'monthlyUsd']
+    }, async ({ response, account, body }) =>
       json(response, 201, await subscriptions.addSubscription(pool, account, body))),
     route('DELETE', '/api/subscriptions/:subscription', {}, async ({ response, account, params }) =>
       json(response, 200, await subscriptions.removeSubscription(pool, account, params.subscription))),
-    route('POST', '/api/subscriptions/:subscription/corrections', { json: true }, async ({ response, account, params, key, body }) =>
+    route('POST', '/api/subscriptions/:subscription/corrections', {
+      json: true, fields: ['period', 'outsidePercent', 'source']
+    }, async ({ response, account, params, key, body }) =>
       json(response, 200, await subscriptions.correct(pool, account, params.subscription, key, body))),
     // Workflows and their runs.
     route('GET', '/api/workflows', { query: { project: 'project' } }, async ({ response, account, search }) =>
       json(response, 200, await workflows.listWorkflows(pool, account, search.get('project')))),
-    route('POST', '/api/workflows', { own: 'a new workflow of the caller', json: true }, async ({ response, account, body }) =>
+    route('POST', '/api/workflows', { own: 'a new workflow of the caller', json: true, fields: ['name', 'definition'] }, async ({ response, account, body }) =>
       json(response, 201, await workflows.saveWorkflow(pool, account, null, body))),
-    route('POST', '/api/workflows/import', { json: EXCHANGE_BODY_LIMIT, body: { projectId: 'project' } }, async ({ response, account, body }) =>
+    route('POST', '/api/workflows/import', { json: EXCHANGE_BODY_LIMIT, body: { projectId: 'project' }, fields: ['document'] }, async ({ response, account, body }) =>
       json(response, 201, await workflows.importWorkflow(pool, account, body.document, { projectId: body.projectId }))),
     route('GET', '/api/workflows/:workflow', {}, async ({ response, account, params }) =>
       json(response, 200, await workflows.workflowDetail(pool, account, params.workflow))),
-    route('PUT', '/api/workflows/:workflow', { json: true }, async ({ response, account, params, body }) =>
+    route('PUT', '/api/workflows/:workflow', { json: true, fields: ['name', 'definition'] }, async ({ response, account, params, body }) =>
       json(response, 200, await workflows.saveWorkflow(pool, account, params.workflow, body))),
     route('DELETE', '/api/workflows/:workflow', {}, async ({ response, account, params }) =>
       json(response, 200, await workflows.removeWorkflow(pool, account, params.workflow))),
@@ -482,7 +534,7 @@ export async function createApp ({
       async ({ response, account, params, body }) => json(response, 200, await act(pool, account, params.workflow, body)))),
     route('POST', '/api/workflows/:workflow/publish', {}, async ({ response, account, params }) =>
       json(response, 200, await workflows.publish(pool, account, params.workflow))),
-    route('POST', '/api/runs', { json: true, body: { workflowId: 'workflow', workItemId: 'item' } }, async ({ response, account, key, body }) => {
+    route('POST', '/api/runs', { json: true, body: { workflowId: 'workflow', workItemId: 'item' }, fields: ['priority'] }, async ({ response, account, key, body }) => {
       const result = await workflows.startRun(pool, account, key, body)
       channel.tick()
       return json(response, result.existing ? 200 : 201, result)
@@ -494,41 +546,47 @@ export async function createApp ({
       channel.tick()
       return json(response, 200, result)
     }),
-    route('POST', '/api/runs/:run/steps/:step', { json: true, values: { step: /^[\w-]+$/ } }, async ({ response, account, params, body }) => {
+    route('POST', '/api/runs/:run/steps/:step', { json: true, values: { step: /^[\w-]+$/ }, fields: ['approve'] }, async ({ response, account, params, body }) => {
       const result = await workflows.decide(pool, account, params.run, params.step, body)
       channel.tick()
       return json(response, 200, result)
     }),
     route('GET', '/api/diagnostics', { own: "the caller's own computers and limits" }, async ({ response, account }) =>
       json(response, 200, await diagnostics(pool, account))),
-    route('GET', '/api/usage', { query: { project: 'project' } }, async ({ response, account, search }) =>
+    route('GET', '/api/usage', { query: { project: 'project' }, queryFields: ['group', 'key'] }, async ({ response, account, search }) =>
       json(response, 200, await usage(pool, account, { group: search.get('group'), key: search.get('key'), project: search.get('project') }))),
     route('GET', '/api/export', { own: "everything the caller's own tasks recorded" }, async ({ response, account }) => {
       response.setHeader('Content-Disposition', 'attachment; filename="nightshift-history.json"')
       return json(response, 200, await tasks.exportHistory(pool, account))
     }),
-    // What was changed on one thing, and by whom. The thing is checked like every other before its history is read.
-    route('GET', '/api/activity', { query: { id: query => activity.SUBJECTS.includes(query.subject) ? query.subject : null } },
-      async ({ response, account, search }) => json(response, 200, await activity.history(pool, account, search.get('subject'), search.get('id')))),
-    route('GET', '/api/tasks/:task/output', {}, async ({ response, account, params, search }) =>
+    // What was changed on one thing, and by whom. The thing is checked like every other before its history is read;
+    // action 'history' also lets an owner read the history of a project or voice session they later deleted.
+    route('GET', '/api/activity', {
+      action: 'history',
+      query: { id: query => activity.SUBJECTS.includes(query.subject) ? query.subject : null },
+      queryFields: ['subject']
+    }, async ({ response, account, search }) => json(response, 200, await activity.history(pool, account, search.get('subject'), search.get('id')))),
+    route('GET', '/api/tasks/:task/output', { queryFields: ['after'] }, async ({ response, account, params, search }) =>
       json(response, 200, await tasks.taskOutput(pool, account, params.task, Number(search.get('after'))))),
-    route('POST', '/api/tasks/:task/say', { json: true }, async ({ response, account, params, body }) =>
+    route('POST', '/api/tasks/:task/say', { json: true, fields: ['text'] }, async ({ response, account, params, body }) =>
       json(response, 200, await computers.say(pool, account, params.task, body))),
-    route('POST', '/api/computers/:device/concierge', { json: true, body: { task: 'task', 'manager.project': 'project', 'call.id': 'discovery' } },
-      async ({ response, account, params, key, body }) => json(response, 201, await computers.talk(pool, account, params.device, key, body))),
+    route('POST', '/api/computers/:device/concierge', {
+      json: true, body: { task: 'task', 'manager.project': 'project', 'call.id': 'discovery' },
+      fields: ['text', 'fresh', 'agent', 'model', 'permission', 'skills', 'note']
+    }, async ({ response, account, params, key, body }) => json(response, 201, await computers.talk(pool, account, params.device, key, body))),
     route('DELETE', '/api/computers/:device/agents', {}, async ({ response, account, params }) =>
       json(response, 200, await computers.dismiss(pool, account, params.device))),
     route('DELETE', '/api/computers/:device/agents/:task', {}, async ({ response, account, params }) =>
       json(response, 200, await computers.dismiss(pool, account, params.device, params.task))),
     route('GET', '/api/computers/:device/skills', {}, async ({ response, account, params }) =>
       json(response, 200, await computers.skills(pool, account, params.device))),
-    route('POST', '/api/computers/:device/voice', { json: true }, async ({ response, account, params, body }) =>
+    route('POST', '/api/computers/:device/voice', { json: true, fields: ['mime'] }, async ({ response, account, params, body }) =>
       json(response, 201, await voice.open(pool, account, params.device, body))),
     route('PUT', '/api/voice/:voice/chunks/:n', { bytes: voice.CHUNK_LIMIT, values: { n: /^\d+$/ } }, async ({ response, account, params, body }) => {
       await voice.addChunk(pool, account, params.voice, Number(params.n), body)
       return json(response, 200, {})
     }),
-    route('POST', '/api/voice/:voice/end', { json: true }, async ({ response, account, params, body }) =>
+    route('POST', '/api/voice/:voice/end', { json: true, fields: ['total'] }, async ({ response, account, params, body }) =>
       json(response, 200, await voice.end(pool, account, params.voice, body))),
     route('GET', '/api/voice/:voice', {}, async ({ response, account, params }) =>
       json(response, 200, await voice.status(pool, account, params.voice))),
@@ -536,7 +594,7 @@ export async function createApp ({
       json(response, 200, await voice.discard(pool, account, params.voice))),
     route('POST', '/api/computers/:device/report', {}, async ({ response, account, params, key }) =>
       json(response, 201, await computers.report(pool, account, params.device, key))),
-    route('POST', '/api/tasks/:task/follow-ups', { json: true }, async ({ response, account, params, key, body }) => {
+    route('POST', '/api/tasks/:task/follow-ups', { json: true, fields: ['instruction', 'agent'] }, async ({ response, account, params, key, body }) => {
       const result = await tasks.followUp(pool, account, params.task, key, body)
       channel.tick()
       return json(response, result.existing ? 200 : 201, result)
@@ -544,18 +602,18 @@ export async function createApp ({
     route('GET', '/api/tasks/:task', {}, async ({ response, account, params }) =>
       json(response, 200, await tasks.taskDetail(pool, account, params.task))),
     route('POST', '/api/tasks/:task/cancel', {}, async ({ response, account, params }) => {
-      const result = await tasks.cancelTask(pool, account, params.task)
+      const result = await tasks.cancelTask(pool, account, params.task, activity.person(account))
       channel.tick()
       return json(response, 200, result)
     }),
-    route('POST', '/api/approvals/:approval', { json: true }, async ({ response, account, params, body }) => {
+    route('POST', '/api/approvals/:approval', { json: true, fields: ['decision', 'revision', 'answers', 'always'] }, async ({ response, account, params, body }) => {
       const result = await tasks.answerApproval(pool, account, params.approval, body)
       channel.tick()
       return json(response, 200, result)
     })
   ])
 
-  /** A person who signed in: the session first, then every thing the route names, then the route itself. */
+  /** A person who signed in: the session first, then every thing the route names, then the route itself with only declared fields. */
   async function signedInRequest (request, response, path) {
     const session = await accounts.requireSession(pool, request)
     const found = find(signedInRoutes, request.method, path)
@@ -564,11 +622,13 @@ export async function createApp ({
     const search = new URL(request.url, 'http://localhost').searchParams
     await checkPath(pool, who, found, search)
     const { access } = found.route
-    const body = access.bytes ? await readBytes(request, access.bytes)
+    const rawBody = access.bytes ? await readBytes(request, access.bytes)
       : access.json ? await readBody(request, access.json === true ? BODY_LIMIT : access.json) : undefined
+    const body = access.json ? pickBody(rawBody, access) : rawBody
     if (access.json) await checkBody(pool, who, found, body)
     return found.route.handler({
-      request, response, session, account: session.accountId, params: found.params, search, body,
+      request, response, session, account: session.accountId, params: found.params,
+      search: pickSearch(search, access), body,
       key: request.headers['idempotency-key']
     })
   }
@@ -595,10 +655,15 @@ export async function createApp ({
       if (path === '/api/executor/pair-claim' && method === 'POST') {
         return json(response, 200, await auth.claimPairing(pool, await readBody(request, BODY_LIMIT)))
       }
-      // The credential is checked before the larger exchange body is read.
+      // The credential is checked before the larger exchange body is read, and verified again after body read so a
+      // revocation during streaming never reaches a device handler (MCP and call-notice handlers also lock the device row).
       const deviceId = await auth.requireDevice(pool, request)
       const transcript = path.match(/^\/api\/executor\/recordings\/([\w-]+)\/transcript$/)
       const body = await readBody(request, exchange || transcript || path === '/api/executor/agents' || /^\/api\/executor\/calls\/[\w-]+\/files$/.test(path) ? EXCHANGE_BODY_LIMIT : BODY_LIMIT)
+      if (path.startsWith('/api/executor/tasks') || path === '/api/executor/workspace') {
+        return computerRequest(request, response, path, deviceId, body)
+      }
+      await auth.requireActiveDevice(pool, deviceId)
       if (path === '/api/executor/repository-requests' && method === 'GET') {
         return json(response, 200, await projects.pending(pool, deviceId))
       }
@@ -676,10 +741,6 @@ export async function createApp ({
           new URL(request.url, 'http://localhost').searchParams.get('from')))
       }
       if (spoken?.[2] === '/taken' && method === 'POST') return json(response, 200, await voice.acknowledge(pool, deviceId, spoken[1], body))
-      // The local MCP server of an IDE acts for the owner of this computer, on its own folders only (F16).
-      if (path.startsWith('/api/executor/tasks') || path === '/api/executor/workspace') {
-        return computerRequest(request, response, path, deviceId, body)
-      }
       if (path === '/api/executor/repositories' && method === 'POST') {
         await tasks.addRepository(pool, deviceId, body)
         return json(response, 200, {})

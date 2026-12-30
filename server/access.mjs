@@ -34,6 +34,8 @@ const OWNERS = {
   passage: ['passage', `SELECT p.id, d.account_id FROM passage p JOIN source s ON s.id = p.source_id
     JOIN discovery d ON d.id = s.discovery_id WHERE p.id = ANY($1)`],
   project: ['project', 'SELECT id, account_id FROM project WHERE id = ANY($1)'],
+  pushSubscription: ['subscription', 'SELECT endpoint AS id, account_id FROM push_subscription WHERE endpoint = ANY($1)'],
+  rate: ['rate', 'SELECT id, account_id FROM rate WHERE id = ANY($1)'],
   repository: ['repository', `SELECT r.id, d.account_id FROM repository r JOIN device d ON d.id = r.device_id
     WHERE r.id = ANY($1)`],
   run: ['run', 'SELECT id, account_id FROM run WHERE id = ANY($1)'],
@@ -49,37 +51,53 @@ const OWNERS = {
 }
 
 /**
- * What a computer reaches when it acts for its owner, as the local MCP server of an IDE does (F16): its own folders and
- * the tasks in them, nothing else of the owner. `$2` is the computer.
+ * What a computer reaches when it acts for its owner, as the local MCP server of an IDE does (F16): only its own
+ * active Git folders and non-concierge tasks in them, while the computer itself is not revoked. `$2` is the computer.
  */
 const ON_COMPUTER = {
   repository: `SELECT r.id, d.account_id FROM repository r JOIN device d ON d.id = r.device_id
-    WHERE r.id = ANY($1) AND r.device_id = $2`,
-  task: `SELECT t.id, t.account_id FROM task t JOIN repository r ON r.id = t.repository_id
-    WHERE t.id = ANY($1) AND r.device_id = $2`
+    WHERE r.id = ANY($1) AND r.device_id = $2 AND r.removed_at IS NULL AND r.kind = 'git' AND d.revoked_at IS NULL`,
+  task: `SELECT t.id, t.account_id FROM task t JOIN repository r ON r.id = t.repository_id JOIN device d ON d.id = r.device_id
+    WHERE t.id = ANY($1) AND r.device_id = $2 AND r.removed_at IS NULL AND r.kind = 'git' AND d.revoked_at IS NULL AND t.mode <> 'concierge'`
 }
 
 export const KINDS = Object.keys(OWNERS)
 export const COMPUTER_KINDS = Object.keys(ON_COMPUTER)
-export const ACTIONS = ['read', 'change']
+export const ACTIONS = ['read', 'change', 'claim', 'history']
 
 /** The words of the refusal for a kind of thing. */
 export const refusal = kind => kind === 'pairRequest'
   ? 'This pairing request expired. Start again on the computer'
-  : `Unknown ${OWNERS[kind]?.[0] ?? 'thing'}`
+  : `Unknown ${Object.hasOwn(OWNERS, kind) ? OWNERS[kind][0] : 'thing'}`
 
 /**
  * Whether `who` may `action` every one of the things of `kind` with these ids. `who` is `{ account }` for a person who
- * signed in, or `{ account, device }` for a computer that acts for its owner. Ownership decides both actions today.
+ * signed in, or `{ account, device }` for a computer that acts for its owner. Ownership decides actions today.
+ * - `claim`: creating or updating an owned binding (e.g. a push subscription endpoint): unclaimed or caller's own.
+ * - `history`: reading the activity of an object, including one the caller later deleted (project, voice session).
  */
 export async function may (db, who, action, kind, ids) {
   if (!ACTIONS.includes(action)) throw new Error(`Unknown action ${action}`)
   const wanted = [...new Set(ids)]
   if (!wanted.length) return true
-  const query = who.device ? ON_COMPUTER[kind] : OWNERS[kind]?.[1]
+  const query = who.device
+    ? (Object.hasOwn(ON_COMPUTER, kind) ? ON_COMPUTER[kind] : null)
+    : (Object.hasOwn(OWNERS, kind) ? OWNERS[kind][1] : null)
   if (!query) return false
   const { rows } = await db.query(query, who.device ? [wanted, who.device] : [wanted])
   const found = new Map(rows.map(row => [row.id, row]))
+  if (action === 'claim' && !who.device) {
+    return wanted.every(id => !found.has(id) || found.get(id).account_id === who.account)
+  }
+  if (action === 'history' && !who.device) {
+    const missing = wanted.filter(id => !found.has(id))
+    if (missing.length) {
+      const { rows: archived } = await db.query(
+        'SELECT DISTINCT subject_id AS id, account_id FROM activity WHERE subject = $1 AND subject_id = ANY($2)',
+        [kind, missing])
+      for (const row of archived) found.set(row.id, row)
+    }
+  }
   return wanted.every(id => found.get(id)?.account_id === who.account || found.get(id)?.open === true)
 }
 

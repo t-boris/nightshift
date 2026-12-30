@@ -3,7 +3,7 @@
 import { newId, sha256 } from '../shared/protocol.mjs'
 import { blockReason } from '../shared/agents.mjs'
 import { transaction } from './db.mjs'
-import { person, record } from './activity.mjs'
+import { person, record, system } from './activity.mjs'
 import { HttpError } from './errors.mjs'
 import { ancestors, normalize, validate } from './graph.mjs'
 import { cancelTask, FINISHED, insertTask, queueAttempt } from './tasks.mjs'
@@ -44,14 +44,21 @@ export async function saveWorkflow (pool, accountId, id, input = {}) {
   const name = String(input.name ?? '').trim().slice(0, 100)
   const draft = normalize(input.definition)
   if (id) {
-    await ownedWorkflow(pool, accountId, id)
-    await pool.query(`UPDATE workflow SET draft = $2, name = coalesce(nullif($3, ''), name) WHERE id = $1`, [id, draft, name])
-    return { id }
+    return transaction(pool, async db => {
+      await ownedWorkflow(db, accountId, id, true)
+      await db.query(`UPDATE workflow SET draft = $2, name = coalesce(nullif($3, ''), name) WHERE id = $1`, [id, draft, name])
+      await record(db, { owner: accountId, by: person(accountId), subject: 'workflow', id, action: 'change', detail: name ? { name } : {} })
+      return { id }
+    })
   }
   if (!name) throw new HttpError(400, 'A name is required')
-  const created = newId('wf')
-  await pool.query('INSERT INTO workflow (id, account_id, name, draft) VALUES ($1,$2,$3,$4)', [created, accountId, name, draft])
-  return { id: created }
+  return transaction(pool, async db => {
+    const created = newId('wf')
+    await db.query('INSERT INTO workflow (id, account_id, name, draft, author_account) VALUES ($1,$2,$3,$4,$2)',
+      [created, accountId, name, draft])
+    await record(db, { owner: accountId, by: person(accountId), subject: 'workflow', id: created, action: 'create', detail: { name } })
+    return { id: created }
+  })
 }
 
 export async function workflowDetail (pool, accountId, id) {
@@ -154,11 +161,12 @@ export async function addToProject (pool, accountId, id, input) {
       'SELECT definition FROM workflow_version WHERE workflow_id = $1 ORDER BY number DESC LIMIT 1', [id])
     const copy = newId('wf')
     const draft = published?.definition ?? source.draft
-    await db.query('INSERT INTO workflow (id, account_id, name, draft, project_id, source_id) VALUES ($1,$2,$3,$4,$5,$6)',
+    await db.query('INSERT INTO workflow (id, account_id, name, draft, project_id, source_id, author_account) VALUES ($1,$2,$3,$4,$5,$6,$2)',
       [copy, accountId, await freeName(db, accountId, projectId, source.name), draft, projectId, id])
     if (published) {
       await db.query('INSERT INTO workflow_version (id, workflow_id, number, definition) VALUES ($1,$2,1,$3)', [newId('wfv'), copy, published.definition])
     }
+    await record(db, { owner: accountId, by: person(accountId), subject: 'workflow', id: copy, action: 'copy', detail: { sourceId: id, projectId } })
     return { id: copy }
   })
 }
@@ -172,6 +180,7 @@ export async function takeLibraryVersion (pool, accountId, id) {
       : { rows: [] }
     if (!source) throw new HttpError(409, 'There is no library workflow to take it from')
     await db.query('UPDATE workflow SET draft = $2 WHERE id = $1', [id, source.draft])
+    await record(db, { owner: accountId, by: person(accountId), subject: 'workflow', id, action: 'take_library', detail: { sourceId: copy.source_id } })
     return { id }
   })
 }
@@ -198,8 +207,9 @@ export async function importWorkflow (pool, accountId, document, input = {}) {
   return transaction(pool, async db => {
     const projectId = await ownedProject(db, accountId, input?.projectId)
     const id = newId('wf')
-    await db.query('INSERT INTO workflow (id, account_id, name, draft, project_id) VALUES ($1,$2,$3,$4,$5)',
+    await db.query('INSERT INTO workflow (id, account_id, name, draft, project_id, author_account) VALUES ($1,$2,$3,$4,$5,$2)',
       [id, accountId, await freeName(db, accountId, projectId, document.name), draft, projectId])
+    await record(db, { owner: accountId, by: person(accountId), subject: 'workflow', id, action: 'import', detail: { projectId } })
     return { id }
   })
 }
@@ -230,9 +240,10 @@ export async function startRun (pool, accountId, requestKey, input = {}) {
     if (problems.length) throw new HttpError(409, problems.map(p => p.message).join('; '))
     const id = newId('run')
     await db.query(
-      `INSERT INTO run (id, account_id, request_key, version_id, work_item_id, repository_id, priority)
-       VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+      `INSERT INTO run (id, account_id, request_key, version_id, work_item_id, repository_id, priority, author_account)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$2)`,
       [id, accountId, requestKey, version.id, item.id, item.repository_id, ['normal', 'high', 'urgent'].indexOf(input.priority ?? 'normal')])
+    await record(db, { owner: accountId, by: person(accountId), subject: 'run', id, action: 'start', detail: { workflowId: input.workflowId, workItemId: item.id } })
     if (item.state === 'ready') await move(db, item, 'implementing', accountId)
     return { id, existing: false }
   })
@@ -267,20 +278,22 @@ export async function decide (pool, accountId, runId, stepId, { approve } = {}) 
       `UPDATE run_step SET status = $3, finished_at = now(), decided_account = $4
        WHERE run_id = $1 AND step_id = $2 AND current AND status = 'waiting'`, [runId, stepId, approve ? 'passed' : 'failed', accountId])
     if (!done.rowCount) throw new HttpError(409, 'This approval is not waiting')
+    await record(db, { owner: accountId, by: person(accountId), subject: 'run', id: runId, action: 'gate', detail: { stepId, approve: Boolean(approve) } })
   })
   await advance(pool, runId)
   return { id: runId }
 }
 
 export async function stopRun (pool, accountId, runId) {
+  const by = person(accountId)
   const running = await transaction(pool, async db => {
     const run = await lockRun(db, runId)
     if (!run || run.account_id !== accountId) throw new HttpError(404, 'Unknown run')
     if (run.status !== 'running') return []
-    await record(db, { owner: accountId, by: person(accountId), subject: 'run', id: runId, action: 'stop' })
+    await record(db, { owner: accountId, by, subject: 'run', id: runId, action: 'stop' })
     return finishRun(db, run, 'stopped', 'Stopped by the owner')
   })
-  await cancelAll(pool, accountId, running)
+  await cancelAll(pool, accountId, running, by)
   return { id: runId }
 }
 
@@ -296,8 +309,8 @@ async function finishRun (db, run, status, reason) {
   return rows.map(r => r.task_id).filter(Boolean)
 }
 
-async function cancelAll (pool, accountId, taskIds) {
-  for (const id of taskIds) await cancelTask(pool, accountId, id).catch(error => { if (error.status !== 409) throw error })
+async function cancelAll (pool, accountId, taskIds, by) {
+  for (const id of taskIds) await cancelTask(pool, accountId, id, by).catch(error => { if (error.status !== 409) throw error })
 }
 
 /** Advance every run that is still going. */
@@ -314,7 +327,8 @@ export async function advance (pool, runId) {
       [run.version_id])
     return { cancel: await pass(db, run, definition.steps), accountId: run.account_id }
   })
-  await cancelAll(pool, accountId, cancel)
+  // Automatic cancellations (budget limit, failed sibling, repair) are recorded as system, never a person.
+  await cancelAll(pool, accountId, cancel, system('workflow'))
 }
 
 async function currentSteps (db, runId) {
@@ -409,7 +423,8 @@ async function repair (db, run, steps, failed, failedRow, rows) {
     requestKey: `${run.id}-${target.id}-${iteration}`.slice(0, 100),
     body: `${failed.name} did not pass. Correct the change.\n\n${failedRow.output ?? ''}`.slice(0, 20000),
     mode: 'change',
-    data: {}
+    data: {},
+    by: system('workflow')
   })
   await db.query(`INSERT INTO run_step (run_id, step_id, iteration, status, task_id) VALUES ($1,$2,$3,'active',$4)`,
     [run.id, target.id, iteration, task.id])
@@ -438,7 +453,7 @@ async function start (db, run, steps, step, rows) {
   if (step.role === 'implement' && change) {
     const { rows: [task] } = await db.query('SELECT * FROM task WHERE id = $1 FOR UPDATE', [change.task_id])
     await queueAttempt(db, task, {
-      requestKey: `${run.id}-${step.id}`.slice(0, 100), body: step.instruction, mode: 'change', data: {}
+      requestKey: `${run.id}-${step.id}`.slice(0, 100), body: step.instruction, mode: 'change', data: {}, by: system('workflow')
     })
     return { status: 'active', taskId: task.id }
   }
@@ -474,7 +489,7 @@ async function start (db, run, steps, step, rows) {
     priority: ['normal', 'high', 'urgent'][run.priority],
     workItemId: item.id,
     criteria: criteria.filter(c => c.check_command === command && mode !== 'investigate').map(c => c.id)
-  })
+  }, system('workflow'))
   await db.query('UPDATE task SET run_id = $2 WHERE id = $1', [task.id, run.id])
   return { status: 'active', taskId: task.id }
 }

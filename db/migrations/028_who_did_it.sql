@@ -20,17 +20,28 @@ ALTER TABLE work_event ADD COLUMN actor_account text REFERENCES account(id);
 -- What a person wrote down in a call, and the proposals a person made or decided.
 ALTER TABLE source ADD COLUMN author_account text REFERENCES account(id);
 ALTER TABLE candidate ADD COLUMN author_account text REFERENCES account(id);
+-- Tasks (submitted on the site by a person, or from a computer via MCP), follow-ups/delivery actions, work items,
+-- criteria, transcript edits, public file links, workflows and runs keep who created or changed them.
+ALTER TABLE task ADD COLUMN author_account text REFERENCES account(id);
+ALTER TABLE task ADD COLUMN author_device text REFERENCES device(id);
+ALTER TABLE task_message ADD COLUMN author_account text REFERENCES account(id);
+ALTER TABLE work_item ADD COLUMN author_account text REFERENCES account(id);
+ALTER TABLE criterion ADD COLUMN author_account text REFERENCES account(id);
+ALTER TABLE passage ADD COLUMN edited_account text REFERENCES account(id);
+ALTER TABLE call_share ADD COLUMN author_account text REFERENCES account(id);
+ALTER TABLE workflow ADD COLUMN author_account text REFERENCES account(id);
+ALTER TABLE run ADD COLUMN author_account text REFERENCES account(id);
 
 -- A change of a setting, a limit or a state that overwrites what was there. `account_id` is whose thing it is; the actor
--- is a person (with an account) or the computer the change was made on (with the computer). `detail` holds the new
--- values that were sent, never a secret.
+-- is a person (with an account), the computer the change was made on (with the computer), or the system (for automatic
+-- workflow stops and cancellations, with neither). `detail` holds safe metadata, never a secret.
 CREATE TABLE activity (
   id               bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   account_id       text NOT NULL REFERENCES account(id),
   subject          text NOT NULL,
   subject_id       text NOT NULL,
   action           text NOT NULL,
-  actor            text NOT NULL CHECK (actor IN ('person', 'computer')),
+  actor            text NOT NULL CHECK (actor IN ('person', 'computer', 'system')),
   actor_account    text REFERENCES account(id),
   actor_device     text REFERENCES device(id),
   detail           jsonb NOT NULL DEFAULT '{}',

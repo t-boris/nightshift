@@ -368,6 +368,11 @@ test('a run is stopped by the owner, or by a limit that it names', async () => {
   await post(`runs/${first}/stop`)
   assert.equal((await get(`runs/${first}`)).status, 'stopped')
   assert.equal((await ended(task)).status, 'cancelled')
+  // Manual stop attributes both the run stop and the cancelled task to the person who stopped it.
+  const manualRunHist = await get(`activity?subject=run&id=${first}`)
+  const manualTaskHist = await get(`activity?subject=task&id=${task}`)
+  assert.ok(manualRunHist.changes.some(c => c.action === 'stop' && c.actor === 'person' && c.actor_account))
+  assert.ok(manualTaskHist.changes.some(c => c.action === 'cancel' && c.actor === 'person' && c.actor_account))
 
   const { body: budget } = await post('budgets', { scope: 'run', metric: 'requests', amount: 1, perStep: 2 })
   const second = await start()
@@ -377,7 +382,32 @@ test('a run is stopped by the owner, or by a limit that it names', async () => {
   }, 'the limit', 30000)
   assert.equal(stopped.status, 'stopped')
   assert.match(stopped.reason, /run limit of 1 requests/)
+  // Automatic stop by a limit must never blame a person in the task's history.
+  const autoLimitHist = await get(`activity?subject=task&id=${stopped.steps[0].task_id}`)
+  assert.equal(autoLimitHist.changes.some(c => c.action === 'cancel' && c.actor === 'person'), false)
+  assert.ok(autoLimitHist.changes.some(c => c.action === 'cancel' && c.actor === 'system' && c.actor_account === null))
   await service.call(`/api/budgets/${budget.id}`, { method: 'PATCH', body: { remove: true } })
+
+  // Automatic cancellation of a parallel step when its sibling fails must also be recorded as system, never person.
+  await limits({ slots: 2 })
+  const parallelSteps = [
+    { id: 'fast-fail', kind: 'agent', role: 'plan', agents: ['codex'], instruction: 'crash immediately' },
+    { id: 'slow-sibling', kind: 'agent', role: 'plan', agents: ['codex'], instruction: 'slow parallel sibling' }
+  ]
+  const { body: pWf } = await post('workflows', { name: 'Parallel fail', definition: { steps: parallelSteps } })
+  await post(`workflows/${pWf.id}/publish`)
+  const { body: pRun } = await post('runs', { workflowId: pWf.id, workItemId: item.id })
+  const pDone = await until(async () => {
+    const run = await get(`runs/${pRun.id}`)
+    return run.status !== 'running' && run
+  }, 'the parallel run to fail', 40000)
+  assert.equal(pDone.status, 'failed')
+  const siblingTaskId = pDone.steps.find(s => s.step_id === 'slow-sibling').task_id
+  assert.equal((await ended(siblingTaskId)).status, 'cancelled')
+  const siblingHist = await get(`activity?subject=task&id=${siblingTaskId}`)
+  assert.equal(siblingHist.changes.some(c => c.actor === 'person'), false, `false person row: ${JSON.stringify(siblingHist.changes)}`)
+  assert.ok(siblingHist.changes.some(c => c.action === 'cancel' && c.actor === 'system' && c.actor_account === null))
+  await limits({ slots: 1 })
 
   await post('budgets', { scope: 'run', metric: 'seconds', amount: 2, perStep: 1 })
   const third = await start()

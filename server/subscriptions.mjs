@@ -1,5 +1,7 @@
 // A monthly subscription price split over the work done, in proportion to API equivalents (F30).
 import { newId } from '../shared/protocol.mjs'
+import { person, record } from './activity.mjs'
+import { transaction } from './db.mjs'
 import { HttpError } from './errors.mjs'
 
 const PERIOD = /^\d{4}-(0[1-9]|1[0-2])$/
@@ -12,16 +14,23 @@ export async function addSubscription (pool, accountId, input = {}) {
   }
   if (!Number.isFinite(monthly) || monthly < 0) throw new HttpError(400, 'The monthly price must be a number')
   const id = newId('sub')
-  await pool.query('INSERT INTO subscription (id, account_id, name, provider, monthly_usd) VALUES ($1,$2,$3,$4,$5)',
-    [id, accountId, input.name.trim().slice(0, 100), input.provider.trim().slice(0, 100), monthly])
-  return { id }
+  const provider = input.provider.trim().slice(0, 100)
+  return transaction(pool, async db => {
+    await db.query('INSERT INTO subscription (id, account_id, name, provider, monthly_usd) VALUES ($1,$2,$3,$4,$5)',
+      [id, accountId, input.name.trim().slice(0, 100), provider, monthly])
+    await record(db, { owner: accountId, by: person(accountId), subject: 'subscription', id, action: 'create', detail: { provider, monthlyUsd: monthly } })
+    return { id }
+  })
 }
 
 export async function removeSubscription (pool, accountId, id) {
-  const done = await pool.query(
-    'UPDATE subscription SET removed_at = now() WHERE id = $1 AND account_id = $2 AND removed_at IS NULL', [id, accountId])
-  if (!done.rowCount) throw new HttpError(404, 'Unknown subscription')
-  return { id }
+  return transaction(pool, async db => {
+    const done = await db.query(
+      'UPDATE subscription SET removed_at = now() WHERE id = $1 AND account_id = $2 AND removed_at IS NULL', [id, accountId])
+    if (!done.rowCount) throw new HttpError(404, 'Unknown subscription')
+    await record(db, { owner: accountId, by: person(accountId), subject: 'subscription', id, action: 'remove' })
+    return { id }
+  })
 }
 
 /** Say how much of a month happened elsewhere. The same request is recorded once. */
@@ -34,13 +43,18 @@ export async function correct (pool, accountId, id, requestKey, input = {}) {
     throw new HttpError(400, 'A month (YYYY-MM) and a share from 0 to 100 are required')
   }
   const source = input.source === 'provider' ? 'provider' : 'owner'
-  const { rows: [owned] } = await pool.query('SELECT 1 FROM subscription WHERE id = $1 AND account_id = $2', [id, accountId])
-  if (!owned) throw new HttpError(404, 'Unknown subscription')
-  const done = await pool.query(
-    `INSERT INTO subscription_correction (subscription_id, period, outside_percent, source, request_key)
-     VALUES ($1,$2,$3,$4,$5) ON CONFLICT (subscription_id, request_key) DO NOTHING`,
-    [id, input.period, percent, source, requestKey])
-  return { recorded: done.rowCount === 1 }
+  return transaction(pool, async db => {
+    const { rows: [owned] } = await db.query('SELECT 1 FROM subscription WHERE id = $1 AND account_id = $2', [id, accountId])
+    if (!owned) throw new HttpError(404, 'Unknown subscription')
+    const done = await db.query(
+      `INSERT INTO subscription_correction (subscription_id, period, outside_percent, source, request_key)
+       VALUES ($1,$2,$3,$4,$5) ON CONFLICT (subscription_id, request_key) DO NOTHING`,
+      [id, input.period, percent, source, requestKey])
+    if (done.rowCount === 1) {
+      await record(db, { owner: accountId, by: person(accountId), subject: 'subscription', id, action: 'correction', detail: { period: input.period, outsidePercent: percent, source } })
+    }
+    return { recorded: done.rowCount === 1 }
+  })
 }
 
 export async function statement (pool, accountId, period) {

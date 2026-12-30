@@ -112,7 +112,7 @@ export async function settle (db, attemptId, { launched, usage, cost, seconds })
 export async function createBudget (pool, accountId, input = {}) {
   const amount = Number(input.amount)
   const perStep = Number(input.metric === 'repairs' ? 1 : input.perStep)
-  if (!SCOPES.includes(input.scope) || !(input.metric in METRICS)) throw new HttpError(400, 'Unknown scope or metric')
+  if (!SCOPES.includes(input.scope) || !Object.hasOwn(METRICS, input.metric)) throw new HttpError(400, 'Unknown scope or metric')
   if (input.amount === '' || !Number.isFinite(amount) || amount < 0) throw new HttpError(400, 'A limit is required')
   if (!Number.isFinite(perStep) || perStep < 0 || (input.metric !== 'repairs' && (input.perStep ?? '') === '')) {
     throw new HttpError(400, 'Say how much to hold for one step')

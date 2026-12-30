@@ -1,5 +1,6 @@
 // Review of an exact revision, refresh after a moved base and integration (F36, F60, F61).
 import { newId } from '../shared/protocol.mjs'
+import { person, record } from './activity.mjs'
 import { transaction } from './db.mjs'
 import { HttpError } from './errors.mjs'
 import { assessRisk } from './risk.mjs'
@@ -46,6 +47,7 @@ export async function review (pool, accountId, taskId, input) {
     await db.query(
       `INSERT INTO review (id, task_id, attempt_id, head_commit, base_commit, verdict, note, risk, reviewer_account)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, [newId('rev'), taskId, attempt.id, head, base, verdict, note, risk, accountId])
+    await record(db, { owner: accountId, by: person(accountId), subject: 'task', id: taskId, action: 'review', detail: { verdict, headCommit: head } })
     return { verdict, risk }
   })
 }
@@ -56,12 +58,15 @@ export async function refresh (pool, accountId, taskId) {
     const { task, head, base } = await change(db, accountId, taskId)
     if (task.integrated_commit) throw new HttpError(409, 'This change is already integrated')
     if (task.head_commit === base) throw new HttpError(409, 'The base has not moved')
+    const by = person(accountId)
     await queueAttempt(db, task, {
       requestKey: `refresh-${head.slice(0, 20)}-${task.generation}`,
       body: `Bring ${task.default_branch} into the task branch`,
       mode: 'refresh',
-      data: {}
+      data: {},
+      by
     })
+    await record(db, { owner: accountId, by, subject: 'task', id: taskId, action: 'refresh', detail: { head, base } })
     return {}
   })
 }
@@ -75,12 +80,15 @@ export async function ci (pool, accountId, taskId, input) {
     if (rerun && !task.ci.rerun) throw new HttpError(403, 'The computer only allows CI to be read')
     // Reading CI must not turn a failed task into a successful one.
     if (task.status !== 'succeeded') throw new HttpError(409, 'CI is read for a task that succeeded')
+    const by = person(accountId)
     await queueAttempt(db, task, {
       requestKey: `ci-${head.slice(0, 20)}-${task.generation}`,
       body: rerun ? 'Start the failed CI runs again' : 'Read the CI checks',
       mode: 'ci',
-      data: { head, ...(rerun ? { rerun } : {}) }
+      data: { head, ...(rerun ? { rerun } : {}) },
+      by
     })
+    await record(db, { owner: accountId, by, subject: 'task', id: taskId, action: 'ci', detail: { head, rerun } })
     return {}
   })
 }
@@ -102,6 +110,7 @@ export async function merge (pool, accountId, taskId) {
     }
     if (!attempt.result.files?.length) throw new HttpError(409, 'There is nothing to merge')
     const subject = task.instruction.split('\n')[0].slice(0, 70)
+    const by = person(accountId)
     await queueAttempt(db, task, {
       requestKey: `merge-${head.slice(0, 20)}-${task.generation}`,
       body: `Merge into ${task.default_branch}`,
@@ -111,8 +120,10 @@ export async function merge (pool, accountId, taskId) {
         base,
         branch: attempt.branch,
         message: `${subject}\n\nNightShift task ${task.number}, reviewed at ${head}.\n`
-      }
+      },
+      by
     })
+    await record(db, { owner: accountId, by, subject: 'task', id: taskId, action: 'merge', detail: { head, base } })
     return {}
   })
 }

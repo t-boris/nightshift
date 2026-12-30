@@ -2,6 +2,8 @@
 // as it needs to be. The chosen computer takes the pieces, turns them into text and sends the text back. The sound
 // is removed from here as soon as the computer has taken it, and whatever is left is removed after an hour.
 import { newId } from '../shared/protocol.mjs'
+import { person, record } from './activity.mjs'
+import { transaction } from './db.mjs'
 import { HttpError } from './errors.mjs'
 
 export const CHUNK_LIMIT = 1024 * 1024
@@ -35,9 +37,12 @@ export async function open (pool, accountId, deviceId, { mime } = {}) {
   }
   await sweep(pool)
   const id = newId('vox')
-  await pool.query('INSERT INTO voice_session (id, account_id, device_id, mime) VALUES ($1,$2,$3,$4)',
-    [id, accountId, deviceId, mime.slice(0, 100)])
-  return { id }
+  return transaction(pool, async db => {
+    await db.query('INSERT INTO voice_session (id, account_id, device_id, mime) VALUES ($1,$2,$3,$4)',
+      [id, accountId, deviceId, mime.slice(0, 100)])
+    await record(db, { owner: accountId, by: person(accountId), subject: 'voice', id, action: 'open', detail: { deviceId } })
+    return { id }
+  })
 }
 
 /** One piece of sound. The browser sends them in order, so a piece is number `received`, or one repeated. */
@@ -57,11 +62,16 @@ export async function addChunk (pool, accountId, id, n, bytes) {
 
 /** The owner has stopped. `total` is how many pieces were sent. */
 export async function end (pool, accountId, id, { total } = {}) {
-  const session = await owned(pool, accountId, id)
   if (!Number.isInteger(total) || total < 1) throw new HttpError(400, 'Nothing was recorded')
-  if (total !== session.received) throw new HttpError(409, `${session.received} of ${total} pieces arrived`)
-  await pool.query(`UPDATE voice_session SET state = 'ended', total = $2, updated_at = now() WHERE id = $1 AND state = 'recording'`, [id, total])
-  return { state: 'ended' }
+  return transaction(pool, async db => {
+    const session = await owned(db, accountId, id)
+    if (total !== session.received) throw new HttpError(409, `${session.received} of ${total} pieces arrived`)
+    const done = await db.query(`UPDATE voice_session SET state = 'ended', total = $2, updated_at = now() WHERE id = $1 AND state = 'recording'`, [id, total])
+    if (done.rowCount) {
+      await record(db, { owner: accountId, by: person(accountId), subject: 'voice', id, action: 'end', detail: { total } })
+    }
+    return { state: 'ended' }
+  })
 }
 
 export async function status (pool, accountId, id) {
@@ -71,8 +81,13 @@ export async function status (pool, accountId, id) {
 
 /** The owner gave up. Everything of it goes. */
 export async function discard (pool, accountId, id) {
-  await pool.query('DELETE FROM voice_session WHERE id = $1 AND account_id = $2', [id, accountId])
-  return {}
+  return transaction(pool, async db => {
+    const done = await db.query('DELETE FROM voice_session WHERE id = $1 AND account_id = $2', [id, accountId])
+    if (done.rowCount) {
+      await record(db, { owner: accountId, by: person(accountId), subject: 'voice', id, action: 'discard' })
+    }
+    return {}
+  })
 }
 
 /** What a computer should be working on. */
