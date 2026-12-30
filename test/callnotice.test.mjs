@@ -2,9 +2,11 @@
 // records. The microphone listing and the sound tools are stand-ins; the executor, the service and PostgreSQL are real.
 import test, { after, before } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { CallWatcher } from '../executor/callwatch.mjs'
+import * as callnotice from '../server/callnotice.mjs'
 import { createDatabase, Executor, root, Service, until } from './helpers.mjs'
 
 let service, executor, bin, microphone, recorded
@@ -133,4 +135,81 @@ test('an answer the computer never asked for does not make it record', async () 
      SELECT 'call_forged1', account_id, id, ARRAY['Zoom'], 'accepted', $2, now() FROM device WHERE id = $1`, [device, id])
   await new Promise(next => setTimeout(next, 3000))
   assert.equal((await call(`discoveries/${id}`)).body.recordings.length, 0, 'nothing was recorded')
+
+  // Even when this computer itself asks about a call, the service answers with the question that is open: the forged
+  // one. That is not a question this computer asked, so it records nothing for it.
+  await quiet()
+  hold([zoom])
+  await until(async () => /did not ask is open/.test(executor.output), 'the computer notices that the open question is not its own')
+  await new Promise(next => setTimeout(next, 2500))
+  assert.equal((await call(`discoveries/${id}`)).body.recordings.length, 0, 'still nothing was recorded')
+  await service.app.pool.query(`DELETE FROM call_notice WHERE id = 'call_forged1'`)
+  await quiet()
+})
+
+const status = async () => JSON.parse((await executor.cli('status', '--json')).output)
+const quiet = async () => { hold([]); await new Promise(next => setTimeout(next, 2200)) }
+const chrome = { pid: 9, bundle: 'com.google.Chrome', name: 'Google Chrome Helper' }
+
+test('a call in a browser is shown in the computer\'s menu state, and the owner can answer there', async () => {
+  await quiet()
+  hold([chrome])
+  const seen = await until(async () => { const s = await status(); return s.call?.asking && s }, 'the question in the state the menu reads')
+  assert.deepEqual(seen.call.asking.apps, ['Chrome'])
+  assert.match((await executor.cli('record', 'watch')).output, /Asking whether to record: Chrome/)
+  // The site shows it too.
+  assert.equal((await asking()).length, 1)
+
+  assert.match((await executor.cli('record', 'answer', 'record')).output, /Recording starts/)
+  const space = await until(async () => {
+    const found = (await call('discoveries')).body.spaces.find(x => /^Call Chrome/.test(x.title))
+    return found && (await call(`discoveries/${found.id}`)).body.recordings[0]?.state === 'recording' && found
+  }, 'the recording that was agreed to at the computer')
+  assert.equal(space.project_id ?? space.projectId ?? null, null, 'it is made outside of projects, and can be moved into one')
+  await until(async () => !(await status()).call?.asking, 'the menu stops asking')
+  assert.deepEqual(await asking(), [], 'and so does the site')
+  await quiet()
+})
+
+test('a no at the computer records nothing, and a program the owner ignores is not asked about', async () => {
+  await executor.cli('record', 'watch', 'ignore', 'Loom')
+  hold([{ pid: 11, bundle: 'com.loom.desktop', name: 'Loom' }])
+  await new Promise(next => setTimeout(next, 2800))
+  assert.deepEqual(await asking(), [], 'an ignored program is not a call')
+  assert.match((await executor.cli('record', 'watch')).output, /Never taken for a call: Loom/)
+
+  await executor.cli('record', 'watch', 'ignore', '--clear')
+  const [asked] = await until(async () => { const f = await asking(); return f.length === 1 && f }, 'the question about the program that is no longer ignored')
+  assert.deepEqual(asked.apps, ['Loom'])
+  assert.match((await executor.cli('record', 'answer', 'decline')).output, /Not recording/)
+  assert.equal((await service.app.pool.query('SELECT state FROM call_notice WHERE id = $1', [asked.id])).rows[0].state, 'declined')
+  await until(async () => !(await status()).call?.asking, 'the menu stops asking after a no')
+  assert.match((await executor.cli('record', 'answer', 'record')).output, /No call is being asked about/)
+  await quiet()
+})
+
+test('only the computer that asked can answer for it', async () => {
+  const { rows: [open] } = await service.app.pool.query(
+    `INSERT INTO call_notice (id, account_id, device_id, apps) SELECT 'call_other1', account_id, id, ARRAY['Zoom'] FROM device LIMIT 1 RETURNING id`)
+  await assert.rejects(callnotice.answerFromComputer(service.app.pool, 'dev_not_this_one', open.id, { action: 'record' }), /no such question/)
+  assert.equal((await service.app.pool.query('SELECT state FROM call_notice WHERE id = $1', [open.id])).rows[0].state, 'asking')
+  await service.app.pool.query(`UPDATE call_notice SET state = 'declined' WHERE id = $1`, [open.id])
+})
+
+test('however often the watcher is told to start, one helper listens', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'ns-watcher-'))
+  const started = join(home, 'started.log')
+  writeFileSync(join(home, 'recording-settings.json'), JSON.stringify({ watch: true }))
+  Object.assign(process.env, { NIGHTSHIFT_MICWATCH_BIN: join(bin, 'micwatch'), NIGHTSHIFT_FAKE_MIC_FILE: microphone, NIGHTSHIFT_FAKE_SPAWN_LOG: started })
+  const watcher = new CallWatcher({ home, call: async () => ({ notices: [], asking: [] }), log: () => {} })
+  try {
+    await Promise.all([watcher.sync(), watcher.sync(), watcher.sync()])
+    await watcher.sync()
+    await new Promise(next => setTimeout(next, 600))
+    assert.equal(readFileSync(started, 'utf8').trim().split('\n').length, 1)
+  } finally {
+    watcher.stop()
+    for (const name of ['NIGHTSHIFT_MICWATCH_BIN', 'NIGHTSHIFT_FAKE_MIC_FILE', 'NIGHTSHIFT_FAKE_SPAWN_LOG']) delete process.env[name]
+    rmSync(home, { recursive: true, force: true })
+  }
 })

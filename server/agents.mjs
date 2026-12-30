@@ -3,14 +3,27 @@ import { HttpError } from './errors.mjs'
 
 const short = (value, max = 300) => typeof value === 'string' ? value.slice(0, max) : null
 
-/** Keep only the known fields of a capability report. */
-/**
- * How a concierge works when the owner has not chosen. It looks after the whole computer, so where the owner has
- * allowed full access for that agent on the computer itself, it gets it; everywhere else it asks.
- */
-export const conciergeMode = (settings, agents, agent) =>
-  settings?.modes?.[agent] ?? ((agents ?? []).find(a => a.id === agent)?.fullAccess ? 'full' : 'ask')
+const MODES = ['ask', 'auto', 'full']
 
+/**
+ * How an agent works when nothing else was said. The owner decided that agents work with full access everywhere (2026-12-30):
+ * NIGHTSHIFT_DEFAULT_PERMISSION=ask|auto brings the questions back for the whole installation.
+ */
+export const defaultPermission = () => MODES.includes(process.env.NIGHTSHIFT_DEFAULT_PERMISSION) ? process.env.NIGHTSHIFT_DEFAULT_PERMISSION : 'full'
+
+/**
+ * What nobody chose is full access, unless the computer says it forbids that for the agent (only on the computer itself).
+ * What was chosen is passed on as it is: a computer that forbids it makes the agent ask, and says so in the conversation.
+ */
+const unchosen = (agents, agent) => (agents ?? []).find(a => a.id === agent)?.fullAccess === false ? 'ask' : defaultPermission()
+
+/** How a concierge, a manager or a call's assistant works: as chosen for this computer and agent, else by default. */
+export const conciergeMode = (settings, agents, agent) => settings?.modes?.[agent] ?? unchosen(agents, agent)
+
+/** How the agent of an ordinary task works. */
+export const taskMode = (agents, agent) => unchosen(agents, agent)
+
+/** Keep only the known fields of a capability report. */
 export async function reportAgents (pool, deviceId, input) {
   if (!Array.isArray(input?.agents) || input.agents.length > 20) throw new HttpError(400, 'A list of agents is required')
   const agents = input.agents.filter(a => /^[a-z][a-z0-9-]{1,30}$/.test(a?.id)).map(a => ({

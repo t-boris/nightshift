@@ -260,3 +260,20 @@ on a computer). Deleting is two presses and is refused while the object is in us
 - Also: a test that pins an exact response (`deepEqual` of `/api/version`) has to be updated in the same change that adds a field to it.
   When one failed test leaves a server open, `node --test` does not exit: look for the first `not ok`, not for the hang.
 
+
+## A signal that only reaches the site is no signal for the person at the computer
+
+- Pattern: the call watcher noticed a Google Meet call and asked the owner on the site and by push. The owner sat at the
+  Mac, saw nothing, and wrote "it does not detect at all". The code worked; the owner was never told where they were.
+- Rule: when a thing happens on the owner's computer and needs their answer, tell them there first (menu, note on the
+  screen), and let them answer there. The site and the push are additional places, not the only ones.
+- Also: ask for the evidence before the cause. The log, the production row and the process list showed in a minute that
+  detection worked and two helpers leaked; guessing at the detector would have fixed nothing.
+
+## Name the failed part; one sentence for every failure hides the cause
+
+- Pattern: "Service unreachable" was shown for a lost network, a timeout, a slow database and even a mistake of the page.
+- Rule: a message about a failure names the part (site, database, time limit, schema, page). Keep the vocabulary of causes
+  small and the same in the service, the executor and the page, and never put a host, a query or a driver message in it.
+- A new web module must be added to the map of served files (`COCKPIT` in `server/app.mjs`): an imported but unserved
+  module leaves the whole page blank. `test/outage.test.mjs` fetches every module that `web/app.js` imports.

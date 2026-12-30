@@ -1,7 +1,7 @@
 // Which agents this computer can offer, and what each was shown to do (F15, F26). A binary on disk gives no
 // permission: an agent is used after a probe of its version passed, in a folder whose owner permitted it.
 import { codexModels } from './codex.mjs'
-import { fullAccessOf } from './concierge.mjs'
+import { fullAccessAllowed } from './concierge.mjs'
 import { execFile } from 'node:child_process'
 import { existsSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -67,7 +67,7 @@ export async function capability (home, id) {
     version,
     models: reason ? [] : await modelsOf(id, version),
     skills: reason ? [] : described(await skillsOf(id)),
-    fullAccess: fullAccessOf(home).includes(id),
+    fullAccess: fullAccessAllowed(home, id),
     controls,
     checkedAt: current ? record.checkedAt : null,
     // Missing token counters limit an agent but do not make it unusable: usage then shows as unknown.

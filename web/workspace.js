@@ -26,7 +26,7 @@ const SPEND_MS = 30000
 const BUDGET_MS = 4000
 const DESTINATIONS = { openai: 'OpenAI', anthropic: 'Anthropic', local: 'Local' }
 const UNITS = { usd: 'USD (API equivalent)', tokens: 'tokens', requests: 'requests', seconds: 'seconds' }
-const MODES = [['ask', 'Ask: every command and change'], ['auto', 'Auto: only risky ones']]
+const MODES = [['ask', 'Ask: every command and change'], ['auto', 'Auto: only risky ones'], ['full', 'Full access: never']]
 const DAY = 86400000
 
 // What is open: the Start menu, the form that starts a manager, the add forms.
@@ -242,8 +242,7 @@ function managerForm (project, summary, overview) {
     const models = found?.models ?? []
     model.replaceChildren(el('option', { value: '' }, 'Default model'), ...models.map(m => el('option', { value: m }, m)))
     model.value = [draft.model, settings.model, own.models?.[found?.id]].find(m => models.includes(m)) ?? ''
-    // A manager reads what workers write, so it is never given full access.
-    mode.value = [draft.permission, settings.permission, own.modes?.[found?.id]].find(m => ['ask', 'auto'].includes(m)) ?? 'auto'
+    mode.value = [draft.permission, settings.permission, own.modes?.[found?.id]].find(m => MODES.some(([id]) => id === m)) ?? 'full'
   }
   computer.addEventListener('change', () => { draft.deviceId = computer.value; draft.agent = null; draft.model = null; fill() })
   agent.addEventListener('change', () => { draft.agent = agent.value; draft.model = null; fill() })
@@ -460,7 +459,7 @@ function defaultsCard (project, overview) {
   const model = el('select', { 'aria-label': 'Model' })
   const mode = el('select', { 'aria-label': 'Mode' }, MODES.map(([id, text]) => el('option', { value: id }, text)))
   computer.value = computers.some(d => d.id === saved.deviceId) ? saved.deviceId : ''
-  mode.value = saved.permission ?? 'auto'
+  mode.value = saved.permission ?? 'full'
   const remember = () => Object.assign(edit, { projectId: project.id, deviceId: computer.value, agent: agent.value, model: model.value, permission: mode.value })
   // Options are built from the computer chosen; what was chosen before stays when it is still offered.
   const fill = (keep = agent.value, wanted = model.value) => {

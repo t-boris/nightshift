@@ -50,7 +50,7 @@ function stateLine (s) {
   if (!s.paired) return ['Not paired', 'waiting']
   if (s.paired.revoked) return ['Revoked by the site', 'bad']
   if (!s.running) return ['Stopped', 'muted']
-  if (!s.connected) return ['Site unreachable', 'waiting']
+  if (!s.connected) return [s.outage?.text ?? 'Not connected to the site yet', 'waiting']
   if (s.active) return [`Working on task ${s.active.task}`, 'accent']
   if (s.paused) return ['Paused', 'waiting']
   return ['Ready', 'good']

@@ -10,6 +10,9 @@ import { createDatabase, Executor, fixtureRepository, root, Service, until } fro
 let service, executor, repository, repositoryId
 
 before(async () => {
+  // These tests are about the questions an agent asks, so they run where nobody chose full access (the default
+  // everywhere else: see fullaccess.test.mjs).
+  process.env.NIGHTSHIFT_DEFAULT_PERMISSION = 'ask'
   service = new Service(await createDatabase('ns_agents'))
   await service.start()
   await service.signIn()
@@ -25,6 +28,7 @@ before(async () => {
 })
 
 after(async () => {
+  delete process.env.NIGHTSHIFT_DEFAULT_PERMISSION
   await executor.stop()
   await service.stop()
   executor.remove()

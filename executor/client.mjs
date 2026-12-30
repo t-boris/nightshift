@@ -14,6 +14,7 @@ import { holdsSound, serveVoice } from './voice.mjs'
 import { recoverInvocation, Runner } from './runner.mjs'
 import { conciergeOn, desk } from './concierge.mjs'
 import { takeSaid } from './live.mjs'
+import { describeFailure } from './outage.mjs'
 import { Journal, readJson, writeJson } from './state.mjs'
 import { measure } from './stats.mjs'
 import { addToWorkspace, destinationsOf, reconcile } from './workspace.mjs'
@@ -40,9 +41,10 @@ export const pauseFile = home => join(home, 'paused')
 export const repositoryId = (deviceId, path) => `repo_${sha256(`${deviceId}\n${path}`).slice(0, 16)}`
 
 export class ServiceError extends Error {
-  constructor (status, message) {
+  constructor (status, message, reason) {
     super(message)
     this.status = status
+    if (reason) this.reason = reason
   }
 }
 
@@ -60,7 +62,7 @@ export async function callService (site, path, { method = 'POST', credential, bo
     body: body ? JSON.stringify(body) : undefined
   })
   const result = await response.json().catch(() => ({}))
-  if (!response.ok) throw new ServiceError(response.status, result.error || `The service answered ${response.status}`)
+  if (!response.ok) throw new ServiceError(response.status, result.error || `The service answered ${response.status}`, result.cause)
   return result
 }
 
@@ -155,6 +157,8 @@ export class ExecutorClient {
     writeJson(join(this.home, 'status.json'), {
       pid: process.pid,
       connected: this.#welcomed,
+      // Why it is not connected, while it is not: the part that failed, and since when.
+      outage: this.#welcomed ? null : this.#outage,
       transport: this.#welcomed ? this.#transport : null,
       paused: this.#paused(),
       active: this.#tasksRunning()[0] ?? null,
@@ -220,7 +224,7 @@ export class ExecutorClient {
         else if (error.status === 401) {
           this.log('The service does not know this device. Unpair and pair again')
           this.stop()
-        } else this.log(`Connection failed: ${error.message}`)
+        } else this.#failed(error)
       }
       if (this.#stopped) break
       const delay = Math.min(15000, 500 * 2 ** Math.min(this.#failures++, 5)) * (0.5 + Math.random())
@@ -254,6 +258,16 @@ export class ExecutorClient {
   }
 
   #isRevoked = false
+  #outage = null
+
+  /** Remember why the site could not be reached, and tell the owner once for each change of cause. */
+  #failed (error, prefix = 'Connection failed') {
+    const failure = describeFailure(error)
+    if (failure.cause === 'other' || failure.cause === 'refused_request') return this.log(`${prefix}: ${failure.text}`)
+    if (this.#outage?.cause !== failure.cause) this.log(`${prefix}: ${failure.text}`)
+    this.#outage = { cause: failure.cause, text: failure.text, since: this.#outage?.cause === failure.cause ? this.#outage.since : new Date().toISOString() }
+    this.#status()
+  }
 
   #revoked () {
     if (this.#isRevoked) return
@@ -412,7 +426,7 @@ export class ExecutorClient {
       }
     } catch (error) {
       if (error.status === 403) this.#revoked()
-      else if (!abort?.signal.aborted) this.log(`Connection failed: ${error.message}`)
+      else if (!abort?.signal.aborted) this.#failed(error)
       abort?.abort()
     } finally {
       this.#pumping = false
@@ -525,6 +539,7 @@ export class ExecutorClient {
       case 'welcome':
         this.#welcomed = true
         this.#failures = 0
+        this.#outage = null
         this.#leaseSeconds = frame.leaseSeconds
         this.#sentThrough = frame.eventsAckedThrough
         this.journal.acknowledge(frame.eventsAckedThrough)

@@ -32,6 +32,9 @@ DATABASE_URL="$(neonctl connection-string main --project-id <id> --role-name nig
 
 Migrations must only add, so that the previous release keeps serving after them.
 
+Agents work with full access unless a launch or the computer says otherwise. `NIGHTSHIFT_DEFAULT_PERMISSION=ask` (or `auto`)
+on the service changes that default for everything nobody chose.
+
 A connected computer holds its WebSocket in one function instance and reconnects when the instance reaches its time limit. That instance checks the database every second, so **Neon does not suspend while a computer is connected**. Watch the compute hours of the plan, or pause the computer when you do not need it.
 
 ## Local Docker Compose

@@ -47,6 +47,16 @@ export async function asking (pool, accountId) {
   return rows
 }
 
+/**
+ * The owner answers at the computer itself, in its menu. It is the same answer as on the site, for a question this computer asked:
+ * the call is made outside of projects, and can be moved into one afterwards.
+ */
+export async function answerFromComputer (pool, deviceId, id, input) {
+  const { rows: [found] } = await pool.query('SELECT account_id FROM call_notice WHERE id = $1 AND device_id = $2', [id, deviceId])
+  if (!found) throw new HttpError(404, 'This computer asked no such question')
+  return answer(pool, found.account_id, id, { action: input?.action })
+}
+
 /** The owner answers: record it (in a project or outside of projects) or not. */
 export async function answer (pool, accountId, id, input) {
   if (!['record', 'decline'].includes(input?.action)) throw new HttpError(400, 'Choose record or decline')
@@ -76,7 +86,9 @@ export async function accepted (pool, deviceId) {
     `SELECT n.id, n.apps, d.id AS space_id, d.title, d.retention_hours AS "retentionHours"
      FROM call_notice n JOIN discovery d ON d.id = n.discovery_id
      WHERE n.device_id = $1 AND n.state = 'accepted' AND d.removed_at IS NULL`, [deviceId])
-  return { notices: rows }
+  // The questions still waiting for the owner, so that this computer's menu stops asking when one was answered elsewhere.
+  const { rows: waiting } = await pool.query(`SELECT id FROM call_notice WHERE device_id = $1 AND state = 'asking'`, [deviceId])
+  return { notices: rows, asking: waiting.map(w => w.id) }
 }
 
 /** The computer reports what became of it. */

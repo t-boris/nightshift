@@ -250,8 +250,7 @@ test('requests that arrive together are all answered by the manager', async () =
   assert.equal(pushes.length, before)
 })
 
-test('a manager is never given full access, nor an agent that a repository of its project does not allow', async () => {
-  assert.equal((await talk('manager-full', { manager: { project: lockedId }, permission: 'full' })).status, 400)
+test('a manager is not given an agent that a repository of its project does not allow', async () => {
   const refused = await talk('manager-locked', { manager: { project: lockedId }, agent: 'claude' })
   assert.equal(refused.status, 400, JSON.stringify(refused.body))
   assert.match(refused.body.error, /anthropic/)

@@ -3,6 +3,7 @@
 import { randomUUID } from 'node:crypto'
 import { createInterface } from 'node:readline'
 import { callService, ServiceError } from './client.mjs'
+import { describeFailure } from './outage.mjs'
 
 const object = (properties, required = []) =>
   ({ type: 'object', properties, required, additionalProperties: false })
@@ -81,7 +82,7 @@ export function serveMcp (pairing, { input = process.stdin, output = process.std
       const result = await call(pairing, params.name, params.arguments ?? {})
       reply(id, { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] })
     } catch (error) {
-      const text = error instanceof ServiceError || !error.cause ? error.message : 'The service is unreachable'
+      const text = error instanceof ServiceError && error.status < 500 ? error.message : describeFailure(error).text
       reply(id, { content: [{ type: 'text', text }], isError: true })
     }
   })

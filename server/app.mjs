@@ -22,6 +22,7 @@ import { createChannel } from './channel.mjs'
 import { createPool, loadMigrations, migrate, schemaIsCurrent } from './db.mjs'
 import { HttpError } from './errors.mjs'
 import * as oauth from './oauth.mjs'
+import * as outage from './outage.mjs'
 import * as projects from './projects.mjs'
 import * as callassistant from './callassistant.mjs'
 import * as callnotice from './callnotice.mjs'
@@ -53,7 +54,7 @@ const COCKPIT = {
   '/voice.js': ['web/voice.js', 'text/javascript; charset=utf-8'],
   '/sw.js': ['web/sw.js', 'text/javascript; charset=utf-8'],
   ...Object.fromEntries(['appearance', 'themes', 'icons', 'backdrops/host', 'backdrops/signal', 'backdrops/dev',
-    'backdrops/nature', 'backdrops/science'].map(name => [`/${name}.js`, [`web/${name}.js`, 'text/javascript; charset=utf-8']])),
+    'backdrops/nature', 'backdrops/science', 'outage'].map(name => [`/${name}.js`, [`web/${name}.js`, 'text/javascript; charset=utf-8']])),
   '/manifest.webmanifest': ['web/manifest.webmanifest', 'application/manifest+json'],
   '/icons/app-192.png': ['web/icons/app-192.png', 'image/png'],
   '/icons/app-512.png': ['web/icons/app-512.png', 'image/png'],
@@ -82,6 +83,8 @@ export async function createApp ({
   const pool = createPool(databaseUrl)
   const migrations = await loadMigrations()
   let ready = false
+  // Why it is not ready, while it is not: the caller is told which part is missing.
+  let unready = 'not_ready'
   let closed = false
   let retry
 
@@ -89,13 +92,14 @@ export async function createApp ({
     try {
       if (!serverless) await migrate(pool, migrations, { allowNewer: allowNewerSchema })
       else if (!(await schemaIsCurrent(pool, migrations, { allowNewer: true }))) {
-        throw new Error('The database is behind this build. Run the migration job')
+        throw Object.assign(new Error('The database is behind this build. Run the migration job'), { reason: 'schema' })
       }
       ready = true
       // Function logs are kept by the host, so a secret never goes there.
       if (!serverless && !(await accounts.hasAccount(pool))) await printSetupSecret()
     } catch (error) {
-      log(`Service is not ready: ${error.message}`)
+      unready = outage.causeOf(error)
+      log(`Service is not ready (${unready}): ${error.message}`)
       if (!closed) retry = setTimeout(prepare, 2000)
     }
   }
@@ -125,7 +129,7 @@ export async function createApp ({
       if (pathname.startsWith('/api/')) {
         if (!ready) {
           response.setHeader('Retry-After', '2')
-          throw new HttpError(503, 'The service is not ready. Try again')
+          throw new HttpError(503, `${outage.WORDS[unready]}. Try again`, unready)
         }
         return await api(request, response, pathname)
       }
@@ -139,17 +143,18 @@ export async function createApp ({
       }
       // A file the owner chose to share. Whoever has the link reads it, until it ends or is revoked.
       if (pathname.startsWith('/s/') && request.method === 'GET') {
-        if (!ready) throw new HttpError(503, 'The service is not ready. Try again')
+        if (!ready) throw new HttpError(503, `${outage.WORDS[unready]}. Try again`, unready)
         return sendFile(response, await callassistant.readShared(pool, pathname.slice(3)), { shared: true })
       }
       await serveFile(request, response, pathname)
     } catch (error) {
-      if (error instanceof HttpError) return json(response, error.status, { error: error.message })
+      if (error instanceof HttpError) return json(response, error.status, { error: error.message, ...(error.reason ? { cause: error.reason } : {}) })
       // The identifier ties what the caller saw to this line. The message alone is logged: never a body or a header.
       const correlationId = randomUUID()
-      log(`Request ${correlationId} failed: ${error.message}`)
+      const cause = outage.causeOf(error)
+      log(`Request ${correlationId} failed (${cause}): ${error.message}`)
       response.setHeader('Retry-After', '2')
-      json(response, 503, { error: 'The service could not complete the request. Try again', correlationId })
+      json(response, 503, { error: `${outage.WORDS[cause]}. Try again`, cause, correlationId })
     }
   }
 
@@ -220,8 +225,13 @@ export async function createApp ({
       response.setHeader('Allow', 'GET')
       return json(response, 405, {})
     }
-    const current = ready && await schemaIsCurrent(pool, migrations, { allowNewer: allowNewerSchema }).catch(() => false)
-    json(response, current ? 200 : 503, { ready: current })
+    let cause = ready ? null : unready
+    const current = ready && await schemaIsCurrent(pool, migrations, { allowNewer: allowNewerSchema }).catch(error => {
+      cause = outage.causeOf(error)
+      return false
+    })
+    if (ready && !current && !cause) cause = 'schema'
+    json(response, current ? 200 : 503, current ? { ready: true } : { ready: false, cause })
   }
 
   /**
@@ -310,6 +320,8 @@ export async function createApp ({
       if (path === '/api/executor/call-notices' && method === 'GET') return json(response, 200, await callnotice.accepted(pool, deviceId))
       const noticed = path.match(/^\/api\/executor\/call-notices\/([\w-]+)$/)
       if (noticed && method === 'PUT') return json(response, 200, await callnotice.report(pool, deviceId, noticed[1], body))
+      const answered = path.match(/^\/api\/executor\/call-notices\/([\w-]+)\/answer$/)
+      if (answered && method === 'POST') return json(response, 200, await callnotice.answerFromComputer(pool, deviceId, answered[1], body))
       const uploaded = path.match(/^\/api\/executor\/calls\/([\w-]+)\/files$/)
       if (uploaded && method === 'POST') return json(response, 200, await callassistant.storeFile(pool, deviceId, uploaded[1], body))
       const heard = path.match(/^\/api\/executor\/recordings\/([\w-]+)\/live$/)

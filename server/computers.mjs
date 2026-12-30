@@ -58,9 +58,6 @@ export async function talk (pool, accountId, deviceId, requestKey, input) {
   // A manager starts with nothing to do: the requests of its workers are its work.
   const text = manager && !input?.text ? MANAGER_START : words(input?.text)
   const chosen = choices(input)
-  // A manager reads what workers write, so it never works without asking: not in full access, auto when not said.
-  if (manager && chosen.permission === 'full') throw new HttpError(400, 'A project manager cannot work with full access')
-  if (manager && !chosen.permission) chosen.permission = 'auto'
   if (manager && !input?.fresh) throw new HttpError(400, 'A manager is launched, not continued from here: name the conversation to continue')
   return transaction(pool, async db => {
     // The computer first: a message to a running agent writes a command for it (see appendCommand).

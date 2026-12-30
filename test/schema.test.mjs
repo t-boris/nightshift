@@ -42,10 +42,14 @@ test('readiness reflects the database without leaking connection details', async
   const service = new Service('postgres://nobody:secret@127.0.0.1:1/none')
   await service.start()
   const health = await service.call('/api/health')
-  assert.deepEqual([health.status, health.body], [503, { ready: false }])
+  // It says which part is missing, and nothing else about it.
+  assert.deepEqual([health.status, health.body], [503, { ready: false, cause: 'database' }])
   const refused = await service.call('/api/overview')
   assert.equal(refused.status, 503)
+  assert.equal(refused.body.cause, 'database')
+  assert.match(refused.body.error, /cannot reach its database/)
   assert(!JSON.stringify(refused.body).includes('secret'))
+  assert(!JSON.stringify([health.body, refused.body]).includes('127.0.0.1'))
   await service.stop()
 })
 

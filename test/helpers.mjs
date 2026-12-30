@@ -102,7 +102,9 @@ export class Executor {
       // The tests never touch the agents installed on this computer.
       ...Object.fromEntries(['CLAUDE', 'COPILOT', 'ANTIGRAVITY', 'CLINE']
         .map(name => [`NIGHTSHIFT_${name}_BIN`, join(this.home, 'not-installed')])),
-      NIGHTSHIFT_FAKE_LOG: this.log
+      NIGHTSHIFT_FAKE_LOG: this.log,
+      // A test must not put a note on the screen of the person who runs it.
+      NIGHTSHIFT_NO_LOCAL_NOTICE: '1'
     }
     delete this.env.NODE_TEST_CONTEXT
   }

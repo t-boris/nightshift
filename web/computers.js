@@ -262,11 +262,9 @@ function launchForm (computer, projects) {
   role.value = draft.role === 'manager' && projects.length ? 'manager' : 'concierge'
   project.value = projects.some(p => p.id === draft.project) ? draft.project : projects[0]?.id ?? ''
   const manager = () => role.value === 'manager'
-  // A manager reads what workers write: it can be told to ask or to ask about risky things, never to ask nothing.
   const arrange = () => {
     projectField.hidden = !manager(); message.hidden = manager(); text.required = !manager()
-    for (const option of mode.options) if (option.value === 'full') option.disabled = manager() || !agents.find(a => a.id === agent.value)?.fullAccess
-    if (manager() && mode.value === 'full') mode.value = 'auto'
+    for (const option of mode.options) if (option.value === 'full') option.disabled = !agents.find(a => a.id === agent.value)?.fullAccess
   }
   role.addEventListener('change', () => { draft.role = role.value; arrange(); draft.mode = mode.value })
   project.addEventListener('change', () => { draft.project = project.value })
@@ -326,7 +324,7 @@ function settingsPanel (computer) {
         : el('small', {}, 'Its own default model'),
       select(`Mode of ${agentName(a.id)}`, saved.modes?.[a.id] ?? (a.fullAccess ? 'full' : 'ask'),
         MODES.map(([id, text]) => [id, text, id === 'full' && !a.fullAccess]), mode => change('modes', a.id, mode)),
-      !a.fullAccess && el('small', { class: 'block' }, 'Full access is first allowed on the computer: NightShift app → This computer.')),
+      !a.fullAccess && el('small', { class: 'block' }, 'Full access is turned off for this agent on the computer: NightShift app → This computer.')),
     ),
     computer.allow_rules?.length > 0 && el('div', {},
       el('h3', {}, 'Always allowed'),
