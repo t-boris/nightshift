@@ -1219,7 +1219,7 @@ Limits of this environment (not product errors):
 
 ## P2.01 · F86 · Access decided in one place and who did each change (2026-12-30)
 
-Branch `feat/one-place-for-access-checks-and-who-did`, code at `149b0b5` (`122ff9e` the implementation, `149b0b5` the
+Branch `feat/one-place-for-access-checks-and-who-did`, [PR #78](https://github.com/t-boris/nightshift/pull/78) (open, not merged), code at `149b0b5` (`122ff9e` the implementation, `149b0b5` the
 start-order fix found in the acceptance). Evidence outside the repository in `~/nightshift-p2-stage1/evidence/F86/`.
 Supervisor decisions of this step: migration 028 with author columns and an `activity` table is approved; the author
 is decided by the server, old rows get no author; a change and its history are written atomically; no secrets in the
