@@ -14,17 +14,25 @@ const UNITS = { usd: 'USD (API equivalent)', tokens: 'tokens', requests: 'reques
 const select = (name, options) => ui.el('select', { name }, options.map(([v, text]) => ui.el('option', { value: v }, text)))
 const price = value => value === null || value === undefined ? '—' : `$${value}`
 
+/** What a limit or one of its buckets is about, in words: a project or a folder has a name, a task or a day does not. */
+export function aboutBucket (scope, key) {
+  const overview = ui.overview()
+  if (scope === 'project_total') return overview.projects.find(p => p.id === key)?.name ?? key
+  if (scope === 'project') return overview.everything.find(r => r.id === key)?.name ?? key
+  return key
+}
+
 function budgetsView (budgets) {
   const { el, act } = ui
-  const repositories = ui.overview().repositories
+  const { repositories, projects } = ui.overview()
   return el('section', {}, el('h2', {}, 'Limits'),
     el('p', { class: 'hint' }, 'Before a step starts, its share is held against every limit that applies. If it does not fit, the step does not start and names the limit.'),
     el('ul', {}, budgets.map(b => el('li', {},
-      el('strong', {}, `Per ${b.scope}: ${b.amount} ${UNITS[b.metric]}`),
-      b.scope_key && ` · ${ui.overview().everything.find(r => r.id === b.scope_key)?.name ?? b.scope_key}`,
+      el('strong', {}, `${b.scope === 'project_total' ? 'Project total' : b.scope === 'project' ? 'Per folder' : `Per ${b.scope}`}: ${b.amount} ${UNITS[b.metric]}`),
+      b.scope_key && ` · ${aboutBucket(b.scope, b.scope_key)}`,
       b.metric !== 'repairs' && el('small', {}, ` · holds ${b.per_step} per step`),
       b.buckets.map(bucket => el('small', { class: 'block' },
-        `${bucket.bucket}: ${Number(bucket.used.toFixed(6))} used, ${Number(bucket.held.toFixed(6))} held, ${Number((b.amount - bucket.used - bucket.held).toFixed(6))} left` +
+        `${aboutBucket(b.scope, bucket.bucket)}: ${Number(bucket.used.toFixed(6))} used, ${Number(bucket.held.toFixed(6))} held, ${Number((b.amount - bucket.used - bucket.held).toFixed(6))} left` +
         (bucket.unknown ? ` · ${bucket.unknown} without a reading, counted at the held amount` : ''))),
       el('details', {}, el('summary', {}, 'History'), b.entries.map(e => el('small', { class: 'block' },
         `${new Date(e.at).toLocaleString()} · ${e.kind} ${e.amount ?? ''} ${e.note}`))),
@@ -33,12 +41,14 @@ function budgetsView (budgets) {
       el('button', { class: 'plain danger', onclick: () => act(() => send(`/api/budgets/${b.id}`, { remove: true }, 'PATCH')) }, 'Remove')))),
     el('h3', {}, 'New limit'),
     form('new-budget', 'Add limit', [
-      field('Per', select('scope', [['run', 'workflow run'], ['task', 'task'], ['day', 'day'], ['project', 'folder']])),
+      field('Per', select('scope', [['run', 'workflow run'], ['task', 'task'], ['day', 'day'], ['project', 'folder'], ['project_total', 'project (all its repositories together, until changed)']])),
+      field('Project (for a project limit)', select('projectKey', [['', 'each project'], ...projects.map(p => [p.id, p.name])])),
       field('Folder (for a folder limit)', select('scopeKey', [['', 'each folder'], ...repositories.map(r => [r.id, `${r.name} on ${r.device}`])])),
       field('Measured in', select('metric', Object.entries(UNITS))),
       field('Limit', el('input', { name: 'amount', type: 'number', min: 0, step: 'any', required: true })),
       field('Hold per step', el('input', { name: 'perStep', type: 'number', min: 0, step: 'any' }))
-    ], values => send('/api/budgets', { ...values, scopeKey: values.scope === 'project' ? values.scopeKey : '' })))
+    ], ({ projectKey, ...values }) => send('/api/budgets',
+      { ...values, scopeKey: values.scope === 'project' ? values.scopeKey : values.scope === 'project_total' ? projectKey : '' })))
 }
 
 function ratesView ({ rates, checkedAt }) {

@@ -115,3 +115,14 @@ stage before testing. Running it took one script and about a minute of real Clau
 cannot: Claude Code allows read-only commands itself, asks a question before a download, and a manager reads a file in
 its folder to answer. Rule: when a feature depends on how an agent behaves, run it once with the real agent before
 calling it done and before handing it to the owner; a fake proves the plumbing only.
+
+## Page code that builds lists is run in a real browser with an empty list, a full list and a changed one
+
+The project page passed `node --check` and still failed three times in the browser: `spare.length && el(...)` left the
+number 0 where a node belonged, the native `replaceChildren(a, list.map(...))` writes an array as the text
+"[object HTMLOptionElement]" (only the page's own `el(...)` flattens arrays), and `replaceChildren(false)` printed the
+word "false". The first one was caught only because the stand's console errors were read. Rules: write
+`cond ? el(...) : null` and spread arrays (`...list.map(...)`) when calling DOM methods directly; the screenshot stand
+reports `console.error` as well as uncaught exceptions; every section is opened once with nothing in it and once with
+something in it before it is called done. A stand that has a real agent installed will start the real agent: choose
+the agent explicitly in scripts.

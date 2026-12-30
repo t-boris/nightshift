@@ -7,6 +7,7 @@ import * as health from './health.js'
 import * as inbox from './inbox.js'
 import * as projects from './projects.js'
 import * as work from './work.js'
+import * as workspace from './workspace.js'
 import { setupAppearance } from './appearance.js'
 import { icon } from './icons.js'
 
@@ -17,6 +18,7 @@ const ACTIVE = ['waiting', 'assigned', 'running']
 const TABS = 'nightshift.tabs'
 const MAX_TABS = 8
 const PROJECT = 'nightshift.project'
+const FACET = 'nightshift.facet'
 
 let selected = location.hash.slice(1) || null
 let overview = null
@@ -25,6 +27,8 @@ let view = 'work'
 let pairRequest = null
 // The project whose work is shown, or '' for all of it. Remembered in this browser.
 let project = localStorage.getItem(PROJECT) ?? ''
+// The section of the chosen project that is open in its workspace.
+let facet = workspace.isFacet(localStorage.getItem(FACET)) ? localStorage.getItem(FACET) : 'overview'
 const rendered = {}
 
 // Values that arrive in the address are read once and removed, so they are not kept in history.
@@ -83,39 +87,66 @@ function narrow (result) {
   const repositories = result.repositories.filter(r => !project || r.project_id === project)
   const ids = new Set(repositories.map(r => r.id))
   const within = list => project ? list.filter(entry => ids.has(entry.repository_id)) : list
-  return { ...result, everything: result.repositories, repositories, tasks: within(result.tasks), active: within(result.active), project, within }
+  // `allActive` and `allTasks` are kept whole, so that the project menu can say what each project is doing.
+  return { ...result, everything: result.repositories, repositories, tasks: within(result.tasks), active: within(result.active),
+    allActive: result.active, allTasks: result.tasks, project, within }
 }
 
+/** The screen on show. A project's workspace borrows the screens of some of its sections. */
+const screen = () => view === 'projects' && project ? workspace.BORROWED[facet] ?? 'projects' : view
+
 function renderProjectSwitch () {
-  draw('project-switch', [overview.projects, project], () => {
-    $('project').replaceChildren(el('option', { value: '' }, 'All projects'),
-      ...overview.projects.map(p => el('option', { value: p.id }, p.name)))
-    $('project').value = project
-    const color = overview.projects.find(p => p.id === project)?.color
-    if (color) document.documentElement.style.setProperty('--project', color)
-    else document.documentElement.style.removeProperty('--project')
-  })
+  const color = overview.projects.find(p => p.id === project)?.color
+  if (color) document.documentElement.style.setProperty('--project', color)
+  else document.documentElement.style.removeProperty('--project')
+  workspace.renderSwitch()
+}
+
+/** Choose a project, or none. With `next`, its workspace is opened at that section. */
+function chooseProject (id, next) {
+  project = id
+  localStorage.setItem(PROJECT, id)
+  if (next && id) {
+    view = 'projects'
+    facet = next
+    localStorage.setItem(FACET, next)
+  }
+  // Lists built for the earlier project are rebuilt, and nothing of it stays selected.
+  for (const key of Object.keys(rendered)) delete rendered[key]
+  work.reset()
+  flow.reset()
+  workspace.reset()
+  refresh()
+}
+
+function setFacet (next) {
+  facet = next
+  localStorage.setItem(FACET, next)
+  for (const key of Object.keys(rendered)) delete rendered[key]
+  refresh()
 }
 
 function show (signedIn) {
+  const here = screen()
   $('login').hidden = signedIn
-  $('app').hidden = !signedIn || view !== 'work'
+  $('app').hidden = !signedIn || here !== 'work'
   $('account').hidden = !signedIn || view !== 'account'
   $('pair-approval').hidden = !signedIn || view !== 'pair'
   $('sign-out').hidden = !signedIn
   $('open-account').hidden = !signedIn
-  $('items').hidden = !signedIn || view !== 'items'
-  $('usage').hidden = !signedIn || view !== 'usage'
+  $('items').hidden = !signedIn || here !== 'items'
+  $('usage').hidden = !signedIn || here !== 'usage'
   $('views').hidden = !signedIn
   $('open-inbox').hidden = !signedIn
   if (!signedIn) inbox.hide()
-  $('project').hidden = !signedIn
-  $('projects').hidden = !signedIn || view !== 'projects'
-  $('computers').hidden = !signedIn || view !== 'computers'
-  $('flows').hidden = !signedIn || view !== 'flows'
-  $('discovery').hidden = !signedIn || view !== 'discovery'
-  $('spending').hidden = !signedIn || view !== 'spending'
-  $('health').hidden = !signedIn || view !== 'health'
+  $('project-picker').hidden = !signedIn
+  $('project-nav').hidden = !signedIn || !(view === 'projects' && project)
+  $('projects').hidden = !signedIn || here !== 'projects'
+  $('computers').hidden = !signedIn || here !== 'computers'
+  $('flows').hidden = !signedIn || here !== 'flows'
+  $('discovery').hidden = !signedIn || here !== 'discovery'
+  $('spending').hidden = !signedIn || here !== 'spending'
+  $('health').hidden = !signedIn || here !== 'health'
   $('open-account').setAttribute('aria-pressed', String(view === 'account'))
   $('status-bar').hidden = !signedIn
   for (const button of $('views').querySelectorAll('button')) {
@@ -180,15 +211,16 @@ async function refresh () {
     show(true)
     renderProjectSwitch()
     renderOverview()
-    if (view === 'computers') await computers.renderComputers()
-    if (view === 'projects') await projects.renderProjects()
-    if (view === 'items') await work.renderItems()
-    if (view === 'usage') await work.renderUsage()
-    if (view === 'flows') await flow.renderFlows()
-    if (view === 'discovery') await discovery.renderDiscovery()
-    if (view === 'spending') await spend.renderSpending()
-    if (view === 'health') await health.renderHealth()
-    if (view === 'work' && selected) {
+    const here = screen()
+    if (here === 'computers') await computers.renderComputers()
+    if (view === 'projects') await workspace.render()
+    if (here === 'items') await work.renderItems()
+    if (here === 'usage') await work.renderUsage()
+    if (here === 'flows') await flow.renderFlows()
+    if (here === 'discovery') await discovery.renderDiscovery()
+    if (here === 'spending') await spend.renderSpending()
+    if (here === 'health') await health.renderHealth()
+    if (here === 'work' && selected) {
       const [task, { items }] = await Promise.all([api(`/api/tasks/${selected}`), api('/api/items')])
       renderTask(task, items)
     }
@@ -359,6 +391,8 @@ function limitsForm (device) {
 
 function select (id) {
   selected = id
+  // A task opened from a project's workspace is shown in its Tasks section.
+  if (id && view === 'projects' && project && facet !== 'tasks') { facet = 'tasks'; localStorage.setItem(FACET, facet) }
   if (id) location.hash = id
   else history.replaceState(null, '', location.pathname)
   // Another task must not keep the previous one on screen while it loads.
@@ -835,18 +869,25 @@ $('investigate').addEventListener('change', () => {
 function open (next) {
   view = next
   // Each view redraws when it is shown again.
+  for (const key of Object.keys(rendered)) if (key.startsWith('ws-')) delete rendered[key]
   for (const key of ['computer-list', 'computer-agents', 'computer-talk', 'projects', 'item-list', 'item-detail', 'usage', 'detail', 'flow-list', 'flow-detail', 'spending', 'health', 'discovery-list', 'discovery-detail']) delete rendered[key]
   refresh()
 }
 for (const button of $('views').querySelectorAll('button')) button.addEventListener('click', () => open(button.dataset.view))
 
 const helpers = {
-  el, api, act, draw, refresh, open, agentChoices, notice: message => alertLine(message),
+  el, api, act, draw, refresh, open, agentChoices, agentName, activityCard, notice: message => alertLine(message),
   overview: () => overview,
+  project: () => project,
+  facet: () => facet,
+  chooseProject,
+  setFacet,
+  // A task opened from a project stays in the project's workspace.
+  openProjectTask: id => select(id),
   openTask: id => { view = 'work'; delete rendered.detail; inbox.toggle(false); select(id) },
   openComputer: id => { computers.choose(id); view = 'computers'; delete rendered['computer-talk']; inbox.toggle(false); refresh() }
 }
-for (const module of [work, flow, spend, health, discovery, projects]) module.setup(helpers)
+for (const module of [work, flow, spend, health, discovery, projects, workspace]) module.setup(helpers)
 computers.setup({ ...helpers, agentName })
 inbox.setup({
   ...helpers,
@@ -856,16 +897,6 @@ inbox.setup({
 })
 navigator.serviceWorker?.addEventListener('message', event => { if (event.data === 'inbox') inbox.toggle(true) })
 if (new URLSearchParams(location.search).has('inbox')) inbox.toggle(true)
-
-$('project').addEventListener('change', () => {
-  project = $('project').value
-  localStorage.setItem(PROJECT, project)
-  // Lists built for the earlier project are rebuilt, and nothing of it stays selected.
-  for (const key of Object.keys(rendered)) delete rendered[key]
-  work.reset()
-  flow.reset()
-  refresh()
-})
 
 $('repository').addEventListener('change', renderAgents)
 $('agent').addEventListener('change', agentNote)

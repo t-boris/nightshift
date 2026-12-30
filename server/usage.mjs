@@ -16,7 +16,8 @@ export async function usage (pool, accountId, { group = 'project', key, project 
        w.id AS item_id, w.title AS item_title
      FROM attempt a JOIN task t ON t.id = a.task_id JOIN device d ON d.id = a.device_id
      JOIN repository r ON r.id = t.repository_id LEFT JOIN work_item w ON w.id = t.work_item_id
-     WHERE t.account_id = $1 AND ($2::text IS NULL OR r.project_id = $2) ORDER BY a.created_at DESC`, [accountId, scope])
+     WHERE t.account_id = $1 AND ($2::text IS NULL OR r.project_id = $2 OR t.data->'manager'->>'project' = $2)
+     ORDER BY a.created_at DESC`, [accountId, scope])
 
   // Readings of transcripts use an agent too (F42).
   const { rows: readings } = await pool.query(

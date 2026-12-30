@@ -214,6 +214,37 @@ test('two steps of 0.040 against 0.050 start one, and an unreported use stays he
   await limits({ slots: 1 })
 })
 
+test('a project limit counts the repositories of the project together, a folder limit one repository', async () => {
+  await limits({ slots: 2 })
+  const project = (await post('projects', { name: 'Limited' })).body.id
+  const put = projectId => service.call(`/api/repositories/${repositoryId}/project`, { method: 'PUT', body: { projectId } })
+  assert.equal((await put(project)).status, 200)
+  // Somebody else's project, or none at all, cannot be named.
+  assert.equal((await post('budgets', { scope: 'project_total', scopeKey: 'prj_nothing', metric: 'usd', amount: 1, perStep: 0.04 })).status, 404)
+
+  const { body: budget } = await post('budgets', { scope: 'project_total', scopeKey: project, metric: 'usd', amount: 0.05, perStep: 0.04 })
+  const tasks = [await submit('slow project one'), await submit('slow project two')]
+  await waitsBecause(tasks[1], /Stopped by the project limit of 0\.05 USD/)
+  await running(tasks[0])
+  assert.equal((await get('budgets')).budgets.find(b => b.id === budget.id).buckets[0].bucket, project)
+
+  // A repository that belongs to no project is not held against a project limit.
+  assert.equal((await put('')).status, 200)
+  await running(tasks[1])
+  for (const id of tasks) await post(`tasks/${id}/cancel`)
+  for (const id of tasks) await ended(id)
+  await service.call(`/api/budgets/${budget.id}`, { method: 'PATCH', body: { remove: true } })
+
+  // The same allowance as a folder limit follows the repository, whatever project it is in.
+  const { body: folder } = await post('budgets', { scope: 'project', scopeKey: repositoryId, metric: 'usd', amount: 0.05, perStep: 0.04 })
+  const more = [await submit('slow folder one'), await submit('slow folder two')]
+  await waitsBecause(more[1], /Stopped by the folder limit of 0\.05 USD/)
+  for (const id of more) await post(`tasks/${id}/cancel`)
+  for (const id of more) await ended(id)
+  await service.call(`/api/budgets/${folder.id}`, { method: 'PATCH', body: { remove: true } })
+  await limits({ slots: 1 })
+})
+
 test('a subscription is split in proportion to API equivalents, and a correction is recorded once', async () => {
   const { body: sub } = await post('subscriptions', { name: 'Plan', provider: 'Anthropic', monthlyUsd: 80 })
   const second = fixtureRepository()

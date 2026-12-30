@@ -12,6 +12,36 @@ const nameOf = value => {
   return name
 }
 
+/** What a project manager is launched with from the project. Only these fields are kept, each checked. */
+async function settingsOf (pool, accountId, input) {
+  if (input === null || typeof input !== 'object' || Array.isArray(input)) throw new HttpError(400, 'Settings are an object')
+  const settings = {}
+  // Each value is a string or left out; empty means "not set".
+  for (const key of ['deviceId', 'agent', 'model', 'permission']) {
+    if (input[key] !== undefined && input[key] !== null && typeof input[key] !== 'string') throw new HttpError(400, `${key} must be text`)
+  }
+  if (input.deviceId) {
+    const { rowCount } = await pool.query(
+      'SELECT 1 FROM device WHERE id = $1 AND account_id = $2 AND revoked_at IS NULL', [input.deviceId, accountId])
+    if (!rowCount) throw new HttpError(400, 'Unknown computer')
+    settings.deviceId = input.deviceId
+  }
+  if (input.agent) {
+    if (!/^[a-z][a-z0-9-]{0,39}$/.test(input.agent)) throw new HttpError(400, 'Unknown agent')
+    settings.agent = input.agent
+  }
+  if (input.model) {
+    if (!/^[\w.:/-]{1,80}$/.test(input.model)) throw new HttpError(400, 'Unknown model name')
+    settings.model = input.model
+  }
+  if (input.permission) {
+    // A manager reads what workers write, so it never works without asking.
+    if (!['ask', 'auto'].includes(input.permission)) throw new HttpError(400, 'A manager works in ask or auto mode')
+    settings.permission = input.permission
+  }
+  return settings
+}
+
 /** The project id when it is the caller's, or null when none was chosen. */
 export async function ownedProject (pool, accountId, id) {
   if (id === undefined || id === null || id === '') return null
@@ -22,12 +52,13 @@ export async function ownedProject (pool, accountId, id) {
 
 export async function list (pool, accountId) {
   const [projects, requests] = await Promise.all([
-    pool.query('SELECT id, name, color FROM project WHERE account_id = $1 ORDER BY name, created_at', [accountId]),
+    pool.query('SELECT id, name, color, settings FROM project WHERE account_id = $1 ORDER BY name, created_at', [accountId]),
     pool.query(`SELECT q.id, q.kind, q.url, q.name, q.status, q.error, q.project_id, q.created_at, d.name AS device
                 FROM repository_request q JOIN device d ON d.id = q.device_id
                 WHERE q.account_id = $1 ORDER BY q.created_at DESC LIMIT 20`, [accountId])
   ])
-  return { projects: projects.rows, requests: requests.rows }
+  // The folder each project has on a computer, so that the page can say where its work lives.
+  return { projects: projects.rows.map(p => ({ ...p, folder: folderOfProject(p) })), requests: requests.rows }
 }
 
 export async function create (pool, accountId, input) {
@@ -41,9 +72,10 @@ export async function create (pool, accountId, input) {
 export async function change (pool, accountId, id, input) {
   const name = input?.name === undefined ? null : nameOf(input.name)
   if (input?.color !== undefined && !COLORS.includes(input.color)) throw new HttpError(400, 'Unknown colour')
+  const settings = input?.settings === undefined ? null : JSON.stringify(await settingsOf(pool, accountId, input.settings))
   const done = await pool.query(
-    'UPDATE project SET name = coalesce($3, name), color = coalesce($4, color) WHERE id = $1 AND account_id = $2',
-    [id, accountId, name, input?.color ?? null])
+    'UPDATE project SET name = coalesce($3, name), color = coalesce($4, color), settings = coalesce($5::jsonb, settings) WHERE id = $1 AND account_id = $2',
+    [id, accountId, name, input?.color ?? null, settings])
   if (!done.rowCount) throw new HttpError(404, 'Unknown project')
   return { id }
 }
@@ -52,6 +84,10 @@ export async function change (pool, accountId, id, input) {
 export async function remove (pool, accountId, id) {
   const done = await pool.query('DELETE FROM project WHERE id = $1 AND account_id = $2', [id, accountId])
   if (!done.rowCount) throw new HttpError(404, 'Unknown project')
+  // A limit of the whole project goes with it; the record of what it measured stays.
+  await pool.query(
+    `UPDATE budget SET removed_at = now() WHERE account_id = $1 AND scope = 'project_total' AND scope_key = $2 AND removed_at IS NULL`,
+    [accountId, id])
   return { id }
 }
 

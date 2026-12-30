@@ -1,20 +1,68 @@
-// Projects: groups of repositories. New repositories are cloned or created by a paired computer.
+// Projects: what the owner has of each, drawn as cards when no project is chosen. The pieces that the workspace of a
+// chosen project shares with the cards (what a project is doing, the add forms) live here too.
+import { icon } from './icons.js'
 import * as work from './work.js'
 
 let ui
 const $ = id => document.getElementById(id)
 export function setup (helpers) { ui = helpers }
 
-const COLORS = ['#E5484D', '#F76B15', '#F5C518', '#30A46C', '#12A594', '#3E63DD', '#8E4EC6', '#D6409F']
+/** Set by what asks the workspace to open with the form that starts a project manager. */
+export const wanted = { manager: false }
+export const COLORS = ['#E5484D', '#F76B15', '#F5C518', '#30A46C', '#12A594', '#3E63DD', '#8E4EC6', '#D6409F']
 const send = (path, body, method = 'POST') => ui.api(path, { method, body })
+// A manager in one of these states can hear its agents; `succeeded` means it has finished a turn and is idle.
+const LIVE = ['assigned', 'running', 'waiting', 'succeeded']
+const STATE = { running: 'working', succeeded: 'idle', assigned: 'starting', waiting: 'starting' }
 
 /** A colour set from code: the page's policy allows no style attributes. */
-function swatch (node, color) {
-  node.style.setProperty('--project', color)
+export function swatch (node, color) {
+  node.style.setProperty('--c', color)
   return node
 }
 
-function repositoryRow (repository, projects) {
+/** What a project is doing now, from what the service said about everything. */
+export function summaryOf (project, overview) {
+  const repositories = overview.everything.filter(r => r.project_id === project.id)
+  const ids = new Set(repositories.map(r => r.id))
+  const active = overview.allActive.filter(a => ids.has(a.repository_id))
+  const manager = overview.conversations.find(c => c.manager_project === project.id && LIVE.includes(c.status)) ?? null
+  return {
+    repositories, active, manager,
+    computers: [...new Set(repositories.map(r => r.device_id))],
+    working: active.length,
+    waiting: active.filter(a => a.approvals.some(p => !p.routed_to)).length
+  }
+}
+
+export const managerState = manager => manager ? STATE[manager.status] ?? manager.status : null
+
+/** One line about the manager of a project. */
+export function managerLine (summary, overview) {
+  const { manager } = summary
+  if (!manager) return 'No manager'
+  const computer = overview.devices.find(d => d.id === manager.device_id)?.name
+  return `Manager ${managerState(manager)}${computer ? ` on ${computer}` : ''}`
+}
+
+/** A small form that makes a project, and then says so. */
+export function addProjectForm (done) {
+  const { el, act } = ui
+  const name = el('input', { name: 'name', required: true, maxlength: 80, placeholder: 'Name of the project', 'aria-label': 'Name of the project', 'data-keep': 'new-project' })
+  const form = el('form', { class: 'ws-add' }, name,
+    el('button', { title: 'Create project' }, icon('plus', 14), ' Create'))
+  form.addEventListener('submit', event => {
+    event.preventDefault()
+    act(async () => {
+      const { id } = await send('/api/projects', { name: name.value })
+      name.value = ''
+      done(id)
+    })
+  })
+  return form
+}
+
+export function repositoryRow (repository, projects) {
   const { el, act } = ui
   const move = el('select', { 'aria-label': `Project of ${repository.name}`, 'data-repository': repository.id },
     el('option', { value: '' }, 'No project'), projects.map(p => el('option', { value: p.id }, p.name)))
@@ -26,76 +74,74 @@ function repositoryRow (repository, projects) {
 }
 
 /** Clone an address or start a new repository on a computer, straight into a project. */
-function addForm (projectId, computers) {
+export function addForm (projectId, computers, { open = false, deviceId = null } = {}) {
   const { el } = ui
   if (!computers.length) return el('p', { class: 'hint' }, 'Pair a computer to add repositories.')
-  return el('details', {}, el('summary', {}, 'Add a repository'),
-    work.form(`add-${projectId ?? 'none'}`, 'Add', [
-      work.field('Computer', el('select', { name: 'deviceId' }, computers.map(d => el('option', { value: d.id }, d.name)))),
+  const computer = el('select', { name: 'deviceId' }, computers.map(d => el('option', { value: d.id }, d.name)))
+  if (deviceId && computers.some(d => d.id === deviceId)) computer.value = deviceId
+  const body = work.form(`add-${projectId ?? 'none'}`, 'Add', [
+      work.field('Computer', computer),
       work.field('Git address to clone (leave empty to start a new repository)',
         el('input', { name: 'url', maxlength: 500, placeholder: 'https://github.com/owner/name.git' })),
       work.field('Folder name (needed for a new repository)', el('input', { name: 'name', maxlength: 64 }))
     ], values => send('/api/repository-requests',
-      { ...values, projectId, kind: values.url.trim() ? 'clone' : 'create' })))
+      { ...values, projectId, kind: values.url.trim() ? 'clone' : 'create' }))
+  return open ? el('div', { class: 'ws-add-repository' }, body)
+    : el('details', { class: 'ws-add-repository' }, el('summary', {}, 'Add a repository'), body)
+}
+
+/** The requests to clone or create a repository that were made lately, and how they went. */
+export function requestsList (requests) {
+  const { el } = ui
+  return el('ul', { class: 'item-list' }, requests.map(q => el('li', {},
+    el('div', {}, el('strong', {}, q.name), ` ${q.kind === 'clone' ? q.url : 'new repository'} · ${q.device}`,
+      q.error && el('small', { class: 'block error' }, q.error)),
+    el('span', { class: `badge ${q.status === 'done' ? 'succeeded' : q.status === 'failed' ? 'failed' : 'waiting'}` },
+      q.status === 'pending' ? 'waiting for the computer' : q.status))))
 }
 
 function projectCard (project, overview) {
-  const { el, act } = ui
-  const own = overview.everything.filter(r => r.project_id === project.id)
-  const unassigned = overview.everything.filter(r => !r.project_id)
-  const computers = overview.devices.filter(d => !d.revoked_at)
-  const rename = el('input', { value: project.name, maxlength: 80, 'aria-label': 'Project name', 'data-keep': `name-${project.id}` })
-  rename.addEventListener('change', () => act(() => send(`/api/projects/${project.id}`, { name: rename.value }, 'PATCH')))
-  const existing = unassigned.length && el('select', { 'aria-label': 'Add an existing repository' },
-    el('option', { value: '' }, 'Add an existing repository…'), unassigned.map(r => el('option', { value: r.id }, `${r.name} on ${r.device}`)))
-  if (existing) {
-    existing.addEventListener('change', () => existing.value &&
-      act(() => send(`/api/repositories/${existing.value}/project`, { projectId: project.id }, 'PUT')))
-  }
-  return swatch(el('section', { class: 'project-card' },
-    el('div', { class: 'project-head' }, rename,
-      el('span', { class: 'swatches' }, COLORS.map(color => {
-        const button = swatch(el('button', {
-          class: 'swatch', title: color, 'aria-label': `Colour ${color}`, 'aria-pressed': String(color === project.color),
-          onclick: () => act(() => send(`/api/projects/${project.id}`, { color }, 'PATCH'))
-        }), color)
-        return button
-      })),
-      el('button', {
-        class: 'plain danger',
-        onclick: () => act(() => send(`/api/projects/${project.id}`, undefined, 'DELETE'))
-      }, 'Delete project')),
-    el('ul', { class: 'item-list' }, own.length
-      ? own.map(r => repositoryRow(r, overview.projects))
-      : el('li', { class: 'hint' }, 'No repository yet.')),
-    existing,
-    addForm(project.id, computers)), project.color)
+  const { el } = ui
+  const summary = summaryOf(project, overview)
+  const count = (n, one, many) => el('div', {}, el('b', {}, String(n)), el('span', {}, n === 1 ? one : many))
+  const open = next => () => ui.chooseProject(project.id, next)
+  return swatch(el('section', { class: 'ws-project-card' },
+    el('h2', {}, swatch(el('span', { class: 'ws-dot' }), project.color), project.name),
+    el('div', { class: 'ws-meta' }, managerLine(summary, overview)),
+    el('div', { class: 'ws-counts' },
+      count(summary.repositories.length, 'repository', 'repositories'), count(summary.computers.length, 'computer', 'computers'),
+      count(summary.working, 'working', 'working'), count(summary.waiting, 'waiting', 'waiting')),
+    el('div', { class: 'ws-actions' },
+      el('button', { class: 'plain', onclick: open('overview') }, 'Open'),
+      el('button', { class: 'plain', title: 'Start a project manager', onclick: () => { wanted.manager = true; open('overview')() } }, icon('bot', 13), ' Manager'),
+      el('button', { class: 'plain', title: 'Start a task', onclick: open('tasks') }, icon('play', 13), ' Task'))), project.color)
 }
 
+let adding = false
+
+/** The projects as cards, with what belongs to none of them. */
 export async function renderProjects () {
   const { el, draw } = ui
   const overview = ui.overview()
   const { projects, requests, everything, devices } = overview
-  draw('projects', [projects, requests, everything, devices.map(d => [d.id, d.name, Boolean(d.revoked_at)])], () => {
+  const cards = projects.map(p => [p.id, p.name, p.color, summaryOf(p, overview).working, summaryOf(p, overview).waiting,
+    summaryOf(p, overview).manager?.status, summaryOf(p, overview).repositories.length])
+  draw('ws-cards', [cards, requests, everything.filter(r => !r.project_id).map(r => r.id), adding, devices.map(d => [d.id, d.name])], () => {
     const unassigned = everything.filter(r => !r.project_id)
-    $('projects').replaceChildren(
-      el('section', {}, el('h2', {}, 'New project'),
-        el('p', { class: 'hint' }, 'A project holds the repositories that belong together. Choose it in the header to see only its work.'),
-        work.form('new-project', 'Create project', [
-          work.field('Name', el('input', { name: 'name', required: true, maxlength: 80 }))
-        ], values => send('/api/projects', values))),
-      ...projects.map(p => projectCard(p, overview)),
+    $('projects').replaceChildren(...[
+      el('div', { class: 'ws-top' }, el('h1', {}, 'Projects'), el('span', { class: 'grow' }),
+        el('button', { class: 'plain', onclick: () => { adding = !adding; ui.refresh() } }, icon('plus', 14), ' Add project')),
+      adding && el('section', { class: 'ws-panel' }, el('b', {}, 'Add a project'),
+        el('p', { class: 'hint' }, 'A project holds the repositories that belong together, and the computers, agents and costs that go with them.'),
+        addProjectForm(id => { adding = false; ui.chooseProject(id, 'overview') })),
+      el('div', { class: 'ws-grid' }, ...projects.map(p => projectCard(p, overview)),
+        el('button', { class: 'ws-project-card add', onclick: () => { adding = true; ui.refresh() } },
+          icon('plus', 22), el('span', {}, 'Add project'))),
+      el('p', { class: 'hint' }, 'Choose a project in the header, or Open it here, to see only its repositories, computers, agents, tasks and costs in every view.'),
       unassigned.length
         ? el('section', {}, el('h2', {}, 'Repositories without a project'),
           el('ul', { class: 'item-list' }, unassigned.map(r => repositoryRow(r, projects))))
-        : '',
-      requests.length
-        ? el('section', {}, el('h2', {}, 'Recently requested'),
-          el('ul', { class: 'item-list' }, requests.map(q => el('li', {},
-            el('div', {}, el('strong', {}, q.name), ` ${q.kind === 'clone' ? q.url : 'new repository'} · ${q.device}`,
-              q.error && el('small', { class: 'block error' }, q.error)),
-            el('span', { class: `badge ${q.status === 'done' ? 'succeeded' : q.status === 'failed' ? 'failed' : 'waiting'}` },
-              q.status === 'pending' ? 'waiting for the computer' : q.status)))))
-        : '')
+        : null,
+      requests.length ? el('section', {}, el('h2', {}, 'Recently requested'), requestsList(requests)) : null].filter(Boolean))
   })
 }

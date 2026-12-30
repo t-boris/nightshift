@@ -2,17 +2,22 @@
 import { newId } from '../shared/protocol.mjs'
 import { transaction } from './db.mjs'
 import { HttpError } from './errors.mjs'
+import { ownedProject } from './projects.mjs'
 
-const SCOPES = ['task', 'run', 'day', 'project']
+// `project` is one repository folder, as it always was; `project_total` is every repository of one project together.
+const SCOPES = ['task', 'run', 'day', 'project', 'project_total']
+const WORDS = { project: 'folder', project_total: 'project' }
 const METRICS = { usd: 'USD', tokens: 'tokens', requests: 'requests', seconds: 'seconds', repairs: 'repair attempts' }
 const WARN_AT = 0.8
 
-export const describe = budget => `${budget.scope} limit of ${Number(budget.amount)} ${METRICS[budget.metric]}`
+export const describe = budget => `${WORDS[budget.scope] ?? budget.scope} limit of ${Number(budget.amount)} ${METRICS[budget.metric]}`
 
 const bucketOf = (budget, task) => ({
   task: task.id,
   run: task.run_id,
+  // One repository, or every repository of one project together; a task without a project has no project bucket.
   project: task.repository_id,
+  project_total: task.project_id,
   day: new Date().toISOString().slice(0, 10)
 })[budget.scope]
 
@@ -109,10 +114,12 @@ export async function createBudget (pool, accountId, input = {}) {
   if (!Number.isFinite(perStep) || perStep < 0 || (input.metric !== 'repairs' && (input.perStep ?? '') === '')) {
     throw new HttpError(400, 'Say how much to hold for one step')
   }
+  // A limit names a project of its own, or none to count each project on its own.
+  const scopeKey = input.scope === 'project_total' ? await ownedProject(pool, accountId, input.scopeKey || undefined) : input.scopeKey || null
   const id = newId('bud')
   await pool.query(
     `INSERT INTO budget (id, account_id, scope, scope_key, metric, amount, per_step) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-    [id, accountId, input.scope, input.scopeKey || null, input.metric, amount, perStep])
+    [id, accountId, input.scope, scopeKey, input.metric, amount, perStep])
   return { id }
 }
 
