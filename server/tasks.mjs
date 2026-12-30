@@ -3,7 +3,7 @@ import { canonical, newId, sha256 } from '../shared/protocol.mjs'
 import { transaction } from './db.mjs'
 import { HttpError } from './errors.mjs'
 import { assessRisk } from './risk.mjs'
-import { PRIORITIES } from './scheduler.mjs'
+import { lockDevice, PRIORITIES } from './scheduler.mjs'
 import { conciergeMode } from './agents.mjs'
 
 const text = (value, name, max) => {
@@ -20,12 +20,24 @@ const agentId = value => {
 
 /** Append one command to the device outbox inside the caller's transaction. */
 export async function appendCommand (db, deviceId, attemptId, body) {
+  // This takes the computer's row, so a caller holds the computer's lock BEFORE any task or request it locked: lockDevice,
+  // then the task (or the repository), then the approval. An ingest and the tick of the managers keep that order; a writer
+  // that locks a task first and writes a command last can wait for one that holds the computer and wants the task.
   const { rows } = await db.query(
     'UPDATE device SET next_command_seq = next_command_seq + 1 WHERE id = $1 RETURNING next_command_seq - 1 AS seq',
     [deviceId])
   const id = newId('cmd')
   await db.query('INSERT INTO command (device_id, seq, id, attempt_id, body) VALUES ($1,$2,$3,$4,$5)',
     [deviceId, rows[0].seq, id, attemptId, body])
+}
+
+/** Lock the computer that works on a task, before the task is locked. Does nothing for a task that nobody works on. */
+export async function lockComputerOf (db, taskId, accountId) {
+  const { rows: [open] } = await db.query(
+    `SELECT a.device_id FROM attempt a JOIN task t ON t.id = a.task_id WHERE t.id = $1 AND t.account_id = $2 AND a.state = 'open'`,
+    [taskId, accountId])
+  if (open) await lockDevice(db, open.device_id)
+  return open?.device_id ?? null
 }
 
 const priorityOf = value => {
@@ -234,6 +246,7 @@ export async function followUp (pool, accountId, taskId, requestKey, input) {
 
 export async function cancelTask (pool, accountId, taskId) {
   return transaction(pool, async db => {
+    const locked = await lockComputerOf(db, taskId, accountId)
     const { rows: [task] } = await db.query('SELECT status FROM task WHERE id = $1 AND account_id = $2 FOR UPDATE',
       [taskId, accountId])
     if (!task) throw new HttpError(404, 'Unknown task')
@@ -246,6 +259,9 @@ export async function cancelTask (pool, accountId, taskId) {
     if (task.status !== 'assigned' && task.status !== 'running') throw new HttpError(409, `The task is already ${task.status}`)
     const { rows: [attempt] } = await db.query(
       `SELECT id, device_id, generation FROM attempt WHERE task_id = $1 AND state = 'open'`, [taskId])
+    // The task was started, or moved to another computer, between the lookup and the lock. Taking that computer now would be the
+    // wrong order, so ask again.
+    if (attempt.device_id !== locked) throw new HttpError(409, 'The task changed while it was being cancelled. Try again')
     await db.query(`UPDATE task SET status = 'cancelling', status_reason = 'Waiting for the executor to confirm the stop',
       cancel_requested_at = now(), updated_at = now() WHERE id = $1`, [taskId])
     await db.query(`UPDATE approval SET status = 'expired' WHERE attempt_id = $1 AND status = 'pending'`, [attempt.id])
@@ -268,6 +284,13 @@ function answersTo (detail, answers) {
 export async function answerApproval (pool, accountId, approvalId, { decision, revision, answers, always } = {}) {
   if (decision !== 'accept' && decision !== 'decline') throw new HttpError(400, 'Decision must be accept or decline')
   return transaction(pool, async db => {
+    // The computer first, then the request: the order of an ingest and of the managers' tick. Answering writes a command
+    // for the computer, so taking the request first lets this answer and a tick wait for each other until Postgres ends one.
+    const { rows: [owned] } = await db.query(
+      `SELECT t.device_id FROM approval a JOIN attempt t ON t.id = a.attempt_id JOIN task k ON k.id = t.task_id
+       WHERE a.id = $1 AND k.account_id = $2`, [approvalId, accountId])
+    if (!owned) throw new HttpError(404, 'Unknown approval')
+    await lockDevice(db, owned.device_id)
     const { rows: [approval] } = await db.query(
       `SELECT a.*, t.generation AS attempt_generation, t.device_id, t.state, t.lease_expires_at > now() AS leased,
               k.status AS task_status, d.revoked_at

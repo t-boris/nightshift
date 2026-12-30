@@ -5,7 +5,7 @@ import { blockReason } from '../shared/agents.mjs'
 import { newId, sha256 } from '../shared/protocol.mjs'
 import { transaction } from './db.mjs'
 import { HttpError } from './errors.mjs'
-import { appendCommand, FINISHED, insertTask, queueAttempt } from './tasks.mjs'
+import { appendCommand, FINISHED, insertTask, lockComputerOf, queueAttempt } from './tasks.mjs'
 
 const words = value => {
   const text = typeof value === 'string' ? value.trim() : ''
@@ -26,6 +26,7 @@ export async function deliver (db, taskId, text) {
 export async function say (pool, accountId, taskId, input) {
   const text = words(input?.text)
   return transaction(pool, async db => {
+    await lockComputerOf(db, taskId, accountId)
     const { rows: [task] } = await db.query('SELECT id FROM task WHERE id = $1 AND account_id = $2 FOR UPDATE',
       [taskId, accountId])
     if (!task) throw new HttpError(404, 'Unknown task')
@@ -62,6 +63,8 @@ export async function talk (pool, accountId, deviceId, requestKey, input) {
   if (manager && !chosen.permission) chosen.permission = 'auto'
   if (manager && !input?.fresh) throw new HttpError(400, 'A manager is launched, not continued from here: name the conversation to continue')
   return transaction(pool, async db => {
+    // The computer first: a message to a running agent writes a command for it (see appendCommand).
+    await db.query('SELECT id FROM device WHERE id = $1 AND account_id = $2 AND revoked_at IS NULL FOR UPDATE', [deviceId, accountId])
     const { rows: [desk] } = await db.query(
       `SELECT r.id, d.concierge_settings AS settings, d.agents, d.name AS computer FROM repository r JOIN device d ON d.id = r.device_id
        WHERE d.id = $1 AND d.account_id = $2 AND d.revoked_at IS NULL AND r.kind = 'concierge' AND r.removed_at IS NULL
