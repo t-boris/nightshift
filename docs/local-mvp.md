@@ -60,6 +60,14 @@ A crescent appears in the menu bar. The first start opens **Settings**:
 
 The menu shows the state and offers **Start** or **Stop executor**, **Pause new work**, **Open Cockpit** and **Settings…**. Pausing lets a running task finish and keeps new ones waiting. Settings also lists the installed Codex and the task worktrees kept on the computer, with **Remove** for finished ones.
 
+**Working now** is the same control centre as on the site, for this computer: the measurements, a card for every agent
+working here (agent, model, mode, skills, how long it has run, its last lines), icons to stop one or open it as a terminal
+that fills the window (Escape goes back), and a field to tell it something. The microphone next to a field listens with
+this computer's own microphone and writes what it heard with the local speech model (`record model`) into the field to
+read before sending; nothing is queued or sent to the site, and the sound is erased. The first time, macOS asks to allow
+the microphone for the app NightShift was started from. Launching an agent stays on the site (Computers, plus icon). From
+a terminal: `npm run executor -- dictate start`, then `dictate stop` prints the words.
+
 The app is a shell over the command-line program below and shares its state in `~/.nightshift`, so you can mix both. The executor keeps running when you quit the menu app; stop it from the menu first if you want it off. The build is unsigned and for this computer only.
 
 ## Pair from the command line

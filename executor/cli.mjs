@@ -13,10 +13,12 @@ import { conciergeOn, desk, fullAccessOf, setConcierge, setFullAccess } from './
 import * as live from './live.mjs'
 import * as model from './model.mjs'
 import * as recordings from './recordings.mjs'
+import { dictating, startDictation, stopDictation } from './dictation.mjs'
 import { callService, ExecutorClient, pauseFile, repositoryId } from './client.mjs'
 import { serveMcp } from './mcp.mjs'
 import { git, inspectRepository, removeWorktree } from './git.mjs'
 import { githubRepository } from './ci.mjs'
+import { measure } from './stats.mjs'
 import { acquireLock, ensureHome, readJson, runningPid, writeJson } from './state.mjs'
 import { destinationsOf, exclude, reconcile, setWorkspace, workspaceOf } from './workspace.mjs'
 
@@ -34,7 +36,8 @@ const USAGE = `Usage: npm run executor -- <command>
   concierge on | off | status                 Allow or forbid the agent that looks after this computer
   concierge full-access <agent> on | off      Let an agent be run here without asking for anything
   concierge settings [json]                   Show or change the concierge's agent, models, modes and rules
-  live list | log | stop <attempt> | say <attempt> <text>  Follow the agents working now
+  dictate start | stop | state                                 Speak into this computer's microphone and get text
+  live list | overview | log | stop <attempt> | say <attempt> <text>  Follow the agents working now
   repo list                                   Show permitted repositories
   repo remove <path>                          Withdraw permission
   start                                       Run the executor in this terminal
@@ -441,8 +444,24 @@ const commands = {
       : 'The concierge is off')
   },
 
+  // The words come out on the screen and nowhere else: nothing is queued or sent to the site.
+  async dictate ([action]) {
+    if (action === 'start') {
+      await startDictation(home)
+      return console.log('Listening')
+    }
+    if (action === 'stop') return console.log(await stopDictation(home))
+    if (action === 'state') return console.log(JSON.stringify({ listening: Boolean(dictating(home)) }))
+    throw new Error(USAGE)
+  },
+
   async live ([action = 'list', attempt, ...words]) {
     if (action === 'log') return console.log(JSON.stringify(live.read(home, String(attempt))))
+    // What the menu app shows as a control centre: the measurements and every agent with its last lines.
+    if (action === 'overview') {
+      const agents = runningPid(home) ? readJson(files.status, {}).running ?? [] : []
+      return console.log(JSON.stringify({ stats: await measure(home), agents: agents.map(a => ({ ...a, tail: live.tail(home, a.attempt) })) }))
+    }
     if (action === 'say') {
       if (!runningPid(home)) throw new Error('The executor is not running')
       if (!attempt || !words.join(' ').trim()) throw new Error(USAGE)

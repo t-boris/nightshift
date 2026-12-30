@@ -92,7 +92,7 @@ export async function addFile (home, path, space, title) {
 }
 
 /** The program that records. On macOS it is compiled from the source beside this file when first needed. */
-async function captureProgram (home) {
+export async function captureProgram (home) {
   if (process.env.NIGHTSHIFT_CAPTURE_BIN) return process.env.NIGHTSHIFT_CAPTURE_BIN
   if (process.platform !== 'darwin') throw new Error('Recording is available on macOS only. Add a file instead')
   const source = fileURLToPath(new URL('./capture/capture.swift', import.meta.url))

@@ -26,6 +26,12 @@ export function read (home, attempt) {
   return lines.slice(from).map(line => JSON.parse(line))
 }
 
+/** The last few things an agent said or did, for its card. */
+export function tail (home, attempt, count = 3) {
+  return read(home, attempt).filter(step => step.kind === 'progress' && step.data?.text)
+    .slice(-count).map(({ data }) => data.type === 'command' ? `$ ${data.text}` : data.text)
+}
+
 /** Something for the running executor to pass on: words for an agent, or the order to stop it. */
 export function leave (home, attempt, message) {
   mkdirSync(inbox(home), { recursive: true, mode: 0o700 })

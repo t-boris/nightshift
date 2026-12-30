@@ -71,18 +71,18 @@
     </form>
   </section>
       </div>
-      <div class="page" data-page="live" hidden>
-  <section>
-    <h2>Working now</h2>
-    <p class="hint">The agents working on this computer. Choose one to follow it and to tell it something.</p>
-    <ul id="live"></ul>
-  </section>
+      <div class="page wide" data-page="live" hidden>
+  <div id="live-centre">
+    <div id="live-tiles" class="tiles"></div>
+    <div id="live-cards" class="cards"></div>
+    <p id="live-empty" class="hint" hidden>No agent is working on this computer. Launch one on the site under Computers, with the plus icon.</p>
+  </div>
   <section id="live-talk" hidden>
-    <h2 id="live-title"></h2>
+    <div class="head"><h2 id="live-title"></h2><span id="live-tools"></span></div>
     <div id="live-log" class="terminal"></div>
-    <form id="live-say">
-      <label>Say to this agent <input id="live-text" maxlength="4000" autocomplete="off" required></label>
-      <div class="actions"><button>Send</button><button type="button" id="live-stop" class="plain danger">Stop agent</button></div>
+    <form id="live-say" class="say">
+      <textarea id="live-text" rows="1" maxlength="4000" aria-label="Say to this agent" placeholder="Tell it something…"></textarea>
+      <span id="live-buttons"></span>
     </form>
   </section>
       </div>
@@ -148,7 +148,7 @@
     </main>
   </div>
   <footer id="status-bar"><small id="home"></small></footer>
-  <script src="app.js"></script>
+  <script type="module" src="app.js"></script>
   <script type="module" src="shell.js"></script>
 </body>
 </html>
