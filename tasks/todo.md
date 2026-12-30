@@ -1219,63 +1219,49 @@ Limits of this environment (not product errors):
 
 ## P2.01 · F86 · Access decided in one place and who did each change (2026-12-30)
 
-Branch `feat/one-place-for-access-checks-and-who-did`, [PR #78](https://github.com/t-boris/nightshift/pull/78) (open, not merged), code at `149b0b5` (`122ff9e` the implementation, `149b0b5` the
-start-order fix found in the acceptance). Evidence outside the repository in `~/nightshift-p2-stage1/evidence/F86/`.
-Supervisor decisions of this step: migration 028 with author columns and an `activity` table is approved; the author
-is decided by the server, old rows get no author; a change and its history are written atomically; no secrets in the
-details; `GET /api/activity` only for the acceptance, with the object's own access checked first; no audit screen.
+Branch `feat/one-place-for-access-checks-and-who-did`, [PR #78](https://github.com/t-boris/nightshift/pull/78), final code revision `769deeee1629` (`122ff9e` initial implementation, `149b0b5` start-order fix, `d458ab6` independent review & security fixes, `769deee` BUG-014 fix). Evidence outside the repository in `~/nightshift-p2-stage1/evidence/F86/769deeee1629/` (plus red runs in `~/nightshift-p2-stage1/evidence/F86/red/`).
+Supervisor decisions: migration 028 amended in place before merge (verified never applied to any permanent DB, 027→028 upgrade and `62df3b8` compatibility verified); author decided by server, old rows get NULL; change and history written atomically with no secrets; `GET /api/activity` for acceptance with object access check first; no audit screen; foreign `PUT /api/push` returns 404; З4 closed with 404 for foreign executor IDs while keeping 409 for own conflicts; BUG-014 fixed in PR #78 in a separate commit.
 
 ### What was built
 
-- [x] `server/access.mjs`: one decision `check(db, who, action, kind, ids)` for 24 kinds of things. A foreign id and a
-  missing id get the same 404 body (`Unknown <word>`); a pairing request is a capability while it is open.
-- [x] `server/router.mjs`: every route is a row `route(method, path, access, handler)` that names the kind of each id in
-  the path, the query and the body, or says why it touches only the caller's own data. `table()` refuses an undeclared
-  route, so the service does not start with one. Ids in the path are checked before the body is read, ids in the body
-  before the handler. `requireSession` is called in one place only (`signedInRequest`).
-- [x] 108 routes of a person and the 4 MCP routes of a computer in two tables (`evidence/F86/149b0b52b5f4/access-table.md`
-  lists each one with what it reaches).
-- [x] Migration `028_who_did_it.sql` (additive): the account of an answer, a call notice answer, a review, a gate
-  decision, a note and its decision, a work item move, a source and a proposal; the `activity` table with the actor
-  (`person` with an account, `computer` with a device) for limits, priority, cancel, revoke, budgets, projects and their
-  settings, repositories moved between projects, workflows, discovery spaces and decisions. Each is written in the
-  transaction of the change.
-- [x] `GET /api/activity?subject=…&id=…`: the history of one object after the object's own access check.
-- [x] `149b0b5`: the channel and the HTTP server start only after both tables are accepted, so a refused start ends.
-
-Behaviour that changed on purpose (all were refusals already, now the one "not found"): `GET /api/tasks/:id/output` of
-another account 200 with an empty list → 404; `POST /api/tasks/:id/priority`, `/review`, `/api/computers/:id/voice`,
-`/api/discoveries/:id/notes`, `POST /api/tasks` and `/api/items` with a foreign repository 400 → 404;
-`POST /api/computers/:id/concierge` 409 → 404; a foreign `?project=` on proposals and workflows, a foreign manager project
-and a foreign `deviceId` of a project → 404 instead of an empty list or 400; MCP `nightshift_submit_task` with a foreign
-repository "does not permit" → "Unknown repository". Six existing tests were changed to expect the stricter answer.
+- [x] `server/access.mjs`: one decision `check(db, who, action, kind, ids)` for 26 kinds of things (`pushSubscription` and `rate` added; `Object.hasOwn` guards against prototype keys). Supports `read`, `change`, `claim` (`PUT /api/push`: unclaimed or caller's own, foreign → 404), and `history` (owner reads deleted project and discarded voice history; foreign/missing → identical 404). `ON_COMPUTER` enforces one uniform policy across all 4 MCP operations (`removed_at IS NULL AND kind = 'git' AND revoked_at IS NULL` and `mode <> 'concierge'`).
+- [x] `server/router.mjs`: every signed-in route (108) and computer MCP route (4) declares checked IDs (`path`, `query`, `body`), plain non-ID inputs (`queryFields`, `fields`), and optional `action` or `own` reason. `table()` refuses undeclared routes and refuses ID-like names (`id`, `endpoint`, `*Id`, `remove*`, kind names) in plain fields. `pickBody` and `pickSearch` strip every undeclared field before handlers run. `requireSession` is called in one place only (`signedInRequest`).
+- [x] `server/app.mjs`, `server/auth.mjs`, `server/callnotice.mjs`, `server/tasks.mjs`: active-device checks are serialized with `FOR SHARE`/`FOR UPDATE` device row locks inside MCP, call-notice, token, repository, recording, and file transactions; `revokeDevice` also expires open `call_notice` rows; `pendingPairing` re-checks `account_id` against concurrent approval; `403` / `CLOSE_REVOKED` preserved.
+- [x] Migration `028_who_did_it.sql` (additive, no backfill): nullable author columns on `approval`, `call_notice`, `review`, `run_step`, `work_note`, `work_event`, `source`, `candidate`, `task` (`author_account`, `author_device`), `task_message`, `work_item`, `criterion`, `passage` (`edited_account`), `call_share`, `workflow`, `run`; append-only `activity` table with `actor IN ('person', 'computer', 'system')` written atomically across every person and computer mutation (15 subjects) with safe metadata only and `system` for automatic workflow cancellations.
+- [x] `web/computers.js` (`769deee`, `BUG-014`): filtered falsy `pairingPanel()` out of native `replaceChildren` on the Computers rail, plus a static regression test across all `web/*.js` in `test/outage.test.mjs`.
 
 ### Acceptance item → test → live run
 
 | Item | Automatic test (red first, then green) | Live run |
 | --- | --- | --- |
-| REQ-001.1 every signed-in route with another account's ids → "not found" | `test/access.test.mjs` "every route of a person answers not found …": all 119 probes (each id of each route with the other account's id while the other ids are the caller's own, and with a missing id) give 404 with the same body, the database fingerprint does not change, every kind is covered; "the lists of a person show nothing of another account"; "a computer reaches only its own folders …" for the 4 MCP tools; red: `red/access-without-checks.txt` 81 of 119 probes wrong with the checks taken out | stand smoke 59/59 on `122ff9e` and on `149b0b5`: 90 requests of `b` and `c` with the ids of `a` all 404, MCP submit with a foreign repository "not found"; base revision `62df3b8` had 8 non-404 refusals |
-| REQ-001.2 a route added without the check fails that test | "every route declares what it reaches …" (each kind of missing declaration named), "a route added to the service without a declaration stops it from starting, and the start ends" (the real service loaded with one undeclared route), "a session is turned into an account in one place only" (a route written by hand outside the table); red: `red/route-without-declaration-122ff9e.txt`, `red/refused-start-keeps-process-122ff9e.txt`, `red/route-by-hand-outside-router.txt` | — (the service refuses to start; shown by the tests) |
-| REQ-001.3 the history of an answer, a review, a limit and a project setting shows the account | `test/authorship.test.mjs` 7 tests: answer, "Always allow" rule with no person, review, note, its answer, item moves, gate, limits from the site and from `nightshift limits`, budget, project and its settings, 404 for another account's history, atomicity (a history that cannot be written stops the change: 503, nothing changed), no secrets in details; red: `red/authorship-before-implementation.txt` 0 of 7 | browser on `122ff9e` as `a`: question answered and command allowed (`answered_account` of Stand A), review approved (`reviewer_account`), limit of L1 from the site (person, Stand A) and from the computer (computer, Stand L1), Alpha settings (person, Stand A); `browser/README.md`, PNG 01–05 |
-| REQ-001.4 nothing the owner sees changes, the suite passes | `npm test` 258/258 on `149b0b5` (257/257 on `122ff9e`) | browser at 659 px in Classic Dark and Light, reload in the middle, link of m1 cut and restored with a question waiting, no console messages, no new screen; short check on `149b0b5`: live update through the moved channel, link of m2 cut and restored |
-| Pass | the three tests above | smoke and browser runs above |
+| REQ-001.1 every signed-in route with another account's ids → "not found" | `test/access.test.mjs`: generic signed-in walker (all 108 routes, all 26 kinds, 404 identical to missing, DB fingerprint unchanged), lists leak check, generic MCP computer walker (all 4 routes), Sec 1 push protection, З1/Sec 2 `PATCH /api/items/:item` `removeCriterion` atomic rollback, Sec 3 MCP withdrawn repo & concierge, Sec 4 deterministic revocation barrier (5 operations), З4 `/api/executor/*` foreign 404 / own 409, М1 `scope: 'constructor'`, repeated query params, mixed arrays, concurrent pairing; red: `red/access-without-checks.txt`, `red/review-fixes-red.txt` | stand smoke 59/59 on `769deeee1629` (0 known differences): 90 requests of `b` and `c` with `a`'s IDs all 404, 11 lists clean, MCP foreign submit/read/cancel "not found", revoked computer 403 and stops; browser as `c` confirmed 404 on `a`'s live project, deleted project, device, and task history |
+| REQ-001.2 a route added without the check fails that test | `test/access.test.mjs`: `problems()` / `table()` rejects missing declarations, ID-like plain fields, false `own`; loader test proves real service refuses to start with an undeclared route and exits cleanly; loader test proves removing `removeCriterion` from declaration strips it before handler runs; `requireSession` single-caller guard; red: `red/route-without-declaration-122ff9e.txt`, `red/refused-start-keeps-process-122ff9e.txt`, `red/route-by-hand-outside-router.txt`, `red/review-fixes-red.txt` | — (enforced at service start and router boundary; verified by automated tests) |
+| REQ-001.3 the history of an answer, a review, a limit and a project setting shows the account | `test/authorship.test.mjs` (11 tests): answer, one-time vs Always allow (`allow_rule_add`, repeat, auto-apply `rule`/`null`, exact DB removal counts, rollback), review, work item/note/move/gate, limits (site & computer CLI), budgets, projects (incl. deleted project history З3), all З2/З5/М2 mutations (task site vs MCP, follow-up/say/refresh/merge/ci/cancel, workflow CRUD/import/copy/library/publish/unpublish/remove, discovery/share/passage/candidate/promote with agent `author_account = null`, call_notice site vs computer, expense, subscription, rate, voice, executor repos), atomicity rollbacks, no secrets, 027→028 populated upgrade; `test/orchestration.test.mjs` (manual vs automatic workflow stop/parallel cancel `system` actor); red: `red/authorship-before-implementation.txt`, `red/review-fixes-red.txt` | browser on `769deeee1629` as `a`: Task #9 question answered `"Blue"` (`answered_account` Stand A), Task #1 review approved (`reviewer_account` & `activity` Stand A), L1 limit changed on site (`person` Stand A, `slots: 2`) and via CLI (`computer` Stand L1, `slots: 3`), Alpha colour & settings saved (`person` Stand A), deleted project history `[create, change, remove]` readable by Stand A and 404 to Stand C |
+| REQ-001.4 nothing the owner sees changes, the suite passes | Full `npm test`: **270/270 passed** on `769deeee1629` (`evidence/F86/769deeee1629/npm-test.txt`); `62df3b8` compatibility on 028 schema verified (7/7 checks + health 200); `test/outage.test.mjs` BUG-014 regression | MarkView Browser on `769deeee1629`: desktop 1411 px and phone layout 739 px, Classic Dark and Classic Light, reload mid-task, M1 link down/up (offline banner & recovery), wrong-password error feedback, empty state as `c`, BUG-014 verified fixed in populated & empty lists, 0 console messages, 9 PNGs in `evidence/F86/769deeee1629/browser/` |
+| Pass | All tests above | Smoke 59/59 + browser pass above |
 
-Revocation kept: `test/access.test.mjs` "a revoked computer stops on the refusal of its transport …" (another account
-gets "Unknown computer" and the computer stays online; after the owner revokes: the executor stops with its message,
-`pairing.json` says revoked, `nightshift mcp` refuses, the credential gets 403, nothing changes); stand smoke section 9.
+### Closure of independent review and security review findings
 
-### Boundaries
+| Finding | Source | Resolution | Regression test |
+| --- | --- | --- | --- |
+| З1 & Sec 2: `PATCH /api/items/:item` skipped `removeCriterion`, partial save | Review 1 & 2 | Declared `removeCriterion: 'criterion'`, checked `rowCount` (`removed_at IS NULL`) inside tx so wrong/foreign/other-item criterion rolls back whole PATCH with 404 | `test/access.test.mjs` (`З1 & Sec 2`) |
+| З2 & З5: Missing authors/history on remaining mutations & test coverage gaps | Review 1 | Amended `028_who_did_it.sql` with nullable author columns (`task`, `task_message`, `work_item`, `criterion`, `passage`, `call_share`, `workflow`, `run`); added atomic `activity` recording across all 15 subjects (no secrets) | `test/authorship.test.mjs` (`З2, З5 & М2`, atomicity & no-secrets) |
+| З3: Deleted project history returned 404 to owner | Review 1 | Added `history` action in `server/access.mjs` checking `activity` ownership for deleted objects while keeping 404 for foreign/missing | `test/authorship.test.mjs` (`З3`) |
+| З4: `/api/executor/recordings` (403) and `/repositories` (409) revealed foreign IDs | Review 1 | Return 404 on cross-account ID collision; preserve 409 for own-account conflicts | `test/access.test.mjs` (`З4`) |
+| М1: Prototype lookup in `SCOPE_KINDS` / `GROUPS` / `METRICS` / `OWNERS` | Review 1 | Switched to `Object.hasOwn` guards; `scope: 'constructor'` returns 400 | `test/access.test.mjs` (`М1`) |
+| М2: `promote` attributed agent-origin candidate notes to promoter | Review 1 | Preserved `work_note.author_account = null` for `origin === 'agent'` while recording promoter in `activity` | `test/authorship.test.mjs` (`З2, З5 & М2`) |
+| Sec 1: `PUT /api/push` could reassign another account's push subscription | Review 2 | Atomic `ON CONFLICT ... WHERE account_id = EXCLUDED.account_id` (404 on foreign) + `pushSubscription` kind in `access.mjs` (`claim`/`change`) | `test/access.test.mjs` (`Sec 1`) |
+| Sec 3: MCP read/cancelled tasks in withdrawn folders & concierge | Review 2 | Unified `ON_COMPUTER` SQL (`removed_at IS NULL AND kind = 'git' AND revoked_at IS NULL AND mode <> 'concierge'`) | `test/access.test.mjs` (`Sec 3`) |
+| Sec 4: Revocation during body read raced past MCP & call-notice handlers | Review 2 | Serialized `FOR SHARE`/`FOR UPDATE` active-device locks inside MCP & call-notice txs, post-body `requireActiveDevice`, `revokeDevice` expires open `call_notice` | `test/access.test.mjs` (`Sec 4` deterministic barrier) |
+| Sec 5: Automatic workflow cancellation blamed owner in `activity` | Review 2 | Added `system` actor to `activity`, required explicit `by` on `cancelTask`, passed `system('workflow')` from `advance` | `test/orchestration.test.mjs` (manual vs budget & parallel-sibling auto-cancel) |
+| Sec 6: History did not separate one-time approval from Always allow; wrong removal count | Review 2 | Record `allow_rule_add` (no command text, idempotent on repeat, atomic rollback) and exact DB `{ before, after, removed }` counts on removal | `test/authorship.test.mjs` (`Sec 6`) |
+| Sec 7: Walker missed incomplete declarations & false `own` | Review 2 | `pickBody`/`pickSearch` strip all undeclared inputs; `problems()` rejects ID-like plain fields; independent inventory check & generic MCP route walker | `test/access.test.mjs` (`Sec 7`) |
+| Sec extra: 027→028 upgrade, repeated params, mixed arrays, concurrent pairing | Review 2 | `pendingPairing` filters `account_id IS NULL OR account_id = $2`; full tests added | `test/access.test.mjs`, `test/authorship.test.mjs` |
+| BUG-014: Computers rail printed `"null"` under `Add a computer` | Baseline / Supervisor | Filtered falsy elements before `replaceChildren` in `web/computers.js`; verified in Dark & Light, wide & narrow, populated & empty | `test/outage.test.mjs` (`BUG-014`) + PNGs 02, 03, 09 |
 
-- No audit screen (supervisor). Expenses and subscriptions are not in `activity`; the device protocol routes other than
-  MCP stay checked by the device id of the credential, as before.
-- Members, roles and guests are not there yet: the cases of a member of the same project (F05), a removed member (F07)
-  and a guest on a lent computer (F23) are for those cards.
-- Found on the way, not part of F86: BUG-015 (BusyBox `ps` on the Linux executor).
+### Boundaries and limits
 
-### Review
-
-- npm test 258/258 on `149b0b5`; stand smoke 59/59 on `122ff9e` and `149b0b5`; full browser pass on `122ff9e`, short
-  check on `149b0b5`. Red runs kept for every new test.
-- The acceptance found one defect of this card: a refused start kept the process alive. Fixed in `149b0b5` with a test
-  that was red before the fix.
-- The independent review and the security review of the diff are the next Cockpit steps; the PR stays open until then.
+- No audit screen (supervisor). Members, roles, removed members, and guests are covered by F05, F07, and F23.
+- Narrowest MarkView browser width checked: 739 px (phone layout `max-width: 800px` active); 390 px and a real phone remain unchecked.
+- Stand executors are macOS processes on one Mac plus an Alpine Linux container (`l1`) with stand-in agents; physical second computers, Windows, real Linux systemd/reboot, and real agents are outside F86's stand scope.
+- `BUG-015` (BusyBox `ps` on Alpine) remains logged outside F86.

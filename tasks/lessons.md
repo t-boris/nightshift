@@ -339,3 +339,15 @@ person's computer", my own assumption, where the owner wanted the opposite.
   Found only by adding such a route by hand during the acceptance.
 - Rule: a check that refuses to start must run before anything that keeps the process alive (timers, sockets, servers),
   and its test must assert that the process ends by itself, not only that the error was raised.
+
+## Strip undeclared fields at the router boundary and guard upserts with owner checks (2026-12-30)
+
+- Pattern: the F86 independent review and security review caught two structural holes that a self-referential route
+  walker could not detect: `PATCH /api/items/:item` read an undeclared `body.removeCriterion`, and `PUT /api/push`
+  was marked `own` while its `ON CONFLICT (endpoint) DO UPDATE SET account_id = EXCLUDED.account_id` could reassign
+  another account's push subscription. Also, async body reading after `requireDevice` opened a revocation race window.
+- Rules: pass only explicitly declared `body`/`fields` and `query`/`queryFields` from the router to handlers (stripping
+  undeclared keys) and refuse ID-like names in plain fields; every `ON CONFLICT (...) DO UPDATE` on a shared key must
+  include a `WHERE table.account_id = EXCLUDED.account_id` ownership predicate; serialize device-revocation checks with
+  `FOR SHARE`/`FOR UPDATE` row locks inside the protected transaction; and require an explicit actor on mutating helpers
+  like `cancelTask` so automatic background paths never default to attributing work to a person.
