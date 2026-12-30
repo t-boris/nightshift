@@ -2,7 +2,7 @@
 type: bug
 id: BUG-001
 title: No "Always allow" on long commands, and a pop-up covers the same request
-status: in-progress
+status: done
 severity: high
 reporter: Boris Tsekinovsky
 created: 2026-12-30
