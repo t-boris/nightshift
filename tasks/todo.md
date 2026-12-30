@@ -391,8 +391,13 @@ Design (no new libraries, same architecture):
 
 Steps (one pull request, tests first, then the launch UI)
 - [x] 4a. Schema, routing, resolving, escalation, sweep; manager launch in `talk()`; the computer's folder and prompt
-- [x] 4a. Tests with a fake manager (test/manager.test.mjs, 11): answers a question, accepts/declines a command, escalates,
-      finishes silently, times out, is stopped, owner answers meanwhile, concierge requests never routed, one manager per project
+- [x] 4a. Tests with a fake manager (test/manager.test.mjs, 15): answers a question, accepts/declines a command, escalates,
+      finishes silently, times out, is stopped, owner answers meanwhile, concierge requests never routed, one manager per
+      project, conflicting decisions, a download goes to the owner, a burst of requests, no full access, destinations
 - [x] 4b. Launch form: Project manager role; cards "Manager · <project>", "asked the manager"; the terminal shows who
       answered; the inbox leaves out what the manager has (checked in real Chrome)
-- [ ] Docs, MarkView cards, release (schema 19), rebuilt Mac app, owner test list
+- [x] Independent review found that routing trusted `network`/`grantRoot` (only Codex sets them), a cross-computer lock
+      inversion in ingest, a destinations bypass, full access for managers and a starved sweep; all fixed (routing is read
+      from the command and files; delivery and decisions are applied by the tick; see `tasks/lessons.md`)
+- [x] Docs, MarkView card (done), release (PR #50, production 325e72a, schema 19), Mac app rebuilt and restarted
+- [ ] Owner test list: a manager on a real computer with a real Claude Code / Codex worker (not checked with real agents)
