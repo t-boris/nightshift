@@ -2,7 +2,7 @@
 type: bug
 id: BUG-010
 title: Sound kept on a computer is not erased when a voice session comes and goes unseen, or when the computer connects
-status: in-progress
+status: done
 severity: medium
 reporter: Boris Tsekinovsky
 created: 2026-12-30
