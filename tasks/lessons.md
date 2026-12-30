@@ -210,3 +210,25 @@ To catch a timing bug, add a debug line at both ends and keep the run that fails
 log and invisible in thirty passing ones. Do not narrow the run with a name filter: the other tests are part of the
 condition (the same file with only four tests never failed). Number of passes proves little; a drop from 3 of 12 to 0 of
 30 on the same load, together with a log that shows the mechanism, does.
+
+## A page of settings starts nothing, and a vague remark is read from the page itself (2026-12-30)
+
+The owner said that the settings of a project must be settings: nothing there may start a task, and "running now" and
+"task" must go. Neither label was on the Settings page. What was there: a Start menu with "New task" in the header, and on
+the Computers page a "New task" button and a count of working agents. I found them only by opening both pages in the
+headless browser and reading what a person sees.
+
+Rules: a page that configures (Settings, Computers of a project) holds no launcher of work and no live state of agents;
+work starts from the pages that work, and live state lives in Agents and Tasks. When a remark names labels that are not in
+the code, open the page the owner most likely means and look at it before changing anything, then say in the report which
+page was read and how. Check every page of a section, not only the one just edited: the same launcher was repeated in the
+shared header.
+
+## A reported error that does not reproduce (2026-12-30)
+
+The owner saw "Service unreachable. Showing the last saved view" inside Calls of a project and it went away after a page
+reload. The server answered fine and logged no failed request. The message is shown for every error that has no HTTP
+status, so a script error and a lost connection look the same. Order of work for such a report: server logs with status
+filters first (`vercel logs --status-code 5xx --since 2h`), then the same release in a separate git worktree with data of
+the same shape as the owner's (read-only SQL on the real database), then say plainly that it did not reproduce. The
+message should say what failed; that change needs the owner's approval, so it is proposed and not made.

@@ -137,7 +137,7 @@ export async function renderProjects () {
       el('div', { class: 'ws-grid' }, ...projects.map(p => projectCard(p, overview)),
         el('button', { class: 'ws-project-card add', onclick: () => { adding = true; ui.refresh() } },
           icon('plus', 22), el('span', {}, 'Add project'))),
-      el('p', { class: 'hint' }, 'Choose a project in the header, or Open it here, to see only its repositories, computers, agents, tasks and costs in every view.'),
+      el('p', { class: 'hint' }, 'Open a project to work inside it: its repositories, computers, agents, tasks, work items, workflows, calls and costs.'),
       unassigned.length
         ? el('section', {}, el('h2', {}, 'Repositories without a project'),
           el('ul', { class: 'item-list' }, unassigned.map(r => repositoryRow(r, projects))))

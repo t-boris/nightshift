@@ -141,21 +141,24 @@ function stepEditor (workflow, step) {
   }, 'Remove step'))
 }
 
-function workflowView (workflow, items) {
+/** At the top a workflow is a template that is edited. In a project it is chosen and run on a work item. */
+function workflowView (workflow, items, inProject) {
   const { el, act } = ui
   const ready = items.filter(i => ['ready', 'implementing'].includes(i.state))
   return [
     el('h2', {}, workflow.name, ' ', el('span', { class: 'badge' }, workflow.versions.length ? `published version ${workflow.versions[0].number}` : 'draft')),
     graph(workflow.draft.steps),
-    workflow.problems.length
+    !inProject && (workflow.problems.length
       ? el('ul', { class: 'error' }, workflow.problems.map(p => el('li', {}, p.message)))
-      : el('p', { class: 'hint' }, 'Every path is bounded and keeps its checks.'),
-    el('div', { class: 'actions' },
+      : el('p', { class: 'hint' }, 'Every path is bounded and keeps its checks.')),
+    !inProject && el('div', { class: 'actions' },
       el('button', { disabled: workflow.problems.length > 0, onclick: () => act(() => send(`/api/workflows/${workflow.id}/publish`)) }, 'Publish'),
       workflow.draft.steps.map(s => el('button', { class: 'plain', onclick: () => { editing = s.id; ui.refresh() } }, `Edit ${s.name}`)),
       el('button', { class: 'plain', onclick: () => { editing = 'new'; ui.refresh() } }, 'New step')),
-    editing && stepEditor(workflow, workflow.draft.steps.find(s => s.id === editing)),
-    workflow.versions.length > 0 && el('section', {}, el('h3', {}, 'Run a work item'),
+    !inProject && editing && stepEditor(workflow, workflow.draft.steps.find(s => s.id === editing)),
+    !inProject && el('p', { class: 'hint' }, 'A run is started from a project, on one of its work items.'),
+    inProject && !workflow.versions.length && el('p', { class: 'hint' }, 'This workflow is not published yet. Publish it under Workflows.'),
+    inProject && workflow.versions.length > 0 && el('section', {}, el('h3', {}, 'Run a work item'),
       ready.length
         ? form(`run-${workflow.id}`, 'Start run', [
           field('Work item', el('select', { name: 'workItemId' }, ready.map(i => el('option', { value: i.id }, `${i.kind} ${i.number}: ${i.title}`)))),
@@ -195,29 +198,35 @@ function runView (run) {
 export async function renderFlows () {
   const { el, api, draw } = ui
   const [{ workflows, runs }, listed] = await Promise.all([api('/api/workflows'), api('/api/items')])
-  const items = ui.overview().within(listed.items)
-  // Workflow definitions are shared. Runs and the items they can start on follow the project.
-  const shown = ui.overview().within(runs)
-  draw('flow-list', [workflows, shown, selected], () => {
+  const overview = ui.overview()
+  const inProject = Boolean(overview.project)
+  const items = overview.within(listed.items)
+  // Workflow definitions are shared. Inside a project: its runs, and the items they start on. At the top level a run
+  // can only be one of a repository that belongs to no project.
+  const shown = inProject ? overview.within(runs)
+    : runs.filter(r => !overview.everything.find(x => x.id === r.repository_id)?.project_id)
+  draw('flow-list', [workflows, shown, selected, inProject], () => {
     const row = (kind, id, text, badge) => el('li', { class: selected[kind] === id ? 'selected' : '' },
       el('button', { class: 'plain', onclick: () => { selected = { workflow: null, run: null, [kind]: id }; editing = null; ui.refresh() } }, text),
       badge && el('span', { class: 'badge' }, badge))
-    $('flow-list').replaceChildren(
-      el('h2', {}, 'Runs'),
-      el('ul', { class: 'item-list' }, shown.map(r => row('run', r.id, `${r.number}: ${r.item}`, r.awaits_owner ? 'needs you' : r.status))),
-      el('h2', {}, 'Workflows'),
+    $('flow-list').replaceChildren(...[
+      (inProject || shown.length > 0) && el('h2', {}, inProject ? 'Runs' : 'Runs outside projects'),
+      (inProject || shown.length > 0) && el('ul', { class: 'item-list' }, shown.map(r => row('run', r.id, `${r.number}: ${r.item}`, r.awaits_owner ? 'needs you' : r.status))),
+      inProject && !shown.length && el('p', { class: 'hint' }, 'No run in this project yet.'),
+      el('h2', {}, inProject ? 'Workflows to run' : 'Workflows'),
       el('ul', { class: 'item-list' }, workflows.map(w => row('workflow', w.id, w.name, w.version ? `v${w.version}` : 'draft'))),
-      form('new-workflow', 'Create', [
+      !workflows.length && el('p', { class: 'hint' }, inProject ? 'No workflow yet. Templates are made under Workflows at the top.' : 'No workflow yet.'),
+      !inProject && form('new-workflow', 'Create', [
         field('Name', el('input', { name: 'name', required: true, maxlength: 100 })),
         field('Start from', el('select', { name: 'from' }, el('option', { value: 'example' }, 'plan, implement, test, review, two approvals'), el('option', { value: 'empty' }, 'empty')))
       ], async ({ name, from }) => {
         const { id } = await send('/api/workflows', { name, definition: from === 'example' ? EXAMPLE : { steps: [] } })
         selected = { workflow: id, run: null }
-      }))
+      })].filter(Boolean))
   })
   const detail = selected.run ? await api(`/api/runs/${selected.run}`) : selected.workflow ? await api(`/api/workflows/${selected.workflow}`) : null
-  draw('flow-detail', [detail, editing, selected.workflow && items.map(i => [i.id, i.state])], () => {
-    $('flow-detail').replaceChildren(...(!detail ? [el('p', { class: 'hint' }, 'Select a run or a workflow.')]
-      : selected.run ? runView(detail) : workflowView(detail, items)))
+  draw('flow-detail', [detail, editing, inProject, selected.workflow && items.map(i => [i.id, i.state])], () => {
+    $('flow-detail').replaceChildren(...(!detail ? [el('p', { class: 'hint' }, inProject ? 'Select a run, or a workflow to run.' : 'Select a workflow.')]
+      : selected.run ? runView(detail) : workflowView(detail, items, inProject)))
   })
 }

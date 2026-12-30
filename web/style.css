@@ -171,13 +171,10 @@ tbody tr:hover, table tr:hover td { background: var(--bg-hover); }
 strong.code { font: 600 1.3rem var(--mono); letter-spacing: .15em; color: var(--bright); }
 
 /* Pages of one column */
-#usage > *, #spending > *, #health > * { max-width: 70rem; margin-left: auto; margin-right: auto; }
-#usage, #spending, #health { overflow: auto; }
+#usage > *, #spending > * { max-width: 70rem; margin-left: auto; margin-right: auto; }
+#usage, #spending { overflow: auto; }
 
-/* Projects: the picker of the header, the stage with the left list, the workspace */
-.picker { position: relative; margin: 0 4px 0 0; }
-#project { display: inline-flex; align-items: center; gap: 7px; max-width: 15rem; height: 28px; padding: 0 9px; border: 0; border-left: 3px solid var(--project, var(--accent)); border-radius: 7px; background: var(--bg-active); color: var(--bright); font-size: 12px; font-weight: 600; }
-#project .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Projects: the stage with the left list, the workspace */
 .menu { position: absolute; z-index: 40; top: calc(100% + 6px); left: 0; display: flex; flex-direction: column; min-width: 17rem; max-width: calc(100vw - 16px); padding: 5px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-side); box-shadow: 0 12px 36px rgb(0 0 0 / .5); }
 .menu hr { width: 100%; margin: 4px 0; border: 0; border-top: 1px solid var(--line); }
 .menu .row { display: flex; align-items: center; gap: 9px; width: 100%; padding: 7px 9px; border: 0; border-radius: 7px; background: none; color: var(--text); font-size: 12px; font-weight: 400; text-align: left; }
@@ -282,6 +279,7 @@ strong.code { font: 600 1.3rem var(--mono); letter-spacing: .15em; color: var(--
 .ws-list .g small { display: block; }
 .ws-list form { display: flex; align-items: center; gap: 6px; margin: 0; }
 .ws-list form input { width: 7rem; margin: 0; }
+.ws-list li select { flex: none; width: 11rem; margin: 0; }
 .ws-chip { flex: none; padding: 1px 7px; border-radius: 99px; background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--dim); font-size: 11px; white-space: nowrap; }
 .ws-chip.ok { color: var(--green); }
 .ws-chip.run { color: var(--blue); }
@@ -321,7 +319,7 @@ strong.code { font: 600 1.3rem var(--mono); letter-spacing: .15em; color: var(--
 .item-list li > div { flex: 1; min-width: 0; }
 .item-list li select { width: auto; margin: 0; }
 #usage > table { width: 100%; }
-#usage > section, #spending > section, #health > section, #account > section, #pair-approval > section, #login > * {
+#usage > section, #spending > section, #account > section, #pair-approval > section, #login > * {
   padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: color-mix(in srgb, var(--bg-side) 92%, transparent); overflow-x: auto;
 }
 #login, #account, #pair-approval { width: 100%; max-width: 34rem; margin: 0 auto; padding-top: 28px; }
@@ -361,7 +359,6 @@ strong.code { font: 600 1.3rem var(--mono); letter-spacing: .15em; color: var(--
 .waiting-item { margin-bottom: 10px; }
 .asked textarea { width: 100%; }
 
-@media (max-width: 560px) { #project { max-width: 7rem; } }
 
 /* Computers: a control centre. Computers, then the chosen one with all its agents, then one terminal */
 #computers { display: grid; grid-template-columns: 14rem minmax(0, 1fr); min-height: 0; overflow: hidden; }
@@ -558,3 +555,11 @@ strong.code { font: 600 1.3rem var(--mono); letter-spacing: .15em; color: var(--
   .cal-cell .cal-chip { display: inline-flex; padding: 1px; border: 0; background: none; font-size: 0; }
   .cal-cell .cal-chip i { width: 8px; height: 8px; }
 }
+
+/* Health, at the bottom of the page of a computer */
+.health-card { margin-top: 22px; padding-top: 14px; border-top: 1px solid var(--line); }
+.health-card h2 { margin: 0 0 8px; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); }
+.health-card p { margin: 4px 0; }
+.health-card ul { margin: 6px 0; padding-left: 18px; }
+/* The way back from a project to the list of projects */
+#project-nav a.back { margin-bottom: 8px; color: var(--dim); }

@@ -692,7 +692,7 @@ Order (each step released and tested with the owner before the next):
 - [ ] D. HTML results and sharing
 - [ ] E. Summary and the call as a dialogue
 
-## Stage 4f: the site's top level and the project as a place of its own (owner request, 2026-12-30; plan, not started)
+## Stage 4f: the site's top level and the project as a place of its own (owner request, 2026-12-30; 4f-1 built on branch feat/top-level-and-project-templates; 4f-2 (import/export, project templates) not started)
 
 Owner: the top bar mixes things of the whole account and things of a project, and the project is chosen "at the top".
 Inside a project it should look like MarkView with a folder open. Choosing a project belongs to Projects.
@@ -720,10 +720,11 @@ screens are borrowed by the workspace and filtered by its project; Health's card
 loses "start space". No server change expected except filters that exist already (`?project=`) and, for Discovery, a
 filter for calls without a project.
 
-- [ ] Plan agreed with the owner (mockup of the top bar and of the project rail)
-- [ ] Top bar, Projects, Tasks (all projects), Computers + Health
-- [ ] Project sections Work items and Workflows; runs started only there
-- [ ] Discovery outside projects only; Workflows templates only at the top
+- [x] Plan agreed with the owner (the owner's messages of 2026-12-30 settle the top bar and the rail; the HTML preview is in docs/features/top-level-of-the-site-and-the-project/preview)
+- [x] Top bar, Projects, Tasks (all projects), Computers + Health (headless pass: top bar, back link, health card; no errors)
+- [x] Project sections Work items and Workflows; runs started only there (top-level Workflows has no run form; runs outside projects are listed only when they exist)
+- [x] Discovery outside projects only (move to a project or start a project, no creation); Workflows templates only at the top
+- [x] Computers and Settings of a project only configure: no Start menu, no New task, no live agent count (owner's remark of 2026-12-30)
 - [ ] Workflows are shared: export a template as one file (versioned JSON: steps, gates, agents by role, limits; no ids of
       the account, no computers, no secrets, no run history) and import it from a file as a new template (validated by the
       same rules as a template made on the site; a name that exists gets a suffix; an unknown version or a field the site
