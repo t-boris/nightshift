@@ -290,3 +290,15 @@ person's computer", my own assumption, where the owner wanted the opposite.
   small and the same in the service, the executor and the page, and never put a host, a query or a driver message in it.
 - A new web module must be added to the map of served files (`COCKPIT` in `server/app.mjs`): an imported but unserved
   module leaves the whole page blank. `test/outage.test.mjs` fetches every module that `web/app.js` imports.
+
+## Open pages in the MarkView browser, not in Chrome
+
+- Pattern: I opened GitHub, Google Cloud and a local preview in Chrome; the owner asked why (2026-12-30).
+- Rule: every web page (the app under development, a provider's settings, a preview) is opened with the
+  `markview-browser` tools. Chrome only when the owner asks for it.
+
+## A provider already knows the name and the address
+
+- Pattern: the invitation form put name, email and password above "Create with Google", as if all were needed.
+- Rule: ask only for what the chosen way in needs. The invitation stands above both ways; the provider buttons come
+  next and need nothing else; name, email and password belong only to the password way.

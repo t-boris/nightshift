@@ -10,7 +10,7 @@ import { icon } from './icons.js'
 const KEY = 'nightshift.appearance'
 const ACCENTS = ['#4C8DFF', '#2BB5A6', '#4CAF50', '#E0B422', '#E6A15C', '#E5534B', '#E35D9B', '#9B7BE0']
 const SCENES = [...signal, ...dev, ...nature, ...science]
-const DEFAULTS = { theme: 'system', accent: null, backdrop: 'matrix', transparency: 30, widths: {} }
+const DEFAULTS = { theme: 'system', accent: null, backdrop: 'garden', transparency: 45, widths: {} }
 
 const $ = id => document.getElementById(id)
 const dark = matchMedia('(prefers-color-scheme: dark)')
