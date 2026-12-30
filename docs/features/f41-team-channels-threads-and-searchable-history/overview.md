@@ -1,7 +1,7 @@
 ---
 type: feature
 id: f41-team-channels-threads-and-searchable-history
-title: P2.04 · F41 Team channels, threads and searchable history
+title: P2.22 · F41 Discussion in the GitHub thread, with the manager
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-29
@@ -20,17 +20,27 @@ understanding:
   Acceptance Criteria: known
 schema: 1
 ui_change: yes
-priority: medium
-updated: 2026-12-29
+priority: high
+updated: 2026-12-30
 ---
 
-# P2.04 · F41 Team channels, threads and searchable history
+# P2.22 · F41 Discussion in the GitHub thread, with the manager
 
 ## Idea
 
-**Delivery**  P2.04 · Further development
+**Delivery**  P2.22 · Team platform · Stage 3 · GitHub is the backbone
 
-**Requires**  [F35](../f35-work-items-and-evidence-links/overview.md) · [F07](../f07-team-admission-and-voting/overview.md) · [F18](../f18-persistent-sessions-and-investigation-handoff/overview.md)
+**Requires**  [F38](../f38-github-and-jira-synchronization/overview.md) · [F35](../f35-work-items-and-evidence-links/overview.md) · [F18](../f18-persistent-sessions-and-investigation-handoff/overview.md)
+
+**Also needs**  [F90 Each member's own project manager](../each-member-s-own-project-manager/overview.md) · [F92 A change is delivered as a pull request](../a-change-is-delivered-as-a-pull-request/overview.md)
+
+**Build at this stage**  The discussion of a work item is the thread of its GitHub issue and pull request, shown on the item and written from it under the member's own name, so the team keeps one conversation. Writing `@manager` hands the message to that member's project manager, and its answer is posted to the thread, marked as the manager's. Search covers these threads together with messages to agents and notes. A project also has a plain notes thread of its own for what belongs to no issue.
+
+**Pass this stage**  Comment on an issue on GitHub: the comment appears on the work item. Answer from NightShift on a phone with the computers off: it is posted once when a computer returns, under your name. Ask the manager in the thread: its answer appears on GitHub, marked as written by an agent. Find the thread by a word.
+
+**Later**  Mentions with notifications, direct messages, calls inside NightShift, attachments.
+
+The full specification below was written before the product existed and spans multiple releases. Where it speaks of teams, roles or libraries in other words than the stage above, the stage above holds. Leave later criteria open when the stage passes.
 
 [Ordered backlog and stage checks](../../backlog.md)
 

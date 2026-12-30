@@ -1,7 +1,7 @@
 ---
 type: feature
 id: f34-versioned-project-templates
-title: P2.08 · F34 Versioned project templates
+title: P2.27 · F34 Project defaults and templates
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-29
@@ -21,16 +21,26 @@ understanding:
 schema: 1
 ui_change: yes
 priority: medium
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
-# P2.08 · F34 Versioned project templates
+# P2.27 · F34 Project defaults and templates
 
 ## Idea
 
-**Delivery**  P2.08 · Further development
+**Delivery**  P2.27 · Team platform · Stage 4 · Rules and quality of the work
 
-**Requires**  [F06](../f06-permission-templates-and-resource-boundaries/overview.md)
+**Requires**  [F53](../f53-visual-workflow-editor-and-graph-validation/overview.md) · [F57](../f57-compliance-rule-enforcement/overview.md)
+
+**Also needs**  [F82 Model, mode and skills for every task and workflow step](../model-mode-and-skills-for-every-task-and/overview.md)
+
+**Build at this stage**  A project gets defaults that every member's work starts from: the workflow its items run through, and the agent, model, mode, test command per system and skills offered when a task starts. Workflows can belong to a project, so the team edits and uses one process. "Save as template" stores the project's settings, rules file and limits as a named, numbered snapshot, and a new project can start from it.
+
+**Pass this stage**  Set defaults in project A: the task form and the manager form of each member show them, and a work item runs through the default workflow. Save A as a template and create B from it: the same defaults. Change a default while a run is going: the run keeps what it started with.
+
+**Later**  Applying a newer template to an existing project with a preview, custom item types and statuses.
+
+The full specification below was written before the product existed and spans multiple releases. Where it speaks of teams, roles or libraries in other words than the stage above, the stage above holds. Leave later criteria open when the stage passes.
 
 [Ordered backlog and stage checks](../../backlog.md)
 

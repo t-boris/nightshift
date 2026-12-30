@@ -1,7 +1,7 @@
 ---
 type: feature
 id: f78-end-to-end-f17-release-qualification
-title: P2.32 · F78 End-to-end F17 release qualification
+title: P2.09 · F78 Qualification on real computers and agents
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-29
@@ -20,17 +20,27 @@ understanding:
   Acceptance Criteria: known
 schema: 1
 ui_change: no
-priority: medium
-updated: 2026-12-29
+priority: critical
+updated: 2026-12-30
 ---
 
-# P2.32 · F78 End-to-end F17 release qualification
+# P2.09 · F78 Qualification on real computers and agents
 
 ## Idea
 
-**Delivery**  P2.32 · Further development
+**Delivery**  P2.09 · Team platform · Stage 1 · Every computer
 
-**Requires**  [F66](../f66-release-trace-and-feedback-classification/overview.md) · [F37](../f37-decision-synchronization-to-git/overview.md) · [F42](../f42-local-ai-analysis-of-conversations/overview.md) · [F45](../f45-live-transcription-and-concurrent-assistance/overview.md) · [F46](../f46-recording-expiry-and-verified-erasure/overview.md) · [F76](../f76-websocket-transport-and-https-fallback/overview.md) · [F77](../f77-operational-diagnostics-and-outage-recovery/overview.md) · [F10](../f10-backup-restoration-and-reconciliation/overview.md) · [F41](../f41-team-channels-threads-and-searchable-history/overview.md) · [F61](../f61-merge-decisions-and-multi-repository-integration/overview.md) · [F64](../f64-test-selection-and-ci-permissions/overview.md) · [F03](../f03-production-control-plane-on-vercel-and-neon/overview.md) · [F07](../f07-team-admission-and-voting/overview.md) · [F17](../f17-adapter-sdk-and-conformance-lab/overview.md) · [F12](../f12-pairing-device-identity-and-revocation/overview.md) · [F25](../f25-codex-app-server-session-bridge/overview.md) · [F51](../f51-ui-studio-and-approved-preview-criteria/overview.md) · [F54](../f54-local-planning-complexity-and-risk-estimates/overview.md) · [F56](../f56-purpose-specific-supervisor/overview.md) · [F59](../f59-automatic-checkpoints-cancellation-and-handoff/overview.md) · [F62](../f62-scenario-authoring-and-test-execution/overview.md) · [F63](../f63-defect-reproduction-repair-and-regression/overview.md) · [F65](../f65-build-verification-deployment-and-rollback/overview.md) · [F28](../f28-rate-snapshots-and-api-equivalent/overview.md) · [F29](../f29-budget-limits-and-atomic-reservations/overview.md) · [F30](../f30-subscription-attribution-and-corrections/overview.md) · [F31](../f31-labor-hosting-and-project-economics/overview.md) · [F19](../f19-machine-offers-and-owner-controls/overview.md) · [F20](../f20-delegation-and-execution-isolation/overview.md) · [F21](../f21-priority-queue-and-member-rotation/overview.md) · [F39](../f39-discovery-before-a-project-exists/overview.md) · [F43](../f43-meetings-screen-sharing-and-external-capture/overview.md) · [F44](../f44-private-interview-uploads/overview.md)
+**Requires**  [F17](../f17-adapter-sdk-and-conformance-lab/overview.md) · [F65](../f65-build-verification-deployment-and-rollback/overview.md) · [F77](../f77-operational-diagnostics-and-outage-recovery/overview.md)
+
+**Also needs**  [F79 NightShift on Windows and Linux](../nightshift-on-windows-and-linux/overview.md) · [F85 NightShift is tested on GitHub and released with one command](../nightshift-is-tested-on-github-and-released-with/overview.md)
+
+**Build at this stage**  One repeatable run, kept in the repository, drives a disposable account and repository through the checks of the platform with a real browser and the real Claude Code and Codex, chosen explicitly: the four P1 stage checks, a manager answering a worker, a limit stopping a run. It writes an evidence folder (revision, schema, system, agent versions, each step with its attempts, usage and price, and what was not checked) and ticks the acceptance criteria of the cards it proves. A skipped cell counts as failed. It runs against Compose and a preview deployment, with executors on macOS, Windows and Linux, and removes its account afterwards.
+
+**Pass this stage**  Run it on a fresh Compose and on a preview: two evidence folders with the same steps, every cell passed or failed with a reason. Remove a price on purpose: the run fails at the priced-usage step and keeps its files. Run the executor part on the Windows and the Linux machine. The Health view shows the last qualification of each installation.
+
+**Later**  The team story with three accounts, other agents, a real Zoom or Meet call, the transport measurement with 100 computers.
+
+The full specification below was written before the product existed and spans multiple releases. Where it speaks of teams, roles or libraries in other words than the stage above, the stage above holds. Leave later criteria open when the stage passes.
 
 [Ordered backlog and stage checks](../../backlog.md)
 

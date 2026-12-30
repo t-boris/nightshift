@@ -126,3 +126,15 @@ word "false". The first one was caught only because the stand's console errors w
 reports `console.error` as well as uncaught exceptions; every section is opened once with nothing in it and once with
 something in it before it is called done. A stand that has a real agent installed will start the real agent: choose
 the agent explicitly in scripts.
+
+## Plan a wave from the people and computers that will really use it
+
+The first refresh of P2 was planned "for one person first, teams last, Windows and Linux after the wave". The owner
+then described the real case: three people, each with several computers (Macs, Windows, Linux, a Windows server), and
+GitHub for everything. Half of the order turned over.
+
+- Before ordering a backlog, ask who will use the product next, on which computers and with which tools, and walk
+  through their first week as one of them.
+- A platform the users already own is a requirement, not a later extension.
+- When the team already uses a tool for something (GitHub for issues, reviews, checks), build on it and read its
+  state; do not rebuild it beside it.

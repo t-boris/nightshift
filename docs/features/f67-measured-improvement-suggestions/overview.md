@@ -1,7 +1,7 @@
 ---
 type: feature
 id: f67-measured-improvement-suggestions
-title: P2.25 · F67 Measured improvement suggestions
+title: P2.33 · F67 Compare runs
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-29
@@ -21,16 +21,24 @@ understanding:
 schema: 1
 ui_change: yes
 priority: medium
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
-# P2.25 · F67 Measured improvement suggestions
+# P2.33 · F67 Compare runs
 
 ## Idea
 
-**Delivery**  P2.25 · Further development
+**Delivery**  P2.33 · Team platform · Stage 4 · Rules and quality of the work
 
-**Requires**  [F27](../f27-usage-ledger-and-cost-drill-down/overview.md) · [F55](../f55-cockpit-operator-questions-and-replanning/overview.md)
+**Requires**  [F27](../f27-usage-ledger-and-cost-drill-down/overview.md) · [F53](../f53-visual-workflow-editor-and-graph-validation/overview.md) · [F69](../f69-staged-adoption-and-reversal/overview.md)
+
+**Build at this stage**  A Compare view on Usage. Choose a selection (project, workflow, version, step, agent, model, person, computer or system, period) and see the sample size, the share accepted (pull request merged), repairs per run, median and total cost, and median elapsed and waiting time, with unknown readings counted apart. Two selections stand side by side. On request an agent on a chosen computer reads the two tables with the failure reasons and review notes of those runs and returns up to five suggestions, each naming its runs. The reading has its own usage line and counts against limits.
+
+**Pass this stage**  After six runs of one workflow across two versions, the numbers match a count by hand from Usage. A narrower period changes the sample size and says "too few runs" under the stated threshold instead of a verdict. Ask for suggestions: each opens its runs. With the computer off the request waits and the tables still show.
+
+**Later**  Targets and tolerances per project, regression rate from releases (F66), matching by complexity (F54), reading full output.
+
+The full specification below was written before the product existed and spans multiple releases. Where it speaks of teams, roles or libraries in other words than the stage above, the stage above holds. Leave later criteria open when the stage passes.
 
 [Ordered backlog and stage checks](../../backlog.md)
 

@@ -1,7 +1,7 @@
 ---
 type: feature
 id: f24-subscription-partitions-and-expiring-surplus
-title: P2.14 · F24 Subscription partitions and expiring surplus
+title: P2.45 · F24 Subscriptions of a shared project
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-29
@@ -20,17 +20,27 @@ understanding:
   Acceptance Criteria: known
 schema: 1
 ui_change: yes
-priority: medium
-updated: 2026-12-29
+priority: low
+updated: 2026-12-30
 ---
 
-# P2.14 · F24 Subscription partitions and expiring surplus
+# P2.45 · F24 Subscriptions of a shared project
 
 ## Idea
 
-**Delivery**  P2.14 · Further development
+**Delivery**  P2.45 · Team platform · Stage 6 · Shared capacity and people outside
 
-**Requires**  [F21](../f21-priority-queue-and-member-rotation/overview.md)
+**Requires**  [F30](../f30-subscription-attribution-and-corrections/overview.md) · [F23](../f23-optional-idle-capacity-lending/overview.md)
+
+**Also needs**  [F83 Know and respect the limits of each subscription](../know-and-respect-the-limits-of-each-subscription/overview.md)
+
+**Build at this stage**  The project page shows the subscriptions its members bring: per person which plans, what is known of the current window, when it resets, and how the month's price splits over the project's work. A member may mark a part of a plan as available to the project. Work started by others can be sent to that member's computer only within that part, and only once agent runs on offered computers exist (F23, later).
+
+**Pass this stage**  Three members with their plans: the project shows three lines with resets, and shares that sum to the price of each plan. Mark 20% of one plan as available: the page shows it, and nothing runs on it until its owner also offers a computer.
+
+**Later**  Reserves, surplus that expires before a reset, one plan split across several teams, forecasts.
+
+The full specification below was written before the product existed and spans multiple releases. Where it speaks of teams, roles or libraries in other words than the stage above, the stage above holds. Leave later criteria open when the stage passes.
 
 [Ordered backlog and stage checks](../../backlog.md)
 

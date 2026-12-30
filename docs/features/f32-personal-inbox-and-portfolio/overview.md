@@ -1,7 +1,7 @@
 ---
 type: feature
 id: f32-personal-inbox-and-portfolio
-title: P2.06 · F32 Personal inbox and portfolio
+title: P2.19 · F32 Catch-up since the last visit
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-29
@@ -20,17 +20,27 @@ understanding:
   Acceptance Criteria: known
 schema: 1
 ui_change: yes
-priority: medium
-updated: 2026-12-29
+priority: high
+updated: 2026-12-30
 ---
 
-# P2.06 · F32 Personal inbox and portfolio
+# P2.19 · F32 Catch-up since the last visit
 
 ## Idea
 
-**Delivery**  P2.06 · Further development
+**Delivery**  P2.19 · Team platform · Stage 2 · Three people, one project
 
-**Requires**  [F05](../f05-projects-invitations-and-overlapping-teams/overview.md) · [F09](../f09-online-history-and-data-ownership/overview.md) · [F27](../f27-usage-ledger-and-cost-drill-down/overview.md)
+**Requires**  [F33](../f33-activity-tabs-and-project-selection/overview.md) · [F05](../f05-projects-invitations-and-overlapping-teams/overview.md) · [F09](../f09-online-history-and-data-ownership/overview.md) · [F27](../f27-usage-ledger-and-cost-drill-down/overview.md)
+
+**Also needs**  [F84 Tell me when work finishes, fails or gets stuck](../tell-me-when-work-finishes-fails-or-gets/overview.md)
+
+**Build at this stage**  The "All projects" page becomes the catch-up. Each card says what finished, failed and waits since this person last opened the project, and by whom, with the last activity and this month's spend, counted by the service per project. Cards sort by attention, activity, last opened or name and can be searched. A project can be archived: out of the menu, cards and counts, with records and costs kept. The inbox groups items by project, shows requests for one's review, follows the chosen project and lets a workflow gate be approved in place.
+
+**Pass this stage**  Leave tasks running overnight in two projects, one of them shared; a teammate merges something meanwhile. In the morning on a phone the project with the open question is first and says what finished, what failed and what the teammate did. Answer from the card. Open the project and return: only its marks are gone. Archive the other: it leaves the menu and counts, and its spend stays in Costs.
+
+**Later**  Favourites, saved filters, a check with 500 projects.
+
+The full specification below was written before the product existed and spans multiple releases. Where it speaks of teams, roles or libraries in other words than the stage above, the stage above holds. Leave later criteria open when the stage passes.
 
 [Ordered backlog and stage checks](../../backlog.md)
 

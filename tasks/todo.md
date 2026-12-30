@@ -468,3 +468,140 @@ Steps (branch `feat/project-workspace`)
 - [x] Real Chrome pass on every screen, every icon and button clicked once, phone width
 - [x] Full test suite (166/166), one PR (#53), independent review, release to production (schema 21, revision 08cd87f)
 - [ ] Owner test list (given 2026-12-30); Mac app not rebuilt: the menu app does not share the site page
+
+## Refresh of the second wave (P2) before it starts (owner request, 2026-12-30)
+
+Owner: review every remaining card of the second wave against what is built and against the approaches adopted since
+the cards were written; update what changed; add the cards that are missing.
+
+"Second wave" is read as P2 (34 cards in `backlog`): everything else in MarkView is done or in progress.
+
+- [x] Research, read-only, one group of cards per reviewer: what is already built, what contradicts today's approach,
+      dependencies, a stage scope and passing check per card, what no card covers
+- [x] Collect the leftovers of P0 and P1 (unticked steps, "Later", "Not verified", known gaps) that have no card
+- [x] Proposal to the owner: per card keep / rewrite / merge / park, the new order, the new cards
+- [x] Apply: 19 new cards through MarkView, stage blocks on the 32 numbered cards, `docs/backlog.md`,
+      `docs/gallery.html`; `node scripts/check-backlog.mjs` passes (`.nightshift/plan/order.json` is an ignored scratch
+      file and was left)
+
+Owner's answers (2026-12-30): the wave is P2; personal stages of every card first, people and teams as a separate
+block after them; show the proposal before changing MarkView.
+
+### What the review found
+
+- All 34 cards were written for teams, before the product existed: none has "Build at this stage / Pass this stage /
+  Later", and their examples (Retail F17, Maya, Jo) collide with real names (card F17 is the adapter SDK).
+- Words changed meaning: invitation, permission, role, rule, inbox, channel, approval, project manager.
+- Built outside the backlog and unknown to the cards: projects with a workspace, manager, concierge, questions and
+  push, skills, voice, terminals, limits of a whole project.
+- Gaps that several cards trip over: workers and workflow steps get no model, mode or skills; a workflow run does not
+  finish the work item; a task and a work item are tied to one repository on one computer; nothing knows a
+  subscription's limit; stored agent output cannot be searched.
+
+### First proposal, for one person (superseded the same day by the team plan below)
+
+Stage 1 · Solid ground
+- NEW The executor starts with the computer (also removes expired recordings after a reboot)
+- NEW Tell me when work finishes, fails or gets stuck (push; a scheduled sweep on the hosted service)
+- NEW Know and respect my plan limits (the personal half of F24)
+- NEW Model, mode and skills for ordinary tasks and workflow steps
+- F33 Addresses for every screen, tabs for every kind of item (choosing several projects: Later)
+- F32 What happened since my last visit: catch-up on "All projects", archive, inbox by project, figures per project
+  counted by the service (closes the newest-100-tasks gap)
+- F22 The queue, visible and steerable: priority button, source, two rules, start at a time (AI priority: Later)
+- F78 Qualification of the personal platform: a check stand in the repository with a real browser and real agents
+- NEW Close the books on P0 and P1: tick what each finished card passed, the owner's own acceptance list
+
+Stage 2 · Computers and installation
+- NEW Set up a new computer with one command; computer settings on the site (stage 5 of the concierge plan)
+- NEW A signed Mac app that updates itself
+- NEW Release to production with one command, own domain, backups on a schedule
+- NEW A second confirmation before the site commands a computer
+- NEW Keep secrets out of stored agent output, and choose how long it is kept
+- NEW Search and export what agents did
+- F17 Adapter contract, full capability matrix, a new ACP agent from a file (third-party SDK: Later)
+
+Stage 3 · Rules and quality of the work
+- F57 Project rules: Tell, Report, Require (drops F06)
+- F34 Project defaults (workflow, agent, model, mode, test command, skills); templates: Later
+- NEW "Always allow" for one project
+- F20 Rules for delivery actions per project (work on another person's computer: Later, people block)
+- NEW A workflow can finish the work: review bound to a revision, pull request, merge
+- F54 Complexity and risk before work starts, forecast against actual (planner drafts a workflow: Later)
+- F56 A reviewer with a purpose on a workflow step (the manager watching agents: Later; no Supervisor role)
+- F66 Releases and trace; a finding is a regression or a new requirement
+- F51 Approved preview before ready; screenshots as evidence
+- F69 Workflow version in use, trial, go back
+- F67 Compare runs, suggestions on request (targets and tolerances: Later)
+- F68 Replay a version on past runs under its own limit (authority, forecasts: Later)
+
+Stage 4 · Knowledge and reuse
+- F70 My skill library across computers
+- F72 Skill versions and where they came from; pinned or follow the newest (absorbs the useful part of F73)
+- F50 Read this repository: depth, estimate, a brief for the manager (comparison moves into F49)
+- F40 Research questions in a discovery space; readings count against limits
+- F38 GitHub issues become work items (Jira: Later)
+- F41 Discussion of a project and a work item, with the manager (people, mentions, calls: Later)
+- F45 Live transcript and a reading on request during a call
+- F49 Project map made by an agent, every edge checked against the code
+
+Stage 5 · Other people
+- NEW One place for access checks, and who did what
+- NEW One repository on several computers; one change across several repositories
+- NEW Open registration and password recovery by email
+- F05 Share a project with a person (teams and overlapping access: Later)
+- F06 What a member may do: fixed presets
+- F48 Review link without sign-in
+- F07 Admission by vote, F23 lending idle capacity, F24 team shares, F47 presenter mode, F71 closed projects,
+  F73 reuse comparison: kept, last, each marked "needs people"
+
+After the wave: NEW NightShift on Windows and Linux. Parked as today: F74, F75.
+
+### Housekeeping to do together with the refresh
+
+- Stale boxes in this file (stage 4 and the role list are delivered; OAuth and the speech tool are settled)
+- Guides that still describe P1 as future (`docs/backlog.md:5`, `docs/local-mvp.md:153-160`, README, deployment.md)
+
+### Second pass: a team of three (owner, 2026-12-30)
+
+Owner: think as a staff engineer in a team of three who build large software with NightShift. Own computers: a Mac
+Studio, a Windows machine, a Linux machine; the teammates have Mac Pros and one Windows server. GitHub is used for
+everything (issues, pull requests, reviews, checks, releases); no Jira.
+
+What that changes
+- Windows and Linux are not "after the wave": half of the hardware is unusable without them. Stage 1.
+- People are not the last block: sharing a project is stage 2, on two foundations that come first (one access
+  function with authors on records; a repository known by its Git address, not by one computer's row).
+- GitHub is the backbone, not an integration: issues are the list of work, a pull request is the delivery, the issue
+  thread is the discussion, a tag is the release. Reviews, required checks and "a second person approves" are GitHub's
+  branch protection, which NightShift reads instead of rebuilding. This also removes the 400 KB diff limit as a
+  review problem. No service token: every call goes through a member's own `gh` on their computer.
+- Each person keeps their own computers, agents, subscriptions and costs. Nobody launches on another person's
+  computer. A manager is per member. Shared knowledge lives in the repository (rules file, skills, agent instructions),
+  so it is versioned and reviewed like code.
+- The team's own computers are a test matrix: checks on macOS, Windows and Linux before review. The first thing a
+  teammate lends is a computer for checks (no agent, no subscription), not agent runs.
+
+Answers to the questions of the first proposal
+1. Order: six stages (every computer; three people, one project; GitHub; rules and quality; knowledge and reuse;
+   shared capacity and people outside). See `docs/backlog.md`.
+2. F48 review link for clients: stage 6. No client was named.
+3. Jira: dropped from F38, which is renamed "GitHub issues and work items".
+4. F74 and F75: left parked as they are; merging them buys nothing.
+5. Windows and Linux: stage 1, required.
+6. Ticking the criteria of finished cards: done by the qualification run (F78), not as a card of its own.
+
+Result
+- 19 cards added as F79 to F97; 32 original cards reordered with "Build at this stage / Pass this stage / Later" and
+  new dependencies. Every P2 card is titled `P2.NN · Fnn <what its stage is>` in one order, P2.01 to P2.51, with the
+  two parked ones at P2.52 and P2.53 (owner's request). Priority follows the stage: 1 critical, 2 and 3 high, 4 and 5
+  medium, 6 and parked low. `scripts/check-backlog.mjs` knows the added cards and the priorities.
+- The old requirement files of the original cards are unchanged: they are the later scope, as on the P1 cards. Folder
+  names (slugs) are unchanged too, so links and `Feature: <slug>` lines keep working.
+- Not done: the stale boxes above in this file, and the guides that still describe P1 as future.
+
+Needs the owner before the stage that uses it
+- [ ] Apple Developer ID for signing and notarization (stage 1)
+- [ ] A domain for the site (stage 1)
+- [ ] Whether members may read each other's agent output by default (stage 2; the cards say no, a switch per member)
+- [ ] A service for sending e-mail (stage 6 only)

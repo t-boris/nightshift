@@ -1,7 +1,7 @@
 ---
 type: feature
 id: f17-adapter-sdk-and-conformance-lab
-title: P2.11 · F17 Adapter SDK and conformance lab
+title: P2.04 · F17 Adapter contract and capability matrix
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-29
@@ -20,17 +20,25 @@ understanding:
   Acceptance Criteria: known
 schema: 1
 ui_change: yes
-priority: medium
-updated: 2026-12-29
+priority: critical
+updated: 2026-12-30
 ---
 
-# P2.11 · F17 Adapter SDK and conformance lab
+# P2.04 · F17 Adapter contract and capability matrix
 
 ## Idea
 
-**Delivery**  P2.11 · Further development
+**Delivery**  P2.04 · Team platform · Stage 1 · Every computer
 
-**Requires**  [F16](../f16-managed-agent-cli-and-local-mcp-integration/overview.md)
+**Requires**  [F16](../f16-managed-agent-cli-and-local-mcp-integration/overview.md) · [F26](../f26-additional-agent-integrations-and-compatibility-matrix/overview.md)
+
+**Build at this stage**  Write the adapter interface down and make each adapter declare what it supports: speaking while it works, questions, skills, resume, choice of model, modes, token counters per model. The check proves each declared item with a real run on that computer and system and stores the result per item; each attempt records the version of the agent and of the adapter. A new agent that speaks ACP is added from a small file in `~/.nightshift`, without rebuilding the app, and takes work only after its check passed. The scheduler and workflow validation refuse a step that needs a control the agent lacks there.
+
+**Pass this stage**  Add an ACP agent by a file on a Mac and on Windows: it shows "not checked yet"; run the check and read the matrix per computer. A task for it under a token limit is refused with "reports no token counters". Speaking to it shows "cannot be spoken to" before sending. Remove the file: no new work goes to it, and its past attempts and costs stay.
+
+**Later**  Adapters for other protocols as loadable code, a published SDK with a reference adapter, sharing an adapter with other people.
+
+The full specification below was written before the product existed and spans multiple releases. Where it speaks of teams, roles or libraries in other words than the stage above, the stage above holds. Leave later criteria open when the stage passes.
 
 [Ordered backlog and stage checks](../../backlog.md)
 

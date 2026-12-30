@@ -1,7 +1,7 @@
 ---
 type: feature
 id: f75-deferred-entitlement-history
-title: P2.34 · F75 Deferred entitlement history
+title: P2.53 · F75 Deferred entitlement history
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-29
@@ -20,15 +20,15 @@ understanding:
   Acceptance Criteria: known
 schema: 1
 ui_change: yes
-priority: medium
-updated: 2026-12-29
+priority: low
+updated: 2026-12-30
 ---
 
-# P2.34 · F75 Deferred entitlement history
+# P2.53 · F75 Deferred entitlement history
 
 ## Idea
 
-**Delivery**  P2.34 · Further development · Parked, outside the active plan
+**Delivery**  P2.53 · Further development · Parked, outside the active plan
 
 **Requires**  [F74](../f74-deferred-commercial-offer-comparison/overview.md)
 

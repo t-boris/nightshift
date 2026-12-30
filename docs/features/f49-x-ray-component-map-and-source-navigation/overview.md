@@ -1,7 +1,7 @@
 ---
 type: feature
 id: f49-x-ray-component-map-and-source-navigation
-title: P2.15 · F49 X-Ray component map and source navigation
+title: P2.42 · F49 Project map checked against the code
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-29
@@ -21,16 +21,26 @@ understanding:
 schema: 1
 ui_change: yes
 priority: medium
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
-# P2.15 · F49 X-Ray component map and source navigation
+# P2.42 · F49 Project map checked against the code
 
 ## Idea
 
-**Delivery**  P2.15 · Further development
+**Delivery**  P2.42 · Team platform · Stage 5 · Knowledge and reuse
 
-**Requires**  [F36](../f36-project-repository-and-multi-repository-map/overview.md) · [F16](../f16-managed-agent-cli-and-local-mcp-integration/overview.md) · [F35](../f35-work-items-and-evidence-links/overview.md)
+**Requires**  [F36](../f36-project-repository-and-multi-repository-map/overview.md) · [F35](../f35-work-items-and-evidence-links/overview.md) · [F50](../f50-existing-repository-onboarding-and-comparison/overview.md)
+
+**Also needs**  [F82 Model, mode and skills for every task and workflow step](../model-mode-and-skills-for-every-task-and/overview.md)
+
+**Build at this stage**  "Map this project" starts one investigation in the project folder with a NightShift skill. The agent returns components and connections; each connection carries repository, revision, path, line and how it was seen. The computer then checks every place: the file exists at that revision and the line holds the named thing. A connection that fails is kept as unresolved, never drawn as fact. A Map section shows them, with the cited lines fetched from a computer on demand and links to GitHub. The map is marked out of date when the default branch moves.
+
+**Pass this stage**  Map NightShift itself and follow a button to its route and its function, opening the cited lines of each connection. Rename a folder and map again: the same components, new paths. Remove an import: the connection becomes unresolved.
+
+**Later**  History of components with cost, links from a component to work items, refreshing only what changed, comparison of documents and code.
+
+The full specification below was written before the product existed and spans multiple releases. Where it speaks of teams, roles or libraries in other words than the stage above, the stage above holds. Leave later criteria open when the stage passes.
 
 [Ordered backlog and stage checks](../../backlog.md)
 

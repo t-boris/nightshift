@@ -20,6 +20,7 @@ const ranks = [0,0,0]
 const roadmap = read('docs/backlog.md')
 let lastRow = -1
 let lastLevel = 0
+let lastP2 = 0
 for(const f of entries) {
   const root = 'docs/features/'+f.slug
   const file = root+'/overview.md', spec=read(file)
@@ -28,8 +29,18 @@ for(const f of entries) {
   assert(spec.includes('priority: '+f.priority+'\n'),file)
   assert(f.level in plans && Number(f.level)>=lastLevel, f.rank)
   lastLevel=Number(f.level)
-  assert.equal(f.priority,plans[f.level])
-  assert.equal(f.rank,'P'+f.level+'.'+String(++ranks[f.level]).padStart(2,'0'))
+  // P0 and P1 carry one priority each. P2 is ordered together with the cards added later (F79 and up),
+  // so its ranks only rise, and its priority follows the stage.
+  if(f.level==='2'){
+    assert(['critical','high','medium','low'].includes(f.priority),file)
+    const rank=Number(f.rank.match(/^P2\.(\d\d)$/)[1])
+    assert(rank>lastP2,f.rank)
+    lastP2=rank
+    ranks[2]++
+  } else {
+    assert.equal(f.priority,plans[f.level])
+    assert.equal(f.rank,'P'+f.level+'.'+String(++ranks[f.level]).padStart(2,'0'))
+  }
   assert(spec.includes('title: '+f.rank+' · F'+f.n+' '+f.title+'\n'),file)
   assert(spec.includes('**Delivery**  '+f.rank+' · '),file)
   const row=roadmap.indexOf('| '+f.rank+' | [F'+f.n+' ')
@@ -88,6 +99,21 @@ for(const f of entries) {
     }
   }
 }
+// Cards added to P2 later live in folders without an F number. Each has a rank of its own and a backlog row.
+const taken = new Set(entries.map(f=>f.rank))
+for(const slug of readdirSync('docs/features').filter(n=>!/^f\d+-/.test(n))){
+  const file='docs/features/'+slug+'/overview.md'
+  if(!existsSync(file))continue
+  const added=read(file).match(/^title: (P2\.\d\d) · (F\d+) /m)
+  if(!added)continue
+  assert(!taken.has(added[1]),file+' repeats '+added[1])
+  taken.add(added[1])
+  assert(roadmap.includes('| '+added[1]+' | ['+added[2]+' ') && roadmap.includes('features/'+slug+'/overview.md'),file)
+  assert(read(file).includes('**Delivery**  '+added[1]+' · '),file)
+  docs.push(file)
+  stats.added=(stats.added||0)+1
+}
+assert.equal(taken.size,entries.length+(stats.added||0))
 assert.deepEqual(coverage,requirements)
 assert.deepEqual(cases,exercises)
 assert.deepEqual(ranks,[11,33,34])

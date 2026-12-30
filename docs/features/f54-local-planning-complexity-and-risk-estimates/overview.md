@@ -1,7 +1,7 @@
 ---
 type: feature
 id: f54-local-planning-complexity-and-risk-estimates
-title: P2.18 · F54 Local planning, complexity and risk estimates
+title: P2.29 · F54 Complexity, risk and forecast
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-29
@@ -21,16 +21,26 @@ understanding:
 schema: 1
 ui_change: yes
 priority: medium
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
-# P2.18 · F54 Local planning, complexity and risk estimates
+# P2.29 · F54 Complexity, risk and forecast
 
 ## Idea
 
-**Delivery**  P2.18 · Further development
+**Delivery**  P2.29 · Team platform · Stage 4 · Rules and quality of the work
 
-**Requires**  [F52](../f52-lifecycle-rules-and-execution-triggers/overview.md) · [F29](../f29-budget-limits-and-atomic-reservations/overview.md) · [F16](../f16-managed-agent-cli-and-local-mcp-integration/overview.md) · [F55](../f55-cockpit-operator-questions-and-replanning/overview.md)
+**Requires**  [F52](../f52-lifecycle-rules-and-execution-triggers/overview.md) · [F29](../f29-budget-limits-and-atomic-reservations/overview.md) · [F60](../f60-risk-based-final-review/overview.md) · [F53](../f53-visual-workflow-editor-and-graph-validation/overview.md)
+
+**Also needs**  [F92 A change is delivered as a pull request](../a-change-is-delivered-as-a-pull-request/overview.md)
+
+**Build at this stage**  A work item carries complexity and risk (low, medium, high), each with its source (rule, agent, person), reason and history. Rules give a first value with no computer online. "Ask an agent" runs an investigation that returns both with reasons and the files it expects to touch. A person's correction wins, and a late agent answer cannot overwrite it. A high-risk item can only start a workflow that has a review step and a person's gate, and its pull request asks for a second person. A token and cost range from the project's own finished items of the same complexity is shown before the start and beside the actual afterwards.
+
+**Pass this stage**  A typo item and a one-line permission change get low/low and low/high from rules alone. Ask an agent, then lower complexity by hand; deliver the agent's older answer late: nothing changes and both stay in the history. Start the high-risk item on a workflow without review: refused, naming the rule. Finish it and read forecast against actual.
+
+**Later**  A planner that proposes a workflow draft, reassessment during a run, priority proposed from the assessment.
+
+The full specification below was written before the product existed and spans multiple releases. Where it speaks of teams, roles or libraries in other words than the stage above, the stage above holds. Leave later criteria open when the stage passes.
 
 [Ordered backlog and stage checks](../../backlog.md)
 
