@@ -2,7 +2,7 @@
 type: feature
 id: calls-and-discovery-in-the-project-workspace
 title: Calls and discovery in the project workspace
-status: in-progress
+status: done
 owner: Boris Tsekinovsky
 created: 2026-12-30
 provenance: Created by an AI agent through MarkView from owner request 2026-12-30

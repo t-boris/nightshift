@@ -640,7 +640,7 @@ Steps (branch `feat/calls-in-projects`)
   withdrawn/changed sources in the proposals list, keyboard focus kept over redraws, no 500-call cap, one aggregate query
   with indexes, strict ISO start, failed recordings do not count as heard, open panels kept, phone week scrolls sideways
 - [x] Full test suite: 188 tests; two timing-sensitive ones (projects, voice) failed once under load and passed alone twice
-- [ ] PR, release (schema 22), owner test list
+- [x] PR #55 merged, released at 44cd075 (schema 22); owner test list given
 
 ## Stage 4e: live calls (owner request, 2026-12-30; plan, NOT approved yet)
 
@@ -728,4 +728,9 @@ filter for calls without a project.
       the account, no computers, no secrets, no run history) and import it from a file as a new template (validated by the
       same rules as a template made on the site; a name that exists gets a suffix; an unknown version or a field the site
       does not know is refused with the reason). Owner's answer, 2026-12-30: templates are edited at the top level.
+- [ ] A library at the top and a copy in each project: a template made at the top is *added to a project* and becomes that
+      project's template (its own copy, editable there without touching the library or other projects; it remembers
+      where it came from). Runs are started from the project's templates. Proposal for what the owner did not say: the copy
+      is independent (no silent changes of a project's workflow when the library changes); "Update from library" is a
+      later button that shows the difference first. A project's template can be exported and imported like any other.
 - [ ] Tests (web modules, headless pass), release, owner test list
