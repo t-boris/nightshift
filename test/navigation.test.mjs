@@ -158,13 +158,22 @@ test('F33: conversation addresses bind the device and cannot be replayed by anot
 
 test('F33: worker notification click opens its own address even if another window is open', async () => {
   const handlers = {}, opened = [], shown = []
-  const address = '#/projects/' + a + '/tasks/' + task
   const self = {
     addEventListener: (name, cb) => { handlers[name] = cb },
     clients: { openWindow: url => opened.push(url), matchAll: async () => [{ focus () {}, postMessage () {} }] },
     registration: { showNotification: (_, options) => shown.push(options) }
   }
-  const questions = { questions: [{ id: 'one', task_id: task, kind: 'command', detail: {}, address }] }
+  const asking = await post('tasks', { repositoryId, instruction: 'question on checkout', testCommand: 'true' })
+  const questions = await until(async () => {
+    const pending = await get('/api/questions')
+    return pending.questions.some(q => q.task_id === asking.id) && pending
+  }, 'a question from the executor')
+  const q = questions.questions.find(q => q.task_id === asking.id)
+  const address = '#/projects/' + a + '/tasks/' + asking.id
+  assert.equal(q.address, address)
+  assert.deepEqual((await read(outsider)('/api/questions')).questions, [])
+  await post('approvals/' + q.id, { revision: q.revision, decision: 'accept', answers: { [q.detail.questions[0].id]: 'Blue' } })
+  await until(async () => (await service.task(asking.id)).status === 'succeeded', 'the executor to receive the answer')
   runInNewContext(await (await fetch(service.url + '/sw.js')).text(), { self, fetch: async () => Response.json(questions) })
   const fire = async name => {
     let pending
@@ -174,4 +183,7 @@ test('F33: worker notification click opens its own address even if another windo
   await fire('push')
   await fire('notificationclick')
   assert.deepEqual(opened, ['/' + address])
+  const nav = await client()
+  assert.equal((await load(nav, address)).detail.status, 'succeeded')
+  await assert.rejects(load(nav, address, read(outsider)), { status: 404 })
 })
