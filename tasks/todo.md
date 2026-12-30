@@ -300,3 +300,5 @@ Later: a way to analyse the collected work (export with output, search). The dat
 - [x] "Always allow" on requests, rules listed and removable
 - [x] Fix: the chosen mode never reached Claude Code and ACP agents (a function shadowed the parameter)
 - [x] Release, production check, rebuilt app (PR #29, revision 87ae8e4, schema 16)
+
+- [x] Fix (BUG-001): long commands had no "Always allow" button (PR #31, revision bab3a84)
