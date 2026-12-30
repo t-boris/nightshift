@@ -1,7 +1,7 @@
 // Speaking to agents: the browser sends sound in pieces, the chosen computer turns it into text, nothing stays behind.
 import test, { after, before } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import pg from 'pg'
@@ -129,7 +129,7 @@ test('what is given up is erased on the service and on the computer', async () =
   assert.equal((await service.call(`/api/voice/${id}`)).status, 404)
   assert.equal(await rows('voice_chunk'), 0)
   const here = join(executor.home, 'voice')
-  await until(async () => !existsSync(join(here, id)), 'the computer to forget it', 20000)
+  await until(async () => !existsSync(join(here, id)), `the computer to forget it\n${executor.output.slice(-1500)}`, 20000)
 })
 
 test('only audio is accepted, and only for a computer of this account', async () => {
@@ -192,4 +192,17 @@ test('a microphone that is not allowed says why, and nothing is left listening',
   assert.match(refused.output, /needs permission/)
   assert.deepEqual(JSON.parse((await executor.cli('dictate', 'state')).output), { listening: false })
   assert.ok(!existsSync(join(executor.home, 'dictation')))
+})
+
+// A recording given up while the computer was not connected, or kept from before a restart, is never mentioned by the
+// service again: the list of sessions is empty and there is no change to report. The computer has to look once it connects.
+test('sound kept from before a connection is erased as soon as the computer connects', async () => {
+  // Nothing is pending on the service, so that nothing about a session can nudge the computer.
+  await db.query('DELETE FROM voice_session')
+  await executor.stop()
+  const left = join(executor.home, 'voice', 'vox_left_behind')
+  mkdirSync(left, { recursive: true })
+  writeFileSync(join(left, 'piece-000000'), 'never mind\n')
+  executor.start()
+  await until(async () => !existsSync(left), `the computer to forget what was left\n${executor.output.slice(-1500)}`, 20000)
 })

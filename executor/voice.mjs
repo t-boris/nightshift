@@ -13,6 +13,9 @@ const piece = n => `piece-${String(n).padStart(6, '0')}`
 // Sessions being turned into text. A long recording must not hold up the taking of another one.
 const transcribing = new Set()
 
+/** Whether sound of some session is still kept here: a recording being taken, or one waiting to be turned into text. */
+export const holdsSound = home => existsSync(root(home)) && readdirSync(root(home)).length > 0
+
 const pieces = directory => existsSync(directory) ? readdirSync(directory).filter(name => name.startsWith('piece-')).sort() : []
 
 async function transcribe (home, call, session, directory, log) {
