@@ -400,4 +400,8 @@ Steps (one pull request, tests first, then the launch UI)
       inversion in ingest, a destinations bypass, full access for managers and a starved sweep; all fixed (routing is read
       from the command and files; delivery and decisions are applied by the tick; see `tasks/lessons.md`)
 - [x] Docs, MarkView card (done), release (PR #50, production 325e72a, schema 19), Mac app rebuilt and restarted
-- [ ] Owner test list: a manager on a real computer with a real Claude Code / Codex worker (not checked with real agents)
+- [x] Real Claude Code as manager and as workers, on a local service (2026-12-30): a question was answered by the manager
+      from `CONVENTIONS.md` in the project folder, the worker's write in its own worktree was allowed by it, read-only
+      commands needed nobody, a `curl` went straight to the owner and never to the manager. First run: a question with
+      nothing to go on was handed to the owner with the manager's reason. Not checked: Codex as manager or worker.
+- [ ] Owner's own test on the real computer (list in the report)
