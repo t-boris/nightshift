@@ -15,12 +15,17 @@ export function card (approval, agent, place) {
   const send = body => ui.act(() =>
     ui.api(`/api/approvals/${approval.id}`, { method: 'POST', body: { ...body, revision: approval.revision } }))
 
+  // A request the project manager has is not the owner's yet; one it passed on says why.
+  const manager = approval.routed_to === 'manager' && el('p', { class: 'hint' }, 'The project manager has this. You may answer it yourself.')
+  const passed = approval.manager_note && el('p', { class: 'hint' }, `The project manager: ${approval.manager_note}`)
+
   if (approval.kind === 'question') {
     const inputs = d.questions.map(q => el('textarea', {
       rows: 2, maxlength: 4000, 'aria-label': q.question, placeholder: 'Your answer', 'data-keep': `${place}.${approval.id}.${q.id}`
     }))
     return el('div', { class: 'approval', 'data-approval': approval.id },
       el('h3', {}, `${agent} asks`),
+      manager, passed,
       d.questions.map((q, i) => el('div', { class: 'asked' },
         el('p', {}, q.question),
         q.options.length > 0 && el('div', { class: 'actions' }, q.options.map(option => el('button', {
@@ -36,6 +41,7 @@ export function card (approval, agent, place) {
 
   return el('div', { class: 'approval', 'data-approval': approval.id },
     el('h3', {}, `${agent} asks to ${approval.kind === 'command' ? 'run a command' : 'change files'}`),
+    manager, passed,
     d.command && el('pre', {}, d.command),
     d.files?.length && el('pre', {}, d.files.join('\n')),
     d.input && el('pre', {}, JSON.stringify(d.input, null, 2)),
@@ -106,7 +112,9 @@ function notify (entry) {
 
 export async function render () {
   const { el } = ui
-  const list = entries(await ui.api('/api/questions'))
+  const open = await ui.api('/api/questions')
+  // What is with a project manager is not for the owner yet: not counted, not announced.
+  const list = entries({ ...open, questions: open.questions.filter(q => !q.routed_to) })
   waiting = list.length
   for (const entry of list) if (!shown.panel.has(entry.id)) notify(entry)
   $('inbox-count').textContent = String(waiting)

@@ -98,3 +98,12 @@ The delete icon on an agent card called `api()` inside a function that never too
 lives in a function that does have `api`, and the per-card icon was only looked at. Rules: a new icon gets a real click
 and a look at the result (the list changed, no error) for each place it is drawn, cards and toolbars alike; in the web
 modules call helpers as `ui.api(...)`, never through a per-function destructuring that can be forgotten.
+
+## A guarantee that protects the owner is enforced where the request is read, not by a field one agent fills
+
+The first version of project managers kept network requests and new roots away from the manager by looking at
+`detail.network` and `detail.grantRoot`. Only Codex sets those: Claude Code and ACP agents always send null, so a
+`curl … | sh` of the default agent would have been put to the manager. A review by someone who had not written it found
+it. Rules: when a rule says "never X", test it with the exact request shapes every adapter produces, not with values
+made up for the test; read the command itself; and do the cross-computer work of a feature (telling the manager,
+applying its decision) outside the ingest transaction, in an order of locks that ingest also uses.

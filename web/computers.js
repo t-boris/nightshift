@@ -13,6 +13,8 @@ const CHECK = 'Check that this computer has everything NightShift needs: Node 22
   'Offer to install what is missing.'
 const MODES = [['ask', 'Ask: every command and change'], ['auto', 'Auto: only risky ones'], ['full', 'Full access: never']]
 const MODE_NAMES = { ask: 'ask', auto: 'auto', full: 'full access' }
+// Said after an answer that was not the owner's own.
+const BY = { manager: '  (answered by the project manager)', rule: '  (by your rule)' }
 // What the commands of each task printed, fetched once and kept.
 const printed = new Map()
 let device = localStorage.getItem(REMEMBERED)
@@ -23,7 +25,7 @@ let configuring = false
 // The first press on "delete all stopped" asks to be pressed again.
 let clearing = false
 // What is being chosen in the launch form survives the redraws that measurements and polling cause.
-const draft = { agent: null, model: null, mode: null, skills: new Set() }
+const draft = { role: 'concierge', project: null, agent: null, model: null, mode: null, skills: new Set() }
 // The skills of each computer's agents, fetched when a launch is being prepared.
 const skillLists = new Map()
 const fetching = new Set()
@@ -78,6 +80,7 @@ const ago = at => `${lasting(Date.now() - new Date(at).getTime())} ago`
 // How an agent is doing, in words, and the colour of its dot.
 function stateOf (task) {
   if (task.pending_approvals) return ['needs you', 'warn']
+  if (task.with_manager) return ['asked the manager', 'busy']
   switch (task.status) {
     case 'assigned': case 'running': return ['working', 'busy']
     case 'waiting': return ['queued', 'warn']
@@ -88,6 +91,9 @@ function stateOf (task) {
     default: return ['stopped', 'off']
   }
 }
+/** What an agent is called: a manager by its project, the computer's concierge, or a task by number. */
+const titleOf = task => task.manager_project ? `Manager · ${task.manager_project_name ?? 'project'}`
+  : task.mode === 'concierge' ? 'Concierge' : `#${task.number} ${task.repository}`
 const isLive = task => ACTIVE.includes(task.status) || (task.mode === 'concierge' && task.status === 'succeeded')
 
 /** Add what the commands printed since the last look. */
@@ -130,11 +136,13 @@ function transcript (task, outputs) {
           const asked = task.approvals.find(a => a.question === d.question)
           if (asked?.kind === 'question') {
             add('asks', `? ${asked.detail.questions.map(q => q.question).join('\n? ')}`)
-            if (asked.answers) add('mine', `› ${Object.values(asked.answers).join('\n› ')}`)
+            if (asked.answers) add('mine', `› ${Object.values(asked.answers).join('\n› ')}${BY[asked.answered_by] ?? ''}`)
+            else if (asked.routed_to && asked.status === 'pending') add('asks', '— with the project manager')
           } else if (asked) {
             add('asks', `? Permission to ${asked.kind === 'command' ? `run: ${asked.detail.command}` : 'change files'}` +
               (asked.detail.byRule ? ' — allowed by your rule'
-                : asked.decision ? ` — ${asked.decision === 'accept' ? 'allowed' : 'declined'}` : ' — waiting for you'))
+                : asked.decision ? ` — ${asked.decision === 'accept' ? 'allowed' : 'declined'}${BY[asked.answered_by] ?? ''}`
+                  : asked.routed_to && asked.status === 'pending' ? ' — with the project manager' : ' — waiting for you'))
           }
         }
       }
@@ -205,7 +213,7 @@ function skillPicker (computer, agentId) {
 }
 
 /** A launch starts a new agent of the chosen kind. The computer's own settings give the defaults. */
-function launchForm (computer) {
+function launchForm (computer, projects) {
   const { el, act, agentName } = ui
   const saved = computer.concierge_settings ?? {}
   const agents = (computer.agents ?? []).filter(a => a.available)
@@ -228,18 +236,38 @@ function launchForm (computer) {
     Object.assign(draft, { agent: agent.value, model: null, mode: null })
     draft.skills.clear()
     fill()
+    arrange()
   })
   model.addEventListener('change', () => { draft.model = model.value })
   mode.addEventListener('change', () => { draft.mode = mode.value })
   fill()
   const text = el('textarea', { rows: 3, maxlength: 20000, required: true, 'aria-label': 'First message', 'data-keep': `launch.${computer.id}` })
   text.value = CHECK
+  // A manager looks after one project and is given nothing to do: the questions of its agents are its work.
+  const role = el('select', { 'aria-label': 'Role' }, el('option', { value: 'concierge' }, 'Concierge: looks after this computer'),
+    projects.length > 0 && el('option', { value: 'manager' }, 'Project manager: answers the questions of its agents'))
+  const project = el('select', { 'aria-label': 'Project' }, projects.map(p => el('option', { value: p.id }, p.name)))
+  const projectField = el('label', {}, 'Project', project)
+  const message = el('label', {}, 'First message', text)
+  role.value = draft.role === 'manager' && projects.length ? 'manager' : 'concierge'
+  project.value = projects.some(p => p.id === draft.project) ? draft.project : projects[0]?.id ?? ''
+  const manager = () => role.value === 'manager'
+  // A manager reads what workers write: it can be told to ask or to ask about risky things, never to ask nothing.
+  const arrange = () => {
+    projectField.hidden = !manager(); message.hidden = manager(); text.required = !manager()
+    for (const option of mode.options) if (option.value === 'full') option.disabled = manager() || !agents.find(a => a.id === agent.value)?.fullAccess
+    if (manager() && mode.value === 'full') mode.value = 'auto'
+  }
+  role.addEventListener('change', () => { draft.role = role.value; arrange(); draft.mode = mode.value })
+  project.addEventListener('change', () => { draft.project = project.value })
+  arrange()
   const form = el('form', { class: 'panel launch' },
     el('div', { class: 'row' }, el('b', {}, 'Launch an agent'), tool('x', 'Close', () => { launching = false; ui.refresh() })),
-    el('label', {}, 'Role', el('select', { 'aria-label': 'Role' }, el('option', { value: 'concierge' }, 'Concierge: looks after this computer'))),
+    el('label', {}, 'Role', role),
+    projectField,
     el('div', { class: 'fields' }, el('label', {}, 'Agent', agent), el('label', {}, 'Model', model), el('label', {}, 'Mode', mode)),
     picker,
-    el('label', {}, 'First message', text),
+    message,
     el('div', { class: 'row' }, !agents.length && el('span', { class: 'hint' }, 'No agent is ready on this computer.'),
       voice.microphone(computer, `launch.${computer.id}`),
       el('button', { class: 'ib go', title: 'Launch', 'aria-label': 'Launch', disabled: !agents.length }, icon('play', 16))))
@@ -247,7 +275,7 @@ function launchForm (computer) {
     event.preventDefault()
     act(async () => {
       await post(`/api/computers/${computer.id}/concierge`, {
-        text: text.value, fresh: true, agent: agent.value, model: model.value || undefined, permission: mode.value,
+        ...(manager() ? { manager: { project: project.value } } : { text: text.value }), fresh: true, agent: agent.value, model: model.value || undefined, permission: mode.value,
         skills: skillLists.get(computer.id)?.agents?.[agent.value]?.length ? [...draft.skills] : undefined
       })
       launching = false
@@ -335,7 +363,7 @@ function card (computer, task) {
   const live = ACTIVE.includes(task.status)
   const began = task.started_at ? new Date(task.started_at).getTime() : null
   const took = began ? lasting((live ? Date.now() : new Date(task.finished_at ?? task.updated_at).getTime()) - began) : null
-  const title = task.mode === 'concierge' ? 'Concierge' : `#${task.number} ${task.repository}`
+  const title = titleOf(task)
   const send = sender(computer, task)
   // One line until there is more to read, as when a long phrase was spoken.
   const input = send && el('textarea', {
@@ -366,7 +394,8 @@ function card (computer, task) {
       !live && task.mode === 'concierge' && task.status !== 'succeeded' && tool('rotate-ccw', 'Start again', () => act(async () => {
         // What the launch asked for is asked again; the rest is as the computer is set up now.
         await post(`/api/computers/${computer.id}/concierge`, {
-          text: task.instruction, fresh: true, agent: task.agent, model: task.model ?? undefined,
+          ...(task.manager_project ? { manager: { project: task.manager_project } } : { text: task.instruction }),
+          fresh: true, agent: task.agent, model: task.model ?? undefined,
           permission: task.permission ?? undefined, skills: task.skills?.length ? task.skills : undefined
         })
       }), 'go')),
@@ -406,7 +435,7 @@ function composer (computer, task) {
 
 export async function renderComputers () {
   const { el, draw, act } = ui
-  const { devices, conversations } = ui.overview()
+  const { devices, conversations, projects = [] } = ui.overview()
   const paired = devices.filter(d => !d.revoked_at)
   if (!paired.some(d => d.id === device)) device = paired[0]?.id ?? null
   const computer = paired.find(d => d.id === device)
@@ -436,7 +465,7 @@ export async function renderComputers () {
 
   const minute = Math.floor(Date.now() / 30000)
   draw('computer-agents', [device, chosen, launching, configuring, clearing, asking, minute, voice.voiceState(), skillLists.get(device)?.at, computer && [computer.online, computer.paused, computer.concierge,
-    computer.concierge_settings, computer.allow_rules, computer.agents, computer.stats, computer.note], shown.map(t => [t.id, t.status, t.steps, t.tail, t.pending_approvals, t.model, t.works_as, t.result])], () => {
+    computer.concierge_settings, computer.allow_rules, computer.agents, computer.stats, computer.note], shown.map(t => [t.id, t.status, t.steps, t.tail, t.pending_approvals, t.with_manager, t.model, t.works_as, t.result, t.manager_project_name]), projects.map(p => [p.id, p.name])], () => {
     if (!computer) return $('computer-agents').replaceChildren()
     const active = here.filter(c => ACTIVE.includes(c.status) && c.status !== 'cancelling')
     const stopped = here.filter(c => !ACTIVE.includes(c.status) && c.status !== 'succeeded')
@@ -465,7 +494,7 @@ export async function renderComputers () {
       !computer.online && el('p', { class: 'hint' }, `Offline${computer.last_seen_at ? `, last seen ${ago(computer.last_seen_at)}` : ''}. Messages wait until it is back.`),
       !computer.concierge && el('p', { class: 'hint' }, 'This computer offers no concierge: NightShift there must be up to date and running, ' +
         'and the concierge not forbidden under This computer.'),
-      launching && computer.concierge && launchForm(computer),
+      launching && computer.concierge && launchForm(computer, projects),
       configuring && settingsPanel(computer),
       tiles(computer, here),
       computer.concierge && el('div', { class: 'note' }, icon('bot', 18),
@@ -489,7 +518,7 @@ export async function renderComputers () {
       before.scrollHeight - before.scrollTop - before.clientHeight > 40 ? before.scrollTop : null
     const log = el('div', { class: 'terminal', 'data-of': String(detail.id) }, transcript(detail, outputs))
     $('computer-talk').replaceChildren(
-      el('div', { class: 'head' }, el('h2', {}, current.mode === 'concierge' ? `Concierge of ${computer.name}` : `Task #${current.number}`),
+      el('div', { class: 'head' }, el('h2', {}, current.manager_project ? `${titleOf(current)} on ${computer.name}` : current.mode === 'concierge' ? `Concierge of ${computer.name}` : `Task #${current.number}`),
         tool('minimize-2', 'Back to all the agents (Esc)', () => { chosen = null; ui.refresh() })),
       log,
       ...pending.map(a => inbox.card(a, ui.agentName(detail.agent), 'computer')),

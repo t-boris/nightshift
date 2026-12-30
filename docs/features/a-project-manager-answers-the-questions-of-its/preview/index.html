@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Project manager: design</title>
+<style>
+body{margin:0;padding:20px;background:#1e1e1e;color:#ddd;font:14px system-ui,sans-serif}
+h3{margin:0 0 8px;font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:#9aa}
+.row{display:flex;gap:20px;flex-wrap:wrap;align-items:flex-start}
+.panel{background:#262626;border:1px solid #3a3a3a;border-radius:8px;padding:14px;width:330px}
+.card{background:#262626;border:1px solid #3a3a3a;border-radius:8px;padding:12px;width:330px;margin-bottom:12px}
+.head{display:flex;align-items:center;gap:8px}.pill{font-size:12px;background:#333;border-radius:10px;padding:2px 8px;margin-left:auto}
+.meta{color:#999;font-size:12px;margin:6px 0}label{display:block;color:#9aa;font-size:12px;margin:10px 0 3px}
+.f{background:#333;border:1px solid #444;border-radius:5px;padding:6px 8px}.chips span{display:inline-block;background:#333;border-radius:10px;padding:2px 8px;margin:2px;font-size:12px}
+.tag{display:inline-block;font-size:12px;border-radius:10px;padding:1px 8px;background:#2b3a2b;color:#9c9}.warn{background:#3a3220;color:#dc9}
+.q{border-left:3px solid #4a9;padding-left:10px;margin:8px 0}
+</style></head><body>
+<div class="row">
+<div><h3>Plus menu</h3><div class="panel">
+ <div class="f" style="margin-bottom:6px">Concierge</div><div class="f" style="border-color:#4a9">Project manager</div>
+ <label>Project</label><div class="f">Shop ▾</div>
+ <label>Agent</label><div class="f">Claude Code ▾</div>
+ <label>Model</label><div class="f">default ▾</div>
+ <label>Mode</label><div class="chips"><span>ask</span><span>auto</span><span>full access</span></div>
+ <p class="meta">It works in the folder of the project on this computer and answers the questions of the project's workers first.</p>
+</div></div>
+<div><h3>Cards</h3>
+ <div class="card"><div class="head"><b>Manager · Shop</b><span class="pill">idle</span></div><div class="meta">Claude Code · default model · auto · 2 requests answered</div></div>
+ <div class="card"><div class="head"><b>#12 Shop/api</b><span class="pill">working</span></div><div class="meta">Codex · <span class="tag">asked the manager</span></div></div>
+ <div class="card"><div class="head"><b>#13 Shop/web</b><span class="pill">needs you</span></div><div class="meta">The manager passed it on: "this changes the payment provider"</div></div>
+</div>
+<div><h3>Answers</h3><div class="panel">
+ <div class="q">Which colour? <br><span class="tag">answered by the manager</span> Green, like the logo</div>
+ <div class="q">Run <code>npm test</code>? <br><span class="tag">allowed by the manager</span></div>
+ <div class="q" style="border-color:#dc9">Switch the payment provider? <br><span class="tag warn">with you: the manager passed it on</span></div>
+</div></div>
+</div>
+<h3 style="margin-top:24px">As built (headless Chrome, local test stand)</h3>
+<img src="manager.png" alt="The launch form with the Project manager role, the manager's card and a worker's card" style="max-width:100%;border:1px solid #3a3a3a;border-radius:8px">
+</body></html>

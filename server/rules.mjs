@@ -8,11 +8,11 @@ const exactly = command => ({
 })
 
 // Programs that run whatever they are given. A rule for one of them would allow everything.
-const ANYTHING = new Set(['sudo', 'su', 'sh', 'bash', 'zsh', 'fish', 'python', 'python3', 'node', 'deno', 'bun', 'ruby',
+export const ANYTHING = new Set(['sudo', 'su', 'sh', 'bash', 'zsh', 'fish', 'python', 'python3', 'node', 'deno', 'bun', 'ruby',
   'perl', 'env', 'xargs', 'eval', 'exec', 'ssh', 'curl', 'wget', 'rm', 'npx', 'osascript', 'open', 'find', 'awk'])
 
 /** The command inside the shell that Codex wraps it in, or null when it is more than one plain command. */
-function plain (command) {
+export function plain (command) {
   const wrapped = /^(?:\S*\/)?(?:zsh|bash|sh) -l?c '([^']*)'$/.exec(command) ??
     /^(?:\S*\/)?(?:zsh|bash|sh) -l?c "([^"\\$`]*)"$/.exec(command)
   const inner = (wrapped?.[1] ?? command).trim()

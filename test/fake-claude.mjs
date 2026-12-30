@@ -22,6 +22,30 @@ const result = (subtype, text) => send({
 const say = text => send({ type: 'assistant', message: { content: [{ type: 'text', text }] } })
 let marker = false
 let listening = false
+// What the worker asked, so that the answer is looked up under the same words.
+let asked = 'Which colour?'
+// A manager decides by the words of each request it is told about: (hold), (silent), (escalate), --both, --decline.
+function manage (given) {
+  const parts = given.split(/(?=A worker asks for your)/).filter(part => part.startsWith('A worker asks for your'))
+  if (!parts.length) return false
+  const lines = []
+  let held = false
+  for (const part of parts) {
+    const id = /\[#(\S+?)\]/.exec(part)?.[1]
+    if (!id) continue
+    const question = part.startsWith('A worker asks for your decision')
+    // (hold) keeps the manager busy with the request; (silent) answers nothing that decides it.
+    if (part.includes('(hold)')) held = true
+    else if (part.includes('(silent)')) continue
+    else if (part.includes('--both')) lines.push(`ACCEPT [#${id}]`, `DECLINE [#${id}]: or maybe not`)
+    else if (part.includes('(escalate)') || part.includes('deploy')) lines.push(`ESCALATE [#${id}]: this is the owner's choice`)
+    else if (question) lines.push(`ANSWER [#${id}] q1: Green, said the manager`)
+    else if (part.includes('--decline')) lines.push(`DECLINE [#${id}]: not needed for this work`)
+    else lines.push(`ACCEPT [#${id}]`)
+  }
+  say(lines.length ? `I know these.\n${lines.join('\n')}` : held ? 'Thinking about it' : 'I will look into it and come back')
+  return held ? 'hold' : true
+}
 
 createInterface({ input: process.stdin }).on('line', line => {
   const message = JSON.parse(line)
@@ -30,7 +54,7 @@ createInterface({ input: process.stdin }).on('line', line => {
     if (message.request.subtype === 'interrupt') result('error_during_execution', 'Interrupted')
   } else if (message.type === 'control_response' && message.response.request_id === 'ask') {
     const given = message.response.response.updatedInput?.answers
-    say(`Received: ${given ? given['Which colour?'] : 'nothing'}`)
+    say(`Received: ${given ? given[asked] : 'nothing'}`)
     result('success', 'ok')
   } else if (message.type === 'control_response') {
     const allowed = message.response.response.behavior === 'allow'
@@ -40,13 +64,29 @@ createInterface({ input: process.stdin }).on('line', line => {
   } else if (message.type === 'user') {
     const given = message.message.content
     send({ type: 'user', isReplay: true, message: message.message })
+    if (listening && given.startsWith('A worker asks for your')) {
+      const decided = manage(given)
+      if (decided) return decided === 'hold' ? undefined : result('success', 'ok')
+    }
     if (listening) {
       say(`Heard: ${given}`)
       return result('success', 'ok')
     }
     // The concierge is introduced before what was asked of it.
-    const text = given.startsWith('You are the concierge') ? given.split('\n\n').at(-1) : given
+    const introduced = given.startsWith('You are the concierge') || given.startsWith('You are the manager')
+    const text = introduced ? given.split('\n\n').at(-1) : given
+
     send({ type: 'system', subtype: 'init', session_id: session })
+    // A manager ends its turn at once, as a real one does, and is woken by each request of its workers.
+    if (text.startsWith('You are now the manager')) {
+      say(`Managing in ${process.cwd()}`)
+      return result('success', 'ok')
+    }
+    // A request that reaches a manager that is not listening yet: it decides and ends its turn.
+    if (text.startsWith('A worker asks for your')) {
+      const decided = manage(text)
+      if (decided) return decided === 'hold' ? undefined : result('success', 'ok')
+    }
     // Works until it is told something.
     if (text.startsWith('chat')) {
       listening = true
@@ -72,8 +112,11 @@ createInterface({ input: process.stdin }).on('line', line => {
       return result('success', answer)
     }
     if (text.startsWith('question')) {
+      // `question (escalate)` asks a question a manager passes on, and so on.
+      const suffix = /\((escalate|silent|hold)\)/.exec(text)?.[0]
+      asked = suffix ? `Which colour? ${suffix}` : 'Which colour?'
       return send({ type: 'control_request', request_id: 'ask', request: { subtype: 'can_use_tool', tool_name: 'AskUserQuestion',
-        input: { questions: [{ question: 'Which colour?', header: 'Colour', options: [{ label: 'Red', description: '' }] }] } } })
+        input: { questions: [{ question: asked, header: 'Colour', options: [{ label: 'Red', description: '' }] }] } } })
     }
     // Which skills it was given: the folder of skills, the tool to use them, and the introduction.
     if (text.startsWith('skills')) {
@@ -98,7 +141,9 @@ createInterface({ input: process.stdin }).on('line', line => {
     // Waits to be interrupted.
     if (text.startsWith('slow') || text.startsWith('Count')) return
     marker = text.includes('executed.marker')
-    send({ type: 'control_request', request_id: 'q1', request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'node --test' } } })
+    // `run: <command>` names the command the agent asks to run.
+    const command = /run: (.+)$/m.exec(text)?.[1] ?? 'node --test'
+    send({ type: 'control_request', request_id: 'q1', request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command } } })
   }
 })
 process.stdin.on('end', () => process.exit(0))

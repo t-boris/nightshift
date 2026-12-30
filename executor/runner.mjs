@@ -1,7 +1,8 @@
 // One invocation of the fixed sequence: edit with the chosen agent, run the test command, return the evidence.
-import { fullAccessOf, PROMPT } from './concierge.mjs'
+import { fullAccessOf, MANAGER_PROMPT, PROMPT } from './concierge.mjs'
 import { chosen as chosenSkills, claudePlugin, lendToCodex } from './skills.mjs'
 import { record } from './live.mjs'
+import { projectDirectory } from './workspace.mjs'
 import { join } from 'node:path'
 import { AGENTS } from './agents/index.mjs'
 import { runCheck } from './check.mjs'
@@ -257,8 +258,10 @@ export class Runner {
 
   /** The mode asked for, as far as this computer allows it. Only a concierge is ever given more than "ask". */
   #permission () {
-    const { mode, permission } = this.invocation.command
+    const { mode, permission, manager } = this.invocation.command
     if (mode !== 'concierge' || !permission) return 'ask'
+    // A manager works from what workers write, so it is never given more than auto, whatever the computer allows.
+    if (manager && permission === 'full') return 'auto'
     if (permission === 'full' && !fullAccessOf(this.home).includes(this.#agent)) {
       this.#emit('progress', { type: 'blocked', text: 'Full access is not allowed on this computer for this agent. Asking instead' })
       return 'ask'
@@ -269,7 +272,8 @@ export class Runner {
   async #edit () {
     const { command } = this.invocation
     const concierge = this.#mode === 'concierge'
-    const cwd = concierge ? this.repository.path : this.#worktree.directory
+    // A project's manager works in the folder of its project, any other concierge in its own directory.
+    const cwd = concierge ? (command.manager?.folder ? projectDirectory(this.home, command.manager.folder) : this.repository.path) : this.#worktree.directory
     const { skills, missing } = concierge ? await chosenSkills(this.#agent, command.skills) : { skills: [], missing: [] }
     for (const name of missing) this.#emit('progress', { type: 'blocked', text: `The skill ${name} is not available on this computer` })
     this.#session = AGENTS[this.#agent].session({
@@ -298,7 +302,7 @@ export class Runner {
     // A continued conversation already knows who it is.
     const resumed = command.continueFrom?.agent === this.#agent && command.continueFrom.session
     const given = skills.length ? `\n\nSkills given to you: ${skills.map(s => s.name).join(', ')}. Use one whenever its description fits what is asked.` : ''
-    const prompt = !concierge ? task : resumed ? command.instruction : `${PROMPT}${given}\n\n${command.instruction}`
+    const prompt = !concierge ? task : resumed ? command.instruction : `${command.manager ? MANAGER_PROMPT : PROMPT}${given}\n\n${command.instruction}`
     const stopCheckpoints = concierge ? async () => {} : this.#startCheckpoints()
     try {
       return await this.#session.run(prompt)
