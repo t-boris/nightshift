@@ -34,7 +34,9 @@ const waiting = (db, task, reason) => task.status_reason !== reason &&
  */
 export async function nextEligible (db, device, attemptId) {
   const { rows } = await db.query(
-    `SELECT t.*, r.destinations, r.name AS repository_name, r.project_id,
+    `SELECT t.*, r.destinations, r.name AS repository_name,
+       -- A project manager works at the computer's desk, and still counts as work of the project it manages.
+       coalesce(r.project_id, t.data->'manager'->>'project') AS project_id,
        (SELECT mode FROM task_message m WHERE m.task_id = t.id ORDER BY m.created_at DESC, m.id DESC LIMIT 1) AS queued_mode
      FROM task t JOIN repository r ON r.id = t.repository_id
      WHERE t.status = 'waiting' AND r.device_id = $1 AND r.removed_at IS NULL

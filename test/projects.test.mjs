@@ -156,11 +156,22 @@ test('what a project manager is launched with is kept with the project, checked,
   assert.equal((await save({ model: 'a model; rm -rf /' })).status, 400)
   assert.equal((await save({ agent: 'Not An Agent' })).status, 400)
   assert.equal((await save('text')).status, 400)
+  assert.equal((await save({ agent: true })).status, 400)
+  assert.equal((await save({ model: ['claude'] })).status, 400)
   assert.equal((await service.call(`/api/projects/${project.id}`, { method: 'PATCH', body: { name: 'Shop' } })).status, 200)
   assert.equal((await overview()).projects.find(p => p.id === project.id).settings.agent, 'claude')
   // Saving nothing clears them.
   assert.equal((await save({})).status, 200)
   assert.deepEqual((await overview()).projects.find(p => p.id === project.id).settings, {})
+})
+
+test('a project takes its own limit with it when it is deleted', async () => {
+  const doomed = (await service.call('/api/projects', { method: 'POST', body: { name: 'Doomed' } })).body.id
+  const limit = await service.call('/api/budgets', { method: 'POST', body: { scope: 'project_total', scopeKey: doomed, metric: 'usd', amount: 5, perStep: 0.1 } })
+  assert.equal(limit.status, 201, JSON.stringify(limit.body))
+  assert.ok((await service.call('/api/budgets')).body.budgets.some(b => b.scope_key === doomed))
+  assert.equal((await service.call(`/api/projects/${doomed}`, { method: 'DELETE' })).status, 200)
+  assert.ok(!(await service.call('/api/budgets')).body.budgets.some(b => b.scope_key === doomed), 'the limit stays after its project')
 })
 
 test('projects belong to their account and leave their repositories behind when deleted', async () => {

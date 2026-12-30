@@ -285,3 +285,20 @@ test('a request of the concierge itself goes to the owner even when the project 
   assert.equal(pending.routed_to, null)
   await service.call(`/api/approvals/${pending.id}`, { method: 'POST', body: { decision: 'decline', revision: pending.revision } })
 })
+
+test('a project manager counts toward the limit of the project it manages, although it works at the computer\'s desk', async () => {
+  const capped = (await service.call('/api/projects', { method: 'POST', body: { name: 'Capped' } })).body.id
+  const limit = await service.call('/api/budgets', { method: 'POST', body: { scope: 'project_total', scopeKey: capped, metric: 'usd', amount: 0.01, perStep: 0.04 } })
+  assert.equal(limit.status, 201, JSON.stringify(limit.body))
+  const started = await talk('capped-1', { manager: { project: capped }, agent: 'claude' })
+  assert.equal(started.status, 201, JSON.stringify(started.body))
+  await until(async () => {
+    const task = await service.task(started.body.id)
+    return task.status === 'waiting' && /Stopped by the project limit of 0\.01 USD/.test(task.status_reason ?? '') && task
+  }, 'the manager to wait for the project limit', 30000)
+  // Another project is not held by it.
+  const other = (await service.call('/api/projects', { method: 'POST', body: { name: 'Uncapped' } })).body.id
+  const free = await talk('free-1', { manager: { project: other }, agent: 'claude' })
+  assert.equal(free.status, 201, JSON.stringify(free.body))
+  await until(async () => ['running', 'succeeded'].includes((await service.task(free.body.id)).status), 'the other manager to start', 30000)
+})

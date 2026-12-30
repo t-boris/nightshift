@@ -16,19 +16,23 @@ const nameOf = value => {
 async function settingsOf (pool, accountId, input) {
   if (input === null || typeof input !== 'object' || Array.isArray(input)) throw new HttpError(400, 'Settings are an object')
   const settings = {}
+  // Each value is a string or left out; empty means "not set".
+  for (const key of ['deviceId', 'agent', 'model', 'permission']) {
+    if (input[key] !== undefined && input[key] !== null && typeof input[key] !== 'string') throw new HttpError(400, `${key} must be text`)
+  }
   if (input.deviceId) {
     const { rowCount } = await pool.query(
-      'SELECT 1 FROM device WHERE id = $1 AND account_id = $2 AND revoked_at IS NULL', [String(input.deviceId), accountId])
+      'SELECT 1 FROM device WHERE id = $1 AND account_id = $2 AND revoked_at IS NULL', [input.deviceId, accountId])
     if (!rowCount) throw new HttpError(400, 'Unknown computer')
-    settings.deviceId = String(input.deviceId)
+    settings.deviceId = input.deviceId
   }
   if (input.agent) {
-    if (!/^[a-z][a-z0-9-]{0,39}$/.test(String(input.agent))) throw new HttpError(400, 'Unknown agent')
-    settings.agent = String(input.agent)
+    if (!/^[a-z][a-z0-9-]{0,39}$/.test(input.agent)) throw new HttpError(400, 'Unknown agent')
+    settings.agent = input.agent
   }
   if (input.model) {
-    if (!/^[\w.:/-]{1,80}$/.test(String(input.model))) throw new HttpError(400, 'Unknown model name')
-    settings.model = String(input.model)
+    if (!/^[\w.:/-]{1,80}$/.test(input.model)) throw new HttpError(400, 'Unknown model name')
+    settings.model = input.model
   }
   if (input.permission) {
     // A manager reads what workers write, so it never works without asking.
@@ -80,6 +84,10 @@ export async function change (pool, accountId, id, input) {
 export async function remove (pool, accountId, id) {
   const done = await pool.query('DELETE FROM project WHERE id = $1 AND account_id = $2', [id, accountId])
   if (!done.rowCount) throw new HttpError(404, 'Unknown project')
+  // A limit of the whole project goes with it; the record of what it measured stays.
+  await pool.query(
+    `UPDATE budget SET removed_at = now() WHERE account_id = $1 AND scope = 'project_total' AND scope_key = $2 AND removed_at IS NULL`,
+    [accountId, id])
   return { id }
 }
 

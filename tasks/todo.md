@@ -440,11 +440,22 @@ Design (as built)
 Server: schema 21 `project.settings jsonb` (manager defaults), validated on `PATCH /api/projects/:id` (a computer of the owner that is not
 revoked, an agent name, a model name, ask or auto only; anything else is dropped or refused); the project
 list carries each project's `folder`. Spend of a project is read from `/api/usage?project=` when its page is opened.
-Limits of a whole project: schema 20, committed earlier (`limits-of-a-whole-project`).
+Limits of a whole project: schema 20, committed earlier (`limits-of-a-whole-project`). It adds a scope of its own
+(`project_total`) and leaves the scope `project` (one repository folder) and every existing row as they were, so a
+rolled-back build keeps enforcing what it wrote (migrations only add). A project manager works at the computer's desk
+and counts toward the project it manages. Deleting a project retires its limit.
+Review (independent, before merge) found and the page now fixes: the "Add project…" row closed its own menu, the
+manager form's computer flipped back to the saved one, an armed delete followed the owner to another project, Escape
+leaked to the screen under the menu, unsaved settings were lost on a redraw, a render after an await could draw the
+earlier project.
 
 Known gaps (said to the owner, not hidden)
 - The path of the project folder on a computer is shown as `<working folder>/<folder>`: the working folder of a
   computer is not part of what the service knows.
+- The overview returns the newest 100 tasks of the whole account, and the page narrows them to the project, so a quiet
+  project whose tasks are older than the newest 100 of the others shows "no task yet" and zero for the week. Costs and
+  the Tasks section read the service directly and are not affected.
+- Spend in the Overview tile adds only attempts that reported a price; Costs lists the rest.
 - Tasks inside a project show the site's whole task screen (computer list, task list, task, new task), as agreed
   ("embed"), not a rebuilt, narrower one.
 

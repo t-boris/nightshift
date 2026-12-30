@@ -24,9 +24,13 @@ const MODES = [['ask', 'Ask: every command and change'], ['auto', 'Auto: only ri
 const DAY = 86400000
 
 // What is open: the project menu of the header, the Start menu, the form that starts a manager, the add forms.
-const state = { picker: false, addingProject: false, start: false, manager: false, adding: false, addDevice: null, deleting: false }
+const state = { picker: false, addingProject: false, start: false, manager: false, adding: false, addDevice: null, deleting: null }
+// When the delete button of a project was pressed once; a second press counts only after a moment, so a double click does not delete.
+let armedAt = 0
 // What the manager form is set to, kept while the page is redrawn.
 const draft = { deviceId: null, agent: null, model: null, permission: null, remember: false }
+// What is typed in the settings of a project and not saved yet, kept while the page is redrawn.
+const edit = { projectId: null, deviceId: '', agent: '', model: '', permission: null }
 const spend = new Map()
 let budgets = { at: 0, list: [] }
 
@@ -36,15 +40,26 @@ const patch = (id, body) => ui.api(`/api/projects/${id}`, { method: 'PATCH', bod
 export function setup (helpers) {
   ui = helpers
   $('project').addEventListener('click', () => { state.picker = !state.picker; state.addingProject = false; renderSwitch() })
+  // A click inside a menu may replace the very element that was clicked, so where it came from is read from its path.
+  const within = (event, test) => event.composedPath().some(node => node instanceof Element && test(node))
   document.addEventListener('click', event => {
-    if (state.picker && !event.target.closest('#project-picker')) { state.picker = false; renderSwitch() }
-    if (state.start && !event.target.closest('.ws-start-wrap')) { state.start = false; render() }
+    if (state.picker && !within(event, node => node.id === 'project-picker')) { state.picker = false; renderSwitch() }
+    if (state.start && !within(event, node => node.classList.contains('ws-start-wrap'))) { state.start = false; render() }
   })
   document.addEventListener('keydown', event => {
     if (event.key !== 'Escape') return
-    if (state.picker) { state.picker = false; renderSwitch() }
-    if (state.start) { state.start = false; render() }
+    // Said, so that a screen under the menu does not also treat the key as its own.
+    if (state.picker) { event.preventDefault(); state.picker = false; renderSwitch() }
+    if (state.start) { event.preventDefault(); state.start = false; render() }
   })
+}
+
+/** Another project was chosen: what was open or typed for the earlier one stays behind. */
+export function reset () {
+  Object.assign(state, { picker: false, addingProject: false, start: false, manager: false, adding: false, addDevice: null, deleting: null })
+  Object.assign(draft, { deviceId: null, agent: null, model: null, permission: null, remember: false })
+  Object.assign(edit, { projectId: null, deviceId: '', agent: '', model: '', permission: null })
+  armedAt = 0
 }
 
 const agoOf = when => {
@@ -71,6 +86,7 @@ export function renderSwitch () {
       el('span', { class: 'name' }, current?.name ?? 'All projects'), icon('chevron-down', 12))
     button.setAttribute('aria-expanded', String(state.picker))
     const menu = $('project-menu')
+    menu.setAttribute('role', 'menu')
     menu.hidden = !state.picker
     const pick = id => () => { state.picker = false; ui.chooseProject(id, id ? ui.facet() : undefined) }
     const item = (project, label, mark, note, current) => el('button', {
@@ -216,7 +232,7 @@ function managerForm (project, summary, overview) {
   const online = overview.devices.filter(d => !d.revoked_at && d.online)
   const here = id => summary.repositories.filter(r => r.device_id === id).length
   const settings = project.settings ?? {}
-  const preferred = [settings.deviceId, draft.deviceId].map(id => online.find(d => d.id === id)).find(Boolean)
+  const preferred = [draft.deviceId, settings.deviceId].map(id => online.find(d => d.id === id)).find(Boolean)
     ?? [...online].sort((a, b) => here(b.id) - here(a.id))[0]
   const computer = el('select', { 'aria-label': 'Computer' }, online.map(d => el('option', { value: d.id }, `${d.name}${here(d.id) ? ` (${here(d.id)} of the repositories)` : ''}`)))
   const agent = el('select', { 'aria-label': 'Agent' })
@@ -273,10 +289,11 @@ function managerForm (project, summary, overview) {
 function spendOf (project) {
   const known = spend.get(project.id)
   if (!known || Date.now() - known.at > SPEND_MS) {
-    spend.set(project.id, { at: Date.now(), usd: known?.usd ?? null, priced: known?.priced ?? 0 })
+    spend.set(project.id, { at: Date.now(), usd: known?.usd ?? null })
+    // Only attempts that reported a price are added up; the Costs section lists the rest.
     ui.api(`/api/usage?project=${encodeURIComponent(project.id)}`).then(({ totals }) => {
       const priced = totals.filter(t => t.usd !== null)
-      spend.set(project.id, { at: Date.now(), usd: priced.length ? priced.reduce((sum, t) => sum + t.usd, 0) : null, priced: totals.length })
+      spend.set(project.id, { at: Date.now(), usd: priced.length ? priced.reduce((sum, t) => sum + t.usd, 0) : null })
       ui.refresh()
     }).catch(() => {})
   }
@@ -389,7 +406,7 @@ const changed = promise => promise.finally(() => { budgets.at = 0 })
 
 function limitsCard (project) {
   const { el, act } = ui
-  const mine = budgets.list.filter(b => b.scope === 'project' && (b.scope_key === project.id || !b.scope_key))
+  const mine = budgets.list.filter(b => b.scope === 'project_total' && (b.scope_key === project.id || !b.scope_key))
   const items = mine.map(b => {
     const bucket = b.buckets.find(x => x.bucket === project.id)
     const used = bucket?.used ?? 0
@@ -411,13 +428,16 @@ function limitsCard (project) {
       work.field('Measured in', metric),
       work.field('Total', el('input', { name: 'amount', type: 'number', min: 0, step: 'any', required: true })),
       work.field('Hold per step', el('input', { name: 'perStep', type: 'number', min: 0, step: 'any', required: true }))
-    ], values => changed(ui.api('/api/budgets', { method: 'POST', body: { ...values, scope: 'project', scopeKey: project.id } }))))
+    ], values => changed(ui.api('/api/budgets', { method: 'POST', body: { ...values, scope: 'project_total', scopeKey: project.id } }))))
 }
 
 function defaultsCard (project, overview) {
   const { el, act } = ui
   const computers = overview.devices.filter(d => !d.revoked_at)
-  const saved = project.settings ?? {}
+  // What is typed here and not saved yet comes first; then what the project has saved.
+  const saved = edit.projectId === project.id
+    ? { deviceId: edit.deviceId, agent: edit.agent, model: edit.model, permission: edit.permission }
+    : project.settings ?? {}
   const computer = el('select', { 'aria-label': 'Computer' }, el('option', { value: '' }, 'The computer with most of the project'),
     computers.map(d => el('option', { value: d.id }, d.name)))
   const agent = el('select', { 'aria-label': 'Agent' })
@@ -425,33 +445,40 @@ function defaultsCard (project, overview) {
   const mode = el('select', { 'aria-label': 'Mode' }, MODES.map(([id, text]) => el('option', { value: id }, text)))
   computer.value = computers.some(d => d.id === saved.deviceId) ? saved.deviceId : ''
   mode.value = saved.permission ?? 'auto'
-  const fill = () => {
+  const remember = () => Object.assign(edit, { projectId: project.id, deviceId: computer.value, agent: agent.value, model: model.value, permission: mode.value })
+  // Options are built from the computer chosen; what was chosen before stays when it is still offered.
+  const fill = (keep = agent.value, wanted = model.value) => {
     const pool = computer.value ? readyAgents(computers.find(d => d.id === computer.value)) : computers.flatMap(readyAgents)
     const ids = [...new Set(pool.map(a => a.id))]
-    const keep = agent.value || saved.agent
     agent.replaceChildren(el('option', { value: '' }, 'The first one that is ready'), ...ids.map(id => el('option', { value: id }, ui.agentName(id))))
     agent.value = ids.includes(keep) ? keep : ''
     const models = [...new Set(pool.filter(a => a.id === agent.value).flatMap(a => a.models ?? []))]
-    const wanted = model.value || saved.model
     model.replaceChildren(el('option', { value: '' }, 'Default model'), ...models.map(m => el('option', { value: m }, m)))
     model.value = models.includes(wanted) ? wanted : ''
   }
-  computer.addEventListener('change', () => { agent.value = ''; model.value = ''; fill() })
-  agent.addEventListener('change', () => { model.value = ''; fill() })
-  fill()
+  // The agent and model options depend on what is chosen before them.
+  computer.addEventListener('change', () => { agent.value = ''; model.value = ''; fill(); remember() })
+  agent.addEventListener('change', () => { model.value = ''; fill(); remember() })
+  model.addEventListener('change', remember)
+  mode.addEventListener('change', remember)
+  fill(saved.agent ?? '', saved.model ?? '')
   const form = el('form', { class: 'ws-form' },
     el('div', { class: 'ws-fields' }, el('label', {}, 'Computer', computer), el('label', {}, 'Agent', agent), el('label', {}, 'Model', model), el('label', {}, 'Mode', mode)),
     el('div', { class: 'ws-row' }, el('span', { class: 'hint' }, 'Used by Start, Project manager. The manager decides questions, plain commands and edits inside the agent\'s own folder; downloads, installs and anything outside come to you, and it never has full access.'),
       el('span', { class: 'grow' }), el('button', {}, 'Save')))
   form.addEventListener('submit', event => {
     event.preventDefault()
-    act(() => patch(project.id, { settings: { deviceId: computer.value, agent: agent.value, model: model.value, permission: mode.value } }))
+    act(async () => {
+      await patch(project.id, { settings: { deviceId: computer.value, agent: agent.value, model: model.value, permission: mode.value } })
+      edit.projectId = null
+    })
   })
   return el('section', { class: 'ws-card' }, el('h3', {}, 'Project manager'), form)
 }
 
 function settingsPage (project, summary, overview) {
   const { el, act } = ui
+  const armed = state.deleting === project.id
   const name = el('input', { value: project.name, maxlength: 80, 'aria-label': 'Project name', 'data-keep': `name-${project.id}` })
   name.addEventListener('change', () => name.value.trim() && act(() => patch(project.id, { name: name.value })))
   return [
@@ -467,12 +494,13 @@ function settingsPage (project, summary, overview) {
     limitsCard(project),
     el('section', { class: 'ws-card danger' }, el('h3', {}, 'Danger zone'),
       el('div', { class: 'ws-row' },
-        el('button', { class: state.deleting ? 'danger' : 'plain danger', onclick: () => {
-          if (!state.deleting) { state.deleting = true; return render() }
-          state.deleting = false
+        el('button', { class: armed ? 'danger' : 'plain danger', onclick: () => {
+          if (!armed) { state.deleting = project.id; armedAt = Date.now(); return render() }
+          if (Date.now() - armedAt < 700) return
+          state.deleting = null
           act(async () => { await ui.api(`/api/projects/${project.id}`, { method: 'DELETE' }); ui.chooseProject('') })
-        } }, icon('trash-2', 14), state.deleting ? ' Press again to delete' : ' Delete project'),
-        state.deleting && el('button', { class: 'plain', onclick: () => { state.deleting = false; render() } }, 'Cancel'),
+        } }, icon('trash-2', 14), armed ? ' Press again to delete' : ' Delete project'),
+        armed && el('button', { class: 'plain', onclick: () => { state.deleting = null; render() } }, 'Cancel'),
         el('span', { class: 'hint' }, 'Repositories, tasks and costs stay; they only stop belonging to a project.')))
   ]
 }
@@ -494,15 +522,21 @@ export async function render () {
   // A card asked for the form that starts a manager.
   if (projects.wanted.manager) { projects.wanted.manager = false; state.manager = true }
   if (facet === 'settings') await loadBudgets().catch(() => {})
+  // Another project or section may have been chosen while the limits were fetched; that render draws it.
+  if (ui.project() !== project.id || ui.facet() !== facet) return
   const { el, draw } = ui
   const pick = ({ id, name, color, folder, settings }) => [id, name, color, folder, settings]
-  const base = [pick(project), state, facet, draft]
+  const base = [pick(project), state, facet, draft, edit]
+  // While a form is open the page is not redrawn for the output lines of working agents, so a menu stays open.
+  const quiet = state.manager
+  const lively = quiet ? summary.active.map(a => [a.id, a.status, a.approvals.map(p => p.id)]) : summary.active
   const shape = {
-    overview: [summary.active, summary.manager, overview.tasks.slice(0, 8).map(t => [t.id, t.status, t.pending_approvals]), summary.repositories, spend.get(project.id)],
+    overview: [lively, quiet ? summary.manager?.status : summary.manager, overview.tasks.slice(0, 8).map(t => [t.id, t.status, t.pending_approvals]), summary.repositories, spend.get(project.id)],
     repositories: [summary.repositories, overview.everything.filter(r => !r.project_id).map(r => r.id), overview.requests, overview.devices.map(d => [d.id, d.name, d.revoked_at])],
     computers: [summary.repositories, overview.devices.map(d => [d.id, d.name, d.online, d.revoked_at]), summary.manager?.status, summary.active.map(a => a.id)],
-    agents: [summary.active, summary.manager, overview.tasks.slice(0, 12).map(t => [t.id, t.status])],
-    settings: [overview.devices.map(d => [d.id, d.name, d.revoked_at, (d.agents ?? []).map(a => [a.id, a.available, a.models])]), budgets.list]
+    agents: [lively, quiet ? summary.manager?.status : summary.manager, overview.tasks.slice(0, 12).map(t => [t.id, t.status])],
+    settings: [overview.devices.map(d => [d.id, d.name, d.revoked_at, (d.agents ?? []).map(a => [a.id, a.available, a.models])]),
+      budgets.list.filter(b => b.scope === 'project_total').map(b => [b.id, b.scope_key, b.amount, b.per_step, b.buckets.map(x => [x.bucket, x.used, x.held])])]
   }[facet]
   draw(`ws-${facet}`, [base, shape, overview.devices.map(d => [d.id, d.online])], () => {
     const page = PAGES[facet](project, summary, overview).filter(Boolean)

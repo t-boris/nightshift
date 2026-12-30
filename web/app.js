@@ -115,6 +115,7 @@ function chooseProject (id, next) {
   for (const key of Object.keys(rendered)) delete rendered[key]
   work.reset()
   flow.reset()
+  workspace.reset()
   refresh()
 }
 

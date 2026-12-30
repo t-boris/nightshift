@@ -272,7 +272,8 @@ strong.code { font: 600 1.3rem var(--mono); letter-spacing: .15em; color: var(--
 .ws-field input { max-width: 24rem; margin: 0; }
 .ws-form label.check { display: flex; align-items: center; color: var(--text); font-size: 12px; }
 .ws-add { display: flex; gap: 6px; }
-.ws-add input { margin: 0; }
+.ws-add input { flex: 1; min-width: 0; margin: 0; }
+.ws-add button { flex: none; white-space: nowrap; }
 .ws-folder { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; color: var(--dim); font-size: 11px; }
 .ws-state { width: 8px; height: 8px; border-radius: 99px; background: var(--dim); }
 .ws-state.on { background: var(--green); }
