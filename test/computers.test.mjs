@@ -117,6 +117,23 @@ test('an agent can be stopped from its own computer', async () => {
   assert.equal((await ended(id)).status, 'cancelled')
 })
 
+test('the computer tells its own menu app how it is doing and what each agent works with', async () => {
+  const { body: { id } } = await talk('overview-1', { text: 'chat until told', agent: 'claude', model: 'haiku', permission: 'auto', skills: ['computer-check'], fresh: true })
+  await listening(id)
+  const overview = JSON.parse((await executor.cli('live', 'overview')).output)
+  assert.ok(overview.stats.memory.total > overview.stats.memory.free && overview.stats.disk.total > 0 && overview.stats.uptime > 0)
+  const mine = overview.agents.find(a => a.agent === 'claude' && a.model === 'haiku')
+  assert.ok(mine, JSON.stringify(overview.agents))
+  assert.equal(mine.concierge, true)
+  assert.equal(mine.permission, 'auto')
+  assert.deepEqual(mine.skills, ['computer-check'])
+  assert.ok(Date.now() - mine.startedAt < 60000 && mine.startedAt > 0)
+  assert.deepEqual(mine.tail.at(-1), 'Listening')
+  assert.equal((await executor.cli('live', 'stop', mine.attempt)).code, 0)
+  assert.equal((await ended(id)).status, 'cancelled')
+  assert.deepEqual(JSON.parse((await executor.cli('live', 'overview')).output).agents.filter(a => a.attempt === mine.attempt), [])
+})
+
 test('stopped agents can be deleted from the list, one by one or all together, and nothing else goes', async () => {
   const listed = async () => (await service.overview()).conversations.filter(c => c.device_id === deviceId && !c.note).map(c => c.id)
   const stopped = async key => {

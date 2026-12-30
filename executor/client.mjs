@@ -590,8 +590,10 @@ export class ExecutorClient {
 
   #tasksRunning () {
     return [...this.#running.values()].filter(s => s.runner)
-      .map(({ invocation: { attempt, command } }) => ({
-        attempt, task: command.number, agent: command.agent ?? 'codex', concierge: command.mode === 'concierge'
+      .map(({ invocation: { attempt, command }, startedAt }) => ({
+        attempt, task: command.number, agent: command.agent ?? 'codex', concierge: command.mode === 'concierge',
+        // What the menu app shows on the card of an agent.
+        model: command.model ?? null, permission: command.permission ?? null, skills: command.skills ?? [], startedAt
       }))
   }
 
@@ -626,7 +628,7 @@ export class ExecutorClient {
     if (this.#stopped || !this.#welcomed) return
     for (const invocation of this.journal.invocations()) {
       if (invocation.state !== 'accepted' || this.#running.has(invocation.attempt)) continue
-      const slot = { invocation, runner: null, deadline: 0, lastRenewal: 0 }
+      const slot = { invocation, runner: null, deadline: 0, lastRenewal: 0, startedAt: Date.now() }
       this.#running.set(invocation.attempt, slot)
       slot.done = this.#execute(slot)
         .catch(error => this.log(`Task failed unexpectedly: ${error.message}`))

@@ -1,4 +1,5 @@
 // Settings window of the menu bar app. It only calls the executor program and shows what it answers.
+import { icon } from './shared/icons.js'
 const { invoke } = window.__TAURI__.core
 const $ = id => document.getElementById(id)
 const REFRESH_MS = 2000
@@ -104,7 +105,7 @@ function render () {
   renderRecordings(s, usable)
   $('concierge').checked = Boolean(s.concierge)
   $('concierge').disabled = !usable
-  renderLive(s.running ? liveAgents : [])
+  renderCentre()
   renderConcierge(tools ?? [])
 }
 
@@ -183,24 +184,177 @@ function step ({ kind, data }) {
   return kind === 'finished' ? line('asks', `Finished: ${data.status}${data.reason ? `. ${data.reason}` : ''}`) : null
 }
 
-function renderLive (agents) {
-  $('live').replaceChildren(...(agents.length
-    ? agents.map(a => el('li', {}, el('div', {}, el('strong', {}, titleOf(a))),
-        el('button', { class: 'plain', onclick: () => { chosen = a; refreshLive() } }, 'Open')))
-    : [el('li', { class: 'hint' }, 'No agent is working.')]))
+let overview = null
+
+const gigabytes = bytes => `${Math.round(bytes / 2 ** 30)} GB`
+function lasting (ms) {
+  const seconds = Math.max(0, Math.round(ms / 1000))
+  if (seconds < 90) return `${seconds} s`
+  if (seconds < 5400) return `${Math.round(seconds / 60)} min`
+  if (seconds < 172800) return `${Math.round(seconds / 3600)} h`
+  return `${Math.round(seconds / 86400)} d`
+}
+const MODE_NAMES = { ask: 'ask', auto: 'auto', full: 'full access' }
+
+/** An icon that does one thing. The text is its title, never a label. */
+const tool = (name, title, onclick, kind = '') =>
+  el('button', { type: 'button', class: `ib ${kind}`.trim(), title, 'aria-label': title, onclick }, icon(name, 16))
+
+const fill = fraction => {
+  const node = el('i')
+  node.style.width = `${Math.min(100, Math.max(2, fraction * 100))}%`
+  return node
+}
+
+/** What this computer measures about itself, as the site shows it. */
+function tiles (s, agents) {
+  const tile = (name, label, value, fraction, level = '', title = '') => el('div', { class: `tile ${level}`.trim(), title },
+    el('small', {}, icon(name, 13), label), el('strong', {}, value), fraction != null && el('div', { class: 'meter' }, fill(fraction)))
+  const used = s.memory?.total ? 1 - s.memory.free / s.memory.total : null
+  const free = s.disk?.total ? s.disk.free / s.disk.total : null
+  const found = (tools ?? []).filter(t => t.found)
+  return [
+    tile('cpu', 'Processor', s.cpu != null ? `${s.cpu}%` : '–', s.cpu != null ? s.cpu / 100 : null, s.cpu > 100 ? 'bad' : s.cpu > 80 ? 'warn' : ''),
+    tile('memory-stick', 'Memory', used != null ? `${gigabytes(s.memory.total - s.memory.free)} / ${gigabytes(s.memory.total)}` : '–', used,
+      used > 0.92 ? 'bad' : used > 0.8 ? 'warn' : ''),
+    tile('hard-drive', 'Disk free', free != null ? gigabytes(s.disk.free) : '–', free != null ? 1 - free : null,
+      free < 0.05 || s.disk?.free < 5 * 2 ** 30 ? 'bad' : free < 0.12 ? 'warn' : ''),
+    tile('clock', 'Up', s.uptime != null ? lasting(s.uptime * 1000) : '–', null, '', [s.platform, s.node && `Node ${s.node}`].filter(Boolean).join(' · ')),
+    tile('bot', 'Working', String(agents.length), null),
+    found.length > 0 && tile('bot', 'Tools', found.map(t => `${t.name} ${t.available === false || t.reason ? '✕' : t.limited ? 'update' : '✓'}`).join(' · '), null,
+      found.some(t => t.reason) ? 'warn' : '')
+  ]
+}
+
+/** The words to an agent: Enter sends, Shift+Enter starts a new line, and the field grows with what is written. */
+function speaking (input, send) {
+  input.addEventListener('input', () => {
+    input.style.height = 'auto'
+    input.style.height = `${Math.min(input.scrollHeight, 180)}px`
+  })
+  input.addEventListener('keydown', event => {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+      event.preventDefault()
+      if (input.value.trim()) send(input.value)
+    }
+  })
+}
+
+// Speaking: the computer's own microphone and speech model; the text lands in the field to read before it is sent.
+let listening = null
+const writing = new Set()
+
+function microphone (field, key) {
+  const here = listening === key
+  const busy = writing.has(key)
+  const button = tool(busy ? 'loader' : 'mic', busy ? 'Writing down what you said…' : here ? 'Stop and write it down' : 'Speak', async () => {
+    if (writing.has(key) || (listening && !here)) return
+    if (!here) {
+      const started = await cli('dictate', 'start')
+      if (started.code) return say((started.stderr || started.stdout).trim())
+      listening = key
+      say('', false)
+    } else {
+      listening = null
+      writing.add(key)
+      renderMicrophones()
+      const heard = await cli('dictate', 'stop')
+      writing.delete(key)
+      const target = document.querySelector(`[data-keep="${key}"]`) ?? field
+      if (heard.code) say((heard.stderr || heard.stdout).trim())
+      else if (heard.stdout.trim()) {
+        target.value = `${target.value}${target.value && !/\s$/.test(target.value) ? ' ' : ''}${heard.stdout.trim()}`
+        target.dispatchEvent(new Event('input'))
+        target.focus()
+      } else say('Nothing was heard')
+    }
+    renderMicrophones()
+  }, here ? 'mic on' : 'mic')
+  button.dataset.mic = key
+  return button
+}
+
+/** The microphones show who is listening, whichever field they are in. */
+function renderMicrophones () {
+  for (const old of document.querySelectorAll('[data-mic]')) {
+    const field = document.querySelector(`[data-keep="${old.dataset.mic}"]`) ?? $('live-text')
+    old.replaceWith(microphone(field, old.dataset.mic))
+  }
+}
+
+const sayTo = async (agent, text) => { await run(['live', 'say', agent.attempt, text]) }
+const stop = agent => run(['live', 'stop', agent.attempt])
+
+function card (a) {
+  const input = el('textarea', { rows: 1, maxlength: 4000, 'aria-label': `Message to ${titleOf(a)}`, placeholder: 'Tell it something…', 'data-keep': a.attempt })
+  const submit = el('button', { class: 'ib', title: 'Send', 'aria-label': 'Send' }, icon('send', 16))
+  const form = el('form', { class: 'say' }, input, microphone(input, a.attempt), submit)
+  const send = async text => { await sayTo(a, text); input.value = '' }
+  speaking(input, send)
+  form.addEventListener('submit', event => { event.preventDefault(); if (input.value.trim()) send(input.value) })
+  return el('article', { class: 'card' },
+    el('div', { class: 'head' }, icon('bot', 16), el('b', {}, a.concierge ? 'Concierge' : `Task ${a.task}`),
+      el('span', { class: 'pill' }, el('i', { class: 'dot busy' }), 'working'),
+      tool('maximize-2', 'Open the terminal', () => { chosen = a; refreshLive() }),
+      tool('square', 'Stop', () => stop(a), 'stop')),
+    el('div', { class: 'meta' },
+      el('span', {}, `${NAMES[a.agent] ?? a.agent} · ${a.model ?? 'default model'}`),
+      a.permission && el('span', {}, MODE_NAMES[a.permission] ?? a.permission),
+      a.skills?.length > 0 && el('span', { title: a.skills.join(', ') }, icon('sparkles', 12), `${a.skills.length} ${a.skills.length === 1 ? 'skill' : 'skills'}`),
+      a.startedAt && el('span', {}, icon('clock', 12), `running ${lasting(Date.now() - a.startedAt)}`)),
+    el('pre', {}, (a.tail ?? []).join('\n') || 'Starting…'),
+    el('div', { class: 'row' }, form))
+}
+
+/**
+ * Redraw the control centre. The measurements and the cards change on their own, so each is redrawn only when it
+ * changed, and what is being typed in a card, and where, is kept.
+ */
+function renderCentre () {
+  const agents = status?.running ? overview?.agents ?? [] : []
+  const shown = chosen == null
+  $('live-centre').hidden = !shown
+  $('live-talk').hidden = shown
+  if (!shown) return
+  const changed = (node, signature) => node.dataset.shown !== signature && Boolean(node.dataset.shown = signature)
+  const stats = overview?.stats
+  if (changed($('live-tiles'), JSON.stringify([stats && [stats.cpu, stats.memory?.free, stats.disk?.free, stats.uptime >> 6], agents.length,
+    (tools ?? []).map(t => [t.found, t.limited, t.reason])]))) {
+    $('live-tiles').replaceChildren(...(stats ? tiles(stats, agents).filter(Boolean) : []))
+  }
+  // How long an agent has run moves with the clock, so the cards are also redrawn every half minute.
+  if (changed($('live-cards'), JSON.stringify([agents, Math.floor(Date.now() / 30000)]))) {
+    const kept = new Map([...document.querySelectorAll('#live-cards [data-keep]')].map(f => [f.dataset.keep, f.value]))
+    const focused = document.activeElement?.dataset?.keep
+    $('live-cards').replaceChildren(...agents.map(card))
+    for (const field of document.querySelectorAll('#live-cards [data-keep]')) {
+      if (kept.get(field.dataset.keep)) field.value = kept.get(field.dataset.keep)
+      if (field.value) field.dispatchEvent(new Event('input'))
+      if (focused === field.dataset.keep) { field.focus(); field.setSelectionRange(field.value.length, field.value.length) }
+    }
+    $('live-empty').hidden = agents.length > 0
+  }
 }
 
 async function refreshLive () {
-  const listed = await cli('live', 'list')
-  liveAgents = listed.code ? [] : JSON.parse(listed.stdout)
-  renderLive(liveAgents)
+  const listed = await cli('live', 'overview')
+  overview = listed.code ? null : JSON.parse(listed.stdout)
+  liveAgents = overview?.agents ?? []
+  renderCentre()
   if (chosen) {
     const log = await cli('live', 'log', chosen.attempt)
     if (log.code) return
     const working = liveAgents.some(a => a.attempt === chosen.attempt)
-    $('live-talk').hidden = false
     $('live-title').textContent = `${titleOf(chosen)}${working ? '' : ' (finished)'}`
     $('live-say').hidden = !working
+    if ($('live-buttons').dataset.of !== `${chosen.attempt}:${working}`) {
+      $('live-buttons').dataset.of = `${chosen.attempt}:${working}`
+      $('live-text').dataset.keep = 'terminal'
+      $('live-buttons').replaceChildren(...(working ? [
+        microphone($('live-text'), 'terminal'),
+        el('button', { class: 'ib', title: 'Send', 'aria-label': 'Send' }, icon('send', 16)),
+        tool('square', 'Stop', () => stop(chosen), 'stop')] : []))
+    }
     const screen = $('live-log')
     const signature = `${chosen.attempt}:${log.stdout.length}`
     if (screen.dataset.shown !== signature) {
@@ -211,6 +365,12 @@ async function refreshLive () {
       screen.dataset.shown = signature
     }
   }
+}
+
+/** Back from the terminal to all the agents. */
+function leaveTerminal () {
+  chosen = null
+  renderCentre()
 }
 
 function renderRecordings (s, usable) {
@@ -394,11 +554,19 @@ $('concierge-agent').addEventListener('change', () =>
   saveSettings({ concierge: { ...concierge?.settings, agent: $('concierge-agent').value } }))
 document.querySelector('[data-show=computer]').addEventListener('click', refreshConcierge)
 $('concierge').addEventListener('change', () => run(['concierge', $('concierge').checked ? 'on' : 'off']))
-$('live-say').addEventListener('submit', async event => {
+const sayInTerminal = async text => {
+  if (chosen && await run(['live', 'say', chosen.attempt, text])) $('live-text').value = ''
+}
+speaking($('live-text'), sayInTerminal)
+$('live-say').addEventListener('submit', event => {
   event.preventDefault()
-  if (await run(['live', 'say', chosen.attempt, $('live-text').value])) $('live-text').value = ''
+  if ($('live-text').value.trim()) sayInTerminal($('live-text').value)
 })
-$('live-stop').addEventListener('click', () => run(['live', 'stop', chosen.attempt]))
+$('live-tools').replaceChildren(tool('minimize-2', 'Back to all the agents (Esc)', leaveTerminal))
+// Escape leaves the terminal, as on the site.
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && chosen && !document.querySelector('[data-page="live"]').hidden) leaveTerminal()
+})
 $('choose-workspace').addEventListener('click', async () => {
   const folder = await invoke('pick_folder')
   if (folder) run(['workspace', 'set', folder])

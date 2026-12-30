@@ -30,7 +30,6 @@ main { background: color-mix(in srgb, var(--bg) var(--solid), transparent); }
 .destinations { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 label.check { display: inline-flex; width: auto; margin: 0; gap: 2px; }
 #home { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#live-say input { width: 100%; }
 
 .terminal { height: 50vh; overflow: auto; padding: 10px 12px; border: 1px solid #333; border-radius: 8px; background: #111; color: #d4d4d4; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
 .terminal .step { margin: 0 0 8px; }
@@ -41,3 +40,15 @@ label.check { display: inline-flex; width: auto; margin: 0; gap: 2px; }
 .terminal .mine > span { color: #6cb6ff; }
 .terminal .asks > span, .terminal .blocked > span { color: #f0a35e; }
 .terminal .who { color: #777; }
+
+/* Working now is a control centre: wider than the settings pages, with the terminal taking all of it when opened. */
+.page.wide { max-width: none; }
+#live-centre .tiles { margin-bottom: 12px; }
+#live-talk { display: flex; flex-direction: column; gap: 8px; }
+#live-talk[hidden] { display: none; }
+#live-talk .head { display: flex; align-items: center; gap: 8px; }
+#live-talk .head h2 { margin: 0 auto 0 0; }
+#live-talk .terminal { flex: none; height: calc(100vh - 250px); min-height: 12rem; font-size: 13px; }
+#live-say { display: flex; align-items: flex-end; gap: 6px; }
+#live-say textarea { flex: 1; margin: 0; }
+#live-buttons { display: inline-flex; gap: 6px; }

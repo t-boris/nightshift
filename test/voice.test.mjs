@@ -18,11 +18,12 @@ before(async () => {
   await db.connect()
   executor = new Executor()
   bin = mkdtempSync(join(tmpdir(), 'ns-voice-'))
-  for (const name of ['ffmpeg', 'whisper-cli']) symlinkSync(join(root, 'test/fake-media.mjs'), join(bin, name))
+  for (const name of ['ffmpeg', 'whisper-cli', 'capture']) symlinkSync(join(root, 'test/fake-media.mjs'), join(bin, name))
   writeFileSync(join(bin, 'model.bin'), 'model')
   Object.assign(executor.env, {
     NIGHTSHIFT_FFMPEG_BIN: join(bin, 'ffmpeg'),
     NIGHTSHIFT_WHISPER_BIN: join(bin, 'whisper-cli'),
+    NIGHTSHIFT_CAPTURE_BIN: join(bin, 'capture'),
     NIGHTSHIFT_WHISPER_MODEL: join(bin, 'model.bin'),
     NIGHTSHIFT_STATS_MS: '300',
     NIGHTSHIFT_CONCIERGE: 'off'
@@ -165,4 +166,30 @@ test('an offline computer cannot listen', async () => {
   const refused = await open()
   assert.equal(refused.status, 409)
   assert.match(refused.body.error, /offline/)
+})
+
+test('dictating at the computer gives the words back, sends nothing anywhere and leaves nothing behind', async () => {
+  const state = async () => JSON.parse((await executor.cli('dictate', 'state')).output)
+  assert.equal((await executor.cli('dictate', 'stop')).code, 1, 'nothing to stop')
+  const start = await executor.cli('dictate', 'start')
+  assert.equal(start.code, 0, start.output)
+  assert.deepEqual(await state(), { listening: true })
+  assert.equal((await executor.cli('dictate', 'start')).code, 1, 'one microphone, one dictation')
+  const stop = await executor.cli('dictate', 'stop')
+  assert.equal(stop.code, 0, stop.output)
+  assert.equal(stop.output.trim(), 'we need export to CSV')
+  assert.deepEqual(await state(), { listening: false })
+  assert.ok(!existsSync(join(executor.home, 'dictation')), 'the sound is erased')
+  // It was never a recording: nothing was queued for the site.
+  assert.ok(!existsSync(join(executor.home, 'recordings')) || readdirSync(join(executor.home, 'recordings')).length === 0)
+})
+
+test('a microphone that is not allowed says why, and nothing is left listening', async () => {
+  executor.env.NIGHTSHIFT_FAKE_CAPTURE_REFUSE = '1'
+  const refused = await executor.cli('dictate', 'start')
+  delete executor.env.NIGHTSHIFT_FAKE_CAPTURE_REFUSE
+  assert.equal(refused.code, 1)
+  assert.match(refused.output, /needs permission/)
+  assert.deepEqual(JSON.parse((await executor.cli('dictate', 'state')).output), { listening: false })
+  assert.ok(!existsSync(join(executor.home, 'dictation')))
 })

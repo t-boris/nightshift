@@ -135,9 +135,9 @@ fn spawn_executor(runtime: &Runtime) -> Result<(), String> {
 #[tauri::command(async)]
 fn cli(runtime: State<Runtime>, args: Vec<String>) -> CliResult {
     // The settings page gets these subcommands only. `start` has its own command because it never returns.
-    const ALLOWED: [&str; 14] = [
+    const ALLOWED: [&str; 15] = [
         "status", "stop", "pause", "resume", "pair", "unpair", "repo", "worktree", "agent", "limits", "record", "workspace",
-        "concierge", "live",
+        "concierge", "live", "dictate",
     ];
     if !args.first().is_some_and(|name| ALLOWED.contains(&name.as_str())) {
         return CliResult { code: 1, stdout: String::new(), stderr: "This command is not available here".into() };
