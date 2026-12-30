@@ -251,7 +251,8 @@ Stages (one pull request each, verified before the next)
       owner's decision; off until enabled on the computer itself; every command recorded
 - [x] 3. Project folder: `<working folder>/<project>/<repository>`; repositories found one level deeper; existing
       repositories stay where they are
-- [ ] 4. Manager and routing: worker -> manager -> person; the answer's author is shown
+- [x] 4. Manager and routing: worker -> manager -> person; the answer's author is shown (PR #50; checked with real Claude Code in PR #52;
+      the owner's own check on the real computer is still owed)
 - [x] 5. Install button, a one-line installer for an empty computer, computer settings on the site
 
 Risks
@@ -353,9 +354,9 @@ skills from `--plugin-dir` without loading anyone's settings (our permission set
       connected); `live overview` and `dictate state` answer from the packaged app
 - [x] Fixes after the owner's tests: the delete icon of an agent card (BUG-005, PR #43, guard test PR #44); a workflow
       gate that opens by itself is now pushed once (the owner agreed), `announce` runs after every workflow pass
-- [ ] Project manager appears in the role list when stage 4 delivers it (it does not exist yet)
+- [x] Project manager appears in the role list when stage 4 delivers it (delivered in PR #50)
 - [x] Stage 3 released (PR #48, revision 626cd95, schema 18, Mac app rebuilt)
-- [ ] Then continue: stage 4, 5
+- [x] Then continue: stage 4, 5 (both delivered; stage 5 in PR #68)
 
 ## Stage 3: project folders (approved order, 2026-12-29)
 
