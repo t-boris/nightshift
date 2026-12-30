@@ -142,6 +142,44 @@ test('a call is recorded after consent, with both sides told apart', async () =>
   assert.equal(found.recordings[0].note, '')
 })
 
+test('the words of a call are shown while it goes on, and the transcript of the whole recording replaces them', async () => {
+  const { id } = await post('discoveries', { title: 'Live words' })
+  const started = await executor.cli('record', 'start', '--space', 'Live words', '--call', '--consent')
+  assert.equal(started.code, 0, started.output)
+  const during = await until(async () => {
+    const s = await space(id)
+    return s.live.length >= 3 && s
+  }, 'the words of the call')
+  assert.deepEqual(during.live.map(l => [l.speaker, l.start_ms, l.body]),
+    [['Me', 0, 'we are live'], ['Others', 0, 'they answer'], ['Me', 10000, 'second piece']])
+  assert.equal(during.sources.length, 0, 'nothing is kept as a source while the call goes on')
+  assert.equal(during.recordings[0].state, 'recording')
+
+  assert.equal((await executor.cli('record', 'stop')).code, 0)
+  const done = await until(async () => {
+    const s = await space(id)
+    return s.recordings[0]?.erasure === 'verified' && s
+  }, 'the transcript')
+  assert.deepEqual(done.live, [], 'the live words are gone once the transcript is stored')
+  assert.deepEqual(done.sources[0].passages.map(p => p.speaker).sort(), ['Me', 'Others'])
+  const left = await service.app.pool.query('SELECT count(*)::int AS n FROM live_segment')
+  assert.equal(left.rows[0].n, 0)
+})
+
+test('a computer that was told not to send words live records the call as before', async () => {
+  const { id } = await post('discoveries', { title: 'Quiet call' })
+  await executor.stop()
+  writeFileSync(join(executor.home, 'recording-settings.json'), JSON.stringify({ live: false }))
+  executor.start()
+  assert.equal((await executor.cli('record', 'start', '--space', 'Quiet call', '--call', '--consent')).code, 0)
+  await until(async () => (await space(id)).recordings[0]?.state === 'recording', 'the indicator')
+  await new Promise(next => setTimeout(next, 2500))
+  assert.deepEqual((await space(id)).live, [])
+  assert.equal((await executor.cli('record', 'stop')).code, 0)
+  await until(async () => (await space(id)).recordings[0]?.erasure === 'verified', 'the transcript')
+  writeFileSync(join(executor.home, 'recording-settings.json'), '{}')
+})
+
 test('the deadline removes what could not be transcribed, and a failed removal stays visible', async () => {
   const { id } = await post('discoveries', { title: 'Deadlines' })
   await executor.stop()

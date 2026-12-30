@@ -1,8 +1,10 @@
-// Everything that waits for the owner, in one list: agents' requests and questions, and workflow approval gates.
+// Everything that waits for the owner, in one list: agents' requests and questions, workflow approval gates, and calls that
+// a computer noticed and asks about.
+import { asking } from './callnotice.mjs'
 import { waitSeconds } from './manager.mjs'
 
 export async function open (pool, accountId) {
-  const [asked, gates] = await Promise.all([
+  const [asked, gates, calls] = await Promise.all([
     pool.query(
       `SELECT a.id, a.revision, a.kind, a.detail, a.created_at,
               -- A request that has been with its manager longer than that is the owner's, whether or not it was handed over yet.
@@ -18,7 +20,8 @@ export async function open (pool, accountId) {
       `SELECT s.run_id, s.step_id, r.number AS run_number, i.title AS item
        FROM run_step s JOIN run r ON r.id = s.run_id JOIN work_item i ON i.id = r.work_item_id
        WHERE r.account_id = $1 AND r.status = 'running' AND s.current AND s.status = 'waiting'
-       ORDER BY s.started_at`, [accountId])
+       ORDER BY s.started_at`, [accountId]),
+    asking(pool, accountId)
   ])
-  return { questions: asked.rows, gates: gates.rows }
+  return { questions: asked.rows, gates: gates.rows, calls }
 }

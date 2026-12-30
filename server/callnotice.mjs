@@ -1,0 +1,91 @@
+// A computer that notices a call, and the owner's answer. Nothing is recorded before the owner says so on the site.
+import { HttpError } from './errors.mjs'
+import { newId } from '../shared/protocol.mjs'
+import { createSpace } from './discovery.mjs'
+import { transaction } from './db.mjs'
+
+/** A question the owner did not answer in this time is dropped: the call is probably over. */
+const ASK_SECONDS = 600
+const VENUES = ['zoom', 'meet', 'teams']
+const clip = (value, length) => String(value ?? '').trim().slice(0, length)
+
+async function expire (db) {
+  await db.query(
+    `UPDATE call_notice SET state = 'expired' WHERE state = 'asking' AND noticed_at < now() - make_interval(secs => $1)`, [ASK_SECONDS])
+  // An answer the computer never picked up (it was off) is not kept for ever either.
+  await db.query(
+    `UPDATE call_notice SET state = 'expired', note = 'The computer did not start recording'
+     WHERE state = 'accepted' AND answered_at < now() - make_interval(secs => $1)`, [ASK_SECONDS])
+}
+
+/** The computer says that an app holds the microphone like a call. The same call is asked about once. */
+export async function notice (pool, deviceId, input) {
+  const apps = (Array.isArray(input?.apps) ? input.apps : []).map(a => clip(a, 60)).filter(Boolean).slice(0, 5)
+  if (!apps.length) throw new HttpError(400, 'Name the app that holds the microphone')
+  const venue = VENUES.includes(input?.venue) ? input.venue : ''
+  const { rows: [device] } = await pool.query('SELECT account_id FROM device WHERE id = $1 AND revoked_at IS NULL', [deviceId])
+  if (!device) throw new HttpError(403, 'Unknown computer')
+  await expire(pool)
+  const id = newId('call')
+  const { rows: [made] } = await pool.query(
+    `INSERT INTO call_notice (id, account_id, device_id, apps, venue) VALUES ($1,$2,$3,$4,$5)
+     ON CONFLICT (device_id) WHERE state IN ('asking', 'accepted', 'recording') DO NOTHING RETURNING id`,
+    [id, device.account_id, deviceId, apps, venue])
+  if (made) return { id, state: 'asking' }
+  const { rows: [open] } = await pool.query(
+    `SELECT id, state FROM call_notice WHERE device_id = $1 AND state IN ('asking', 'accepted', 'recording')`, [deviceId])
+  return { id: open.id, state: open.state, existing: true }
+}
+
+/** What waits for the owner's answer: shown with what needs the owner, on every page. */
+export async function asking (pool, accountId) {
+  await expire(pool)
+  const { rows } = await pool.query(
+    `SELECT n.id, n.apps, n.venue, n.noticed_at, d.name AS computer, d.id AS device_id
+     FROM call_notice n JOIN device d ON d.id = n.device_id
+     WHERE n.account_id = $1 AND n.state = 'asking' AND d.revoked_at IS NULL ORDER BY n.noticed_at`, [accountId])
+  return rows
+}
+
+/** The owner answers: record it (in a project or outside of projects) or not. */
+export async function answer (pool, accountId, id, input) {
+  if (!['record', 'decline'].includes(input?.action)) throw new HttpError(400, 'Choose record or decline')
+  return transaction(pool, async db => {
+    const { rows: [found] } = await db.query(
+      `SELECT n.*, d.name AS computer FROM call_notice n JOIN device d ON d.id = n.device_id
+       WHERE n.id = $1 AND n.account_id = $2 FOR UPDATE OF n`, [id, accountId])
+    if (!found) throw new HttpError(404, 'Unknown call')
+    if (found.state !== 'asking') throw new HttpError(409, found.state === 'expired' ? 'The question is too old: the call is probably over' : 'It was answered already')
+    if (input.action === 'decline') {
+      await db.query(`UPDATE call_notice SET state = 'declined', answered_at = now() WHERE id = $1`, [id])
+      return { id, state: 'declined' }
+    }
+    const when = new Date().toLocaleString('sv-SE', { dateStyle: 'short', timeStyle: 'short' }).replace(',', '')
+    const made = await createSpace(db, accountId, {
+      title: `Call ${found.apps[0]} ${when}`, projectId: input.projectId || null, venue: found.venue, startsAt: new Date().toISOString()
+    })
+    await db.query(`UPDATE call_notice SET state = 'accepted', answered_at = now(), discovery_id = $2 WHERE id = $1`, [id, made.id])
+    return { id, state: 'accepted', discoveryId: made.id }
+  })
+}
+
+/** What the computer should start: the calls the owner said yes to. */
+export async function accepted (pool, deviceId) {
+  await expire(pool)
+  const { rows } = await pool.query(
+    `SELECT n.id, n.apps, d.id AS space_id, d.title, d.retention_hours AS "retentionHours"
+     FROM call_notice n JOIN discovery d ON d.id = n.discovery_id
+     WHERE n.device_id = $1 AND n.state = 'accepted' AND d.removed_at IS NULL`, [deviceId])
+  return { notices: rows }
+}
+
+/** The computer reports what became of it. */
+export async function report (pool, deviceId, id, input) {
+  const state = input?.state
+  if (!['recording', 'ended', 'failed'].includes(state)) throw new HttpError(400, 'Not a state of a call')
+  const { rowCount } = await pool.query(
+    `UPDATE call_notice SET state = $3, note = $4 WHERE id = $1 AND device_id = $2 AND state IN ('asking', 'accepted', 'recording')`,
+    [id, deviceId, state, clip(input?.note, 300)])
+  if (!rowCount) throw new HttpError(404, 'No such open call on this computer')
+  return { id, state }
+}

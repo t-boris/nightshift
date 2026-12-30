@@ -76,15 +76,17 @@ export async function talk (pool, accountId, deviceId, requestKey, input) {
         ? await db.query(`SELECT * FROM task WHERE id = $1 AND repository_id = $2 AND mode = 'concierge' AND NOT ${GONE} FOR UPDATE`,
           [String(input.task), desk.id])
         // The computer's own concierge: a project's manager is another conversation and is named when it is meant.
-        : await db.query(`SELECT * FROM task WHERE repository_id = $1 AND mode = 'concierge' AND NOT ${GONE} AND NOT (data ? 'manager') ORDER BY number DESC LIMIT 1 FOR UPDATE`,
+        : await db.query(`SELECT * FROM task WHERE repository_id = $1 AND mode = 'concierge' AND NOT ${GONE} AND NOT (data ? 'manager') AND NOT (data ? 'call') ORDER BY number DESC LIMIT 1 FOR UPDATE`,
           [desk.id])
     if (input?.task && !input?.fresh && !task) throw new HttpError(404, 'Unknown agent on this computer')
     // The computer's concierge, unless this message names another. Left undecided, the conversation keeps its agent.
     const agent = input?.agent || (task ? undefined : desk.settings.agent) || undefined
     const lead = manager ? await managerLaunch(db, accountId, requestKey, manager, { desk, agent }) : null
+    // The assistant of a call is launched for one call and keeps it.
+    const call = input?.call && !task ? await callLaunch(db, accountId, input.call) : null
     // A conversation keeps the model, mode and skills it was launched with, and a manager its project.
-    const data = { ...(task ? { model: task.data?.model, permission: task.data?.permission, skills: task.data?.skills, manager: task.data?.manager } : {}), ...chosen,
-      ...(lead ? { manager: lead } : {}), ...(input?.note === true ? { note: true } : {}) }
+    const data = { ...(task ? { model: task.data?.model, permission: task.data?.permission, skills: task.data?.skills, manager: task.data?.manager, call: task.data?.call } : {}), ...chosen,
+      ...(lead ? { manager: lead } : {}), ...(call ? { call } : {}), ...(input?.note === true ? { note: true } : {}) }
     for (const key of Object.keys(data)) if (data[key] === undefined) delete data[key]
     if (!task) {
       const created = await insertTask(db, accountId, requestKey,
@@ -100,6 +102,19 @@ export async function talk (pool, accountId, deviceId, requestKey, input) {
     }
     return { id: task.id }
   })
+}
+
+/** The call an assistant is launched for: the owner's own, not removed, and without a live assistant already. */
+async function callLaunch (db, accountId, input) {
+  const id = String(input?.id ?? '')
+  const { rows: [call] } = await db.query(
+    'SELECT id, title FROM discovery WHERE id = $1 AND account_id = $2 AND removed_at IS NULL FOR UPDATE', [id, accountId])
+  if (!call) throw new HttpError(404, 'Unknown call')
+  const { rows: [existing] } = await db.query(
+    `SELECT id FROM task WHERE account_id = $1 AND mode = 'concierge' AND data->'call'->>'id' = $2 AND NOT ${GONE}
+       AND status IN ('assigned', 'running', 'waiting', 'succeeded') LIMIT 1`, [accountId, id])
+  if (existing) throw new HttpError(409, 'This call has an assistant already')
+  return { id: call.id, title: call.title }
 }
 
 const MANAGER_START = 'You are now the manager of this project. Wait for requests from its workers.'

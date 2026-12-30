@@ -642,7 +642,7 @@ Steps (branch `feat/calls-in-projects`)
 - [x] Full test suite: 188 tests; two timing-sensitive ones (projects, voice) failed once under load and passed alone twice
 - [x] PR #55 merged, released at 44cd075 (schema 22); owner test list given
 
-## Stage 4e: live calls (owner request, 2026-12-30; plan, NOT approved yet)
+## Stage 4e: live calls (owner request, 2026-12-30; proceeding under the owner's mandate "continue until all stages are finished", with the conservative defaults below)
 
 Owner's idea (his words, shortened): on the site calls are not created or edited, only opened, read and moved to a project.
 The app on the computer notices a call by itself (any app: Zoom, Meet, Skype, Telegram, WhatsApp, a plain call), offers a
@@ -685,12 +685,48 @@ Not decided (the owner is asked, with a recommendation):
 - Phone calls from a phone: out of scope (only calls that go through this computer's microphone and sound).
 - Sound of the other side for apps that block system capture (some hide it): the call then has "me" only; shown on the call.
 
-Order (each step released and tested with the owner before the next):
-- [ ] A. Calls without forms; a call started by hand from the menu app with `--system`, live transcript on the call page
-- [ ] B. Noticing a call and asking for a project
-- [ ] C. Assistant of the call (agent in the project/default folder, lines from the site)
-- [ ] D. HTML results and sharing
-- [ ] E. Summary and the call as a dialogue
+Defaults taken (the owner may change any of them; each is the conservative choice):
+- Noticing calls is OFF until the owner turns it on for a computer (`record watch on`, or "Noticing calls" in the menu app). Nothing is
+  recorded before the owner answers on the site; the answer is the owner's word that everyone in the call was told.
+- Which programs count: a short list of call programs (Zoom, Teams, Slack, FaceTime, Discord, WhatsApp, Webex, Skype, browsers) after
+  8 seconds on the microphone, any other program after 20 seconds; dictation tools and NightShift itself never.
+- A recording started for a noticed call stops by itself 90 seconds after the call program lets go of the microphone.
+- The words are read on the computer with the speech model it already has; a computer without one records and transcribes at the end.
+- The forms to plan, note and record a call stay on the Calls page (the owner chose manual calendar entries earlier; live is additive).
+- The assistant of a call is an ordinary concierge-mode conversation (never full access unless the owner chose it for the computer),
+  started by the owner from the call page. It works in `<project folder>/calls/<call>` or `<concierge folder>/calls/<call>`.
+- Files the assistant writes into its call folder are uploaded to the call (pictures, HTML, text; at most 1 MB each, 30 per call). They
+  are shown in a sandbox that cannot reach any network. A link is made only when the owner presses "Share" (read-only, expires in 7 days
+  unless the owner chooses less, revocable). Deleting the call deletes the files and revokes the links.
+- The summary is written by the assistant of the call when the call ends (decisions, open questions, who promised what), as a file in the
+  same folder; without an assistant, the owner can ask for it with one button.
+
+Order:
+- [x] A. Live transcript on the call page for a call started from the computer (released with B)
+- [x] B. Noticing a call and asking for a project (server, executor, inbox card, push, menu app toggle)
+- [x] C. Assistant of the call (agent in the call folder, transcript delivered as it grows, lines from the site)
+- [x] D. Files of the call: upload, inline view in a sandbox, sharing by link
+- [x] E. Summary when the call ends, and the call as one dialogue
+- [ ] Release: migrations 024 to 026 first, then the site; docs PR; MarkView card done
+
+### Stage 4e: what was built (review)
+
+- Live words: `capture.swift --live` cuts each track into 10-second pieces (`live/mic-<ms>.m4a`, `live/system-<ms>.m4a`, renamed from `.part`
+  only when complete); the computer reads each piece with its speech model, sends the words to `POST /api/executor/recordings/:id/live`
+  and removes the piece. Table `live_segment` (at most 2000 lines per call, dropped when the recording ends or the call is deleted).
+  The transcript of the whole recording is still the source of truth. `record live on|off` turns it off per computer.
+- Noticing a call: `capture/micwatch.swift` lists the programs that run an input (CoreAudio process list, no permission, no sound read);
+  `executor/callwatch.mjs` decides (call programs 8 s, others 20 s, dictation tools and NightShift never), asks once per call
+  (`call_notice`, `/api/executor/call-notices`), shows it in the inbox and pushes it, starts the capture after a yes and stops it 90 s after the
+  call program lets go. Off until `record watch on` (menu app: "Noticing calls"). The card says to tell everyone in the call.
+- Assistant: `talk()` launches a concierge-mode conversation with `data.call`; it works in `<project folder>/calls/<call>` (or the concierge
+  folder). `tickCalls` hands it the words in batches (20 s idle, 5 s busy) and, once, the whole transcript when the call ends with the request
+  for `summary.html`. `call_assistant` keeps the cursor, the listening switch and whether the end was told.
+- Files: `executor/callfiles.mjs` sends kept kinds (`shared/call-files.mjs`) up to 1 MB, 30 per call; `call_file`, `call_share` (hash of the
+  secret only). Served with `sandbox`, `default-src 'none'`, no network. Public `/s/<secret>` until it expires or is revoked.
+- Not done, said plainly: no real Zoom/Meet call was recorded here (owner's check); the real speech model's speed on live pieces is
+  unmeasured (a computer that cannot keep up drops the oldest pieces, the final transcript is unaffected); the menu app shows no native
+  notification of its own (the site notification and push carry the question).
 
 ## Stage 4f: the site's top level and the project as a place of its own (owner request, 2026-12-30; 4f-1 built on branch feat/top-level-and-project-templates; 4f-2 (import/export, project templates) not started)
 

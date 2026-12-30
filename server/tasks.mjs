@@ -435,7 +435,7 @@ export async function overview (pool, accountId) {
     pool.query(`SELECT t.id, t.number, t.instruction, t.status, t.status_reason, t.mode, t.agent, r.name AS repository,
                   t.repository_id, r.device_id, t.created_at, t.updated_at,
                   t.data->>'model' AS model, t.data->>'permission' AS permission, coalesce(t.data->'skills', '[]'::jsonb) AS skills, (t.data @> '{"note": true}') AS note,
-                  t.data->'manager'->>'project' AS manager_project,
+                  t.data->'manager'->>'project' AS manager_project, t.data->'call'->>'title' AS call_title,
                   (SELECT p.name FROM project p WHERE p.id = t.data->'manager'->>'project') AS manager_project_name,
                   a.created_at AS started_at, a.finished_at, a.result->>'summary' AS result,
                   (SELECT count(*)::int FROM event e WHERE e.device_id = a.device_id AND e.attempt_id = a.id

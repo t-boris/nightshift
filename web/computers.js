@@ -99,6 +99,7 @@ function stateOf (task) {
 }
 /** What an agent is called: a manager by its project, the computer's concierge, or a task by number. */
 const titleOf = task => task.manager_project ? `Manager · ${task.manager_project_name ?? 'project'}`
+  : task.call_title ? `Call · ${task.call_title}`
   : task.mode === 'concierge' ? 'Concierge' : `#${task.number} ${task.repository}`
 const isLive = task => ACTIVE.includes(task.status) || (task.mode === 'concierge' && task.status === 'succeeded')
 

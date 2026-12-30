@@ -23,6 +23,8 @@ import { createPool, loadMigrations, migrate, schemaIsCurrent } from './db.mjs'
 import { HttpError } from './errors.mjs'
 import * as oauth from './oauth.mjs'
 import * as projects from './projects.mjs'
+import * as callassistant from './callassistant.mjs'
+import * as callnotice from './callnotice.mjs'
 import * as push from './push.mjs'
 import * as questions from './questions.mjs'
 import * as tasks from './tasks.mjs'
@@ -124,6 +126,11 @@ export async function createApp ({
           throw new HttpError(503, 'The service is not ready. Try again')
         }
         return await api(request, response, pathname)
+      }
+      // A file the owner chose to share. Whoever has the link reads it, until it ends or is revoked.
+      if (pathname.startsWith('/s/') && request.method === 'GET') {
+        if (!ready) throw new HttpError(503, 'The service is not ready. Try again')
+        return sendFile(response, await callassistant.readShared(pool, pathname.slice(3)), { shared: true })
       }
       await serveFile(request, response, pathname)
     } catch (error) {
@@ -273,7 +280,7 @@ export async function createApp ({
       // The credential is checked before the larger exchange body is read.
       const deviceId = await auth.requireDevice(pool, request)
       const transcript = path.match(/^\/api\/executor\/recordings\/([\w-]+)\/transcript$/)
-      const body = await readBody(request, exchange || transcript || path === '/api/executor/agents' ? EXCHANGE_BODY_LIMIT : BODY_LIMIT)
+      const body = await readBody(request, exchange || transcript || path === '/api/executor/agents' || /^\/api\/executor\/calls\/[\w-]+\/files$/.test(path) ? EXCHANGE_BODY_LIMIT : BODY_LIMIT)
       if (path === '/api/executor/repository-requests' && method === 'GET') {
         return json(response, 200, await projects.pending(pool, deviceId))
       }
@@ -284,6 +291,20 @@ export async function createApp ({
       }
       if (path === '/api/executor/recordings' && method === 'PUT') {
         return json(response, 200, await discovery.reportRecording(pool, deviceId, body))
+      }
+      if (path === '/api/executor/call-notices' && method === 'POST') {
+        const made = await callnotice.notice(pool, deviceId, body)
+        await push.announce(pool).catch(error => console.error(error.message))
+        return json(response, 200, made)
+      }
+      if (path === '/api/executor/call-notices' && method === 'GET') return json(response, 200, await callnotice.accepted(pool, deviceId))
+      const noticed = path.match(/^\/api\/executor\/call-notices\/([\w-]+)$/)
+      if (noticed && method === 'PUT') return json(response, 200, await callnotice.report(pool, deviceId, noticed[1], body))
+      const uploaded = path.match(/^\/api\/executor\/calls\/([\w-]+)\/files$/)
+      if (uploaded && method === 'POST') return json(response, 200, await callassistant.storeFile(pool, deviceId, uploaded[1], body))
+      const heard = path.match(/^\/api\/executor\/recordings\/([\w-]+)\/live$/)
+      if (heard && method === 'POST') {
+        return json(response, 200, await discovery.storeLive(pool, deviceId, heard[1], body))
       }
       if (transcript && method === 'POST') {
         return json(response, 200, await discovery.storeTranscript(pool, deviceId, transcript[1], body))
@@ -398,6 +419,8 @@ export async function createApp ({
       return json(response, 200, { ...await tasks.overview(pool, account), ...await projects.list(pool, account) })
     }
     if (path === '/api/questions' && method === 'GET') return json(response, 200, await questions.open(pool, account))
+    const callAnswer = path.match(/^\/api\/call-notices\/([\w-]+)\/answer$/)
+    if (callAnswer && method === 'POST') return json(response, 200, await callnotice.answer(pool, account, callAnswer[1], await readBody(request)))
     if (path === '/api/push' && method === 'GET') return json(response, 200, await push.publicKey(pool))
     if (path === '/api/push' && method === 'PUT') {
       return json(response, 200, await push.subscribe(pool, account, await readBody(request)))
@@ -453,7 +476,28 @@ export async function createApp ({
       return json(response, 201, await discovery.createSpace(pool, account, await readBody(request)))
     }
     if ((match = path.match(/^\/api\/discoveries\/([\w-]+)$/)) && method === 'GET') {
-      return json(response, 200, await discovery.detail(pool, account, match[1]))
+      const found = await discovery.detail(pool, account, match[1])
+      return json(response, 200, { ...found, ...await callassistant.overview(pool, account, found.id) })
+    }
+    if ((match = path.match(/^\/api\/discoveries\/([\w-]+)\/assistant$/)) && method === 'POST') {
+      const made = await callassistant.say(pool, account, match[1], request.headers['idempotency-key'], await readBody(request))
+      channel.tick()
+      return json(response, 201, made)
+    }
+    if ((match = path.match(/^\/api\/discoveries\/([\w-]+)\/assistant\/listening$/)) && method === 'POST') {
+      return json(response, 200, await callassistant.listen(pool, account, match[1], (await readBody(request)).on !== false))
+    }
+    if ((match = path.match(/^\/api\/discoveries\/([\w-]+)\/files\/([\w-]+)$/)) && method === 'GET') {
+      return sendFile(response, await callassistant.readFile(pool, account, match[1], match[2]), { shared: false })
+    }
+    if ((match = path.match(/^\/api\/discoveries\/([\w-]+)\/files\/([\w-]+)$/)) && method === 'DELETE') {
+      return json(response, 200, await callassistant.removeFile(pool, account, match[1], match[2]))
+    }
+    if ((match = path.match(/^\/api\/discoveries\/([\w-]+)\/files\/([\w-]+)\/share$/)) && method === 'POST') {
+      return json(response, 201, await callassistant.share(pool, account, match[1], match[2], await readBody(request)))
+    }
+    if ((match = path.match(/^\/api\/discoveries\/([\w-]+)\/files\/([\w-]+)\/share\/([\w-]+)$/)) && method === 'DELETE') {
+      return json(response, 200, await callassistant.revokeShare(pool, account, match[1], match[2], match[3]))
     }
     if ((match = path.match(/^\/api\/discoveries\/([\w-]+)$/)) && method === 'PATCH') {
       return json(response, 200, await discovery.updateSpace(pool, account, match[1], await readBody(request)))
@@ -718,6 +762,27 @@ async function readBody (request, limit = BODY_LIMIT) {
   } catch {
     throw new HttpError(400, 'A JSON body is required')
   }
+}
+
+/**
+ * A file of a call, shown without any power: it runs in a sandbox that has no origin, reads no cookies, and reaches no network.
+ * A page may use its own script and style, and pictures and fonts it carries inside itself.
+ */
+function sendFile (response, file, { shared }) {
+  const html = file.mime === 'text/html'
+  const picture = file.mime.startsWith('image/')
+  const text = file.mime.startsWith('text/') || file.mime === 'application/json'
+  response.setHeader('Content-Type', html ? 'text/html; charset=utf-8' : text ? 'text/plain; charset=utf-8' : file.mime)
+  response.setHeader('Content-Security-Policy', html
+    ? `sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; frame-ancestors ${shared ? "'none'" : "'self'"}`
+    : `sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors ${shared ? "'none'" : "'self'"}`)
+  response.setHeader('X-Content-Type-Options', 'nosniff')
+  response.setHeader('Referrer-Policy', 'no-referrer')
+  response.setHeader('X-Robots-Tag', 'noindex')
+  response.setHeader('Cache-Control', 'no-store')
+  const name = encodeURIComponent(file.name)
+  response.setHeader('Content-Disposition', `${html || picture || text ? 'inline' : 'attachment'}; filename*=UTF-8''${name}`)
+  response.writeHead(200).end(file.body)
 }
 
 function json (response, status, body) {

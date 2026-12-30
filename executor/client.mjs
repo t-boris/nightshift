@@ -7,6 +7,8 @@ import { blockReason } from '../shared/agents.mjs'
 import { processAnalysis } from './analysis.mjs'
 import { capabilities } from './capabilities.mjs'
 import { branchHead } from './git.mjs'
+import { syncCallFiles } from './callfiles.mjs'
+import { CallWatcher } from './callwatch.mjs'
 import { processRecordings, speechReadiness } from './recordings.mjs'
 import { holdsSound, serveVoice } from './voice.mjs'
 import { recoverInvocation, Runner } from './runner.mjs'
@@ -91,6 +93,8 @@ export class ExecutorClient {
   #accepting = null
   #agents = []
   #transcribing = false
+  #callWatcher = null
+  #sendingFiles = false
   #reading = false
   #reportedAgents = null
 
@@ -164,6 +168,16 @@ export class ExecutorClient {
   async #recordings () {
     const call = (path, options) => callService(this.pairing.site, path, { credential: this.pairing.credential, ...options })
     const log = message => this.log(message)
+    // What the assistant of a call has written is sent to the call.
+    if (this.#welcomed && !this.#sendingFiles) {
+      this.#sendingFiles = true
+      syncCallFiles(this.home, call, { log }).catch(error => log(`Files of a call: ${error.message}`)).finally(() => { this.#sendingFiles = false })
+    }
+    // Noticing a call is on only when the owner turned it on for this computer, and only with a service to ask.
+    if (this.#welcomed && !this.#stopped) {
+      this.#callWatcher ??= new CallWatcher({ home: this.home, call, log })
+      this.#callWatcher.sync().catch(error => log(`Calls: ${error.message}`))
+    }
     if (!this.#transcribing) {
       this.#transcribing = true
       processRecordings(this.home, call, { log })
@@ -218,6 +232,7 @@ export class ExecutorClient {
     this.#stopAll('shutdown')
     await this.#allDone()
     this.#timers.forEach(clearInterval)
+    this.#callWatcher?.stop()
     this.#disconnect()
     this.#welcomed = false
     this.#status({ pid: null })
@@ -231,6 +246,7 @@ export class ExecutorClient {
       this.#accepting = false
       this.#send({ type: 'availability', accepting: false })
     }
+    this.#callWatcher?.stop()
     this.#stopAll('shutdown')
     // Give the last events a chance to reach the service before closing.
     const close = () => { this.#disconnect(); this.#wakeReconnect?.() }

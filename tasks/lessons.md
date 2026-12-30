@@ -243,3 +243,12 @@ mode. Before a screen with an object is finished, list its life (create, change,
 import) and check that each step has a control and a rule for what happens to what depends on it (runs, work items, files
 on a computer). Deleting is two presses and is refused while the object is in use.
 
+## A background process outlives its owner unless it is told to end with it
+
+- Pattern: a helper program started by the daemon (the microphone watcher) and a timer started inside a class kept the test process alive,
+  and an orphaned helper stayed running after the daemon was killed.
+- Rules: a helper ends when its parent changes (`getppid`), timers of a helper are `unref`ed, a periodic task is not restarted once the daemon
+  is stopping, and a test that hangs is looked at with `ps` before the code is blamed. Never run two test processes at once: they share
+  database names and one deletes the other's database.
+- Also: on macOS `sed -i` takes the next argument as a suffix. Use python or `sed -i ''` for edits.
+
