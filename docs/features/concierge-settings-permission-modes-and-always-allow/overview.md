@@ -2,7 +2,7 @@
 type: feature
 id: concierge-settings-permission-modes-and-always-allow
 title: Concierge settings, permission modes and Always allow
-status: done
+status: in-progress
 owner: Boris Tsekinovsky
 created: 2026-12-30
 provenance: Created by an AI agent through MarkView from Owner request, 2026-12-29

@@ -136,7 +136,8 @@ test('a concierge works as the owner set it up, and full access needs the comput
   const asked = await until(async () => (await service.task(first.body.id)).approvals.find(a => a.status === 'pending'), 'a request', 30000)
   assert.match(JSON.stringify((await service.task(first.body.id)).events), /Full access is not allowed on this computer/)
   // node runs whatever it is given, so only that very command can be allowed for good.
-  assert.deepEqual(asked.detail.always, { command: 'node --test', exact: true })
+  assert.equal(asked.detail.always.command, 'node --test')
+  assert.equal(asked.detail.always.exact, true)
   await service.call(`/api/approvals/${asked.id}`, { method: 'POST', body: { decision: 'accept', revision: asked.revision } })
   await ended(first.body.id)
 

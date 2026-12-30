@@ -1,4 +1,11 @@
 // "Always allow": what a computer's agents may do from now on without asking.
+import { sha256 } from '../shared/protocol.mjs'
+
+const SHOWN = 200
+// A rule for one exact command keeps its fingerprint, so that any length can be allowed, and its beginning to show.
+const exactly = command => ({
+  command: command.length > SHOWN ? `${command.slice(0, SHOWN)}…` : command, exact: true, sha: sha256(command)
+})
 
 // Programs that run whatever they are given. A rule for one of them would allow everything.
 const ANYTHING = new Set(['sudo', 'su', 'sh', 'bash', 'zsh', 'fish', 'python', 'python3', 'node', 'deno', 'bun', 'ruby',
@@ -22,13 +29,12 @@ export function ruleFor (kind, detail) {
   }
   if (kind !== 'command' || typeof detail?.command !== 'string' || !detail.command) return null
   // Anything else can still be allowed word for word: such a rule covers that command and no other.
-  const whole = detail.command.length <= 500 ? { command: detail.command, exact: true } : null
   const command = plain(detail.command)
-  if (!command) return whole
+  if (!command) return exactly(detail.command)
   const words = command.split(/\s+/)
-  if (words[0].includes('=') || ANYTHING.has(words[0].split('/').at(-1))) return whole
+  if (words[0].includes('=') || ANYTHING.has(words[0].split('/').at(-1))) return exactly(command)
   const named = word => /^[a-z][\w:-]*$/.test(word ?? '')
-  if (!named(words[1])) return { command, exact: true }
+  if (!named(words[1])) return exactly(command)
   // "npm run" or "docker exec" alone would again allow anything: the script or target belongs to the rule.
   const length = ['run', 'exec'].includes(words[1]) && words[2] ? 3 : 2
   return { command: words.slice(0, length).join(' ') }
@@ -40,7 +46,8 @@ export function covered (rules, kind, detail) {
   if (!asked) return false
   if (asked.files) return rules.some(r => r.files)
   const command = plain(detail.command)
-  return rules.some(r => r.command && (r.exact
-    ? r.command === detail.command || r.command === command
-    : command?.startsWith(`${r.command} `) || r.command === command))
+  const fingerprint = sha256(command ?? detail.command)
+  return rules.some(r => r.exact
+    ? r.sha === fingerprint
+    : Boolean(r.command && command) && (command === r.command || command.startsWith(`${r.command} `)))
 }

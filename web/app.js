@@ -178,7 +178,6 @@ async function refresh () {
     show(true)
     renderProjectSwitch()
     renderOverview()
-    await inbox.render()
     if (view === 'computers') await computers.renderComputers()
     if (view === 'projects') await projects.renderProjects()
     if (view === 'items') await work.renderItems()
@@ -191,6 +190,8 @@ async function refresh () {
       const [task, { items }] = await Promise.all([api(`/api/tasks/${selected}`), api('/api/items')])
       renderTask(task, items)
     }
+    // Last, so that it knows what the view already shows.
+    await inbox.render()
     $('connection').textContent = ''
   } catch (error) {
     if (error.status === 401) return showLogin()
