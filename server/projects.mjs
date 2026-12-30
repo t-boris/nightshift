@@ -82,6 +82,8 @@ export async function change (pool, accountId, id, input) {
 
 /** Its repositories and records stay. They only stop belonging to a project. */
 export async function remove (pool, accountId, id) {
+  // Workflows made for the project go with it. They must not turn into library workflows.
+  await pool.query('UPDATE workflow SET removed_at = coalesce(removed_at, now()) WHERE project_id = $1 AND account_id = $2', [id, accountId])
   const done = await pool.query('DELETE FROM project WHERE id = $1 AND account_id = $2', [id, accountId])
   if (!done.rowCount) throw new HttpError(404, 'Unknown project')
   // A limit of the whole project goes with it; the record of what it measured stays.

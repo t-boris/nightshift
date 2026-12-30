@@ -4,6 +4,7 @@ import * as inbox from './inbox.js'
 import { healthCard } from './health.js'
 import { icon } from './icons.js'
 import * as voice from './voice.js'
+import * as work from './work.js'
 
 let ui
 const $ = id => document.getElementById(id)
@@ -25,6 +26,10 @@ let launching = false
 let configuring = false
 // The first press on "delete all stopped" asks to be pressed again.
 let clearing = false
+// The first press on "remove this computer" asks to be pressed again.
+let removing = false
+// The code that pairs one more computer, while its panel is open.
+let pairing = null
 // What is being chosen in the launch form survives the redraws that measurements and polling cause.
 const draft = { role: 'concierge', project: null, agent: null, model: null, mode: null, skills: new Set() }
 // The skills of each computer's agents, fetched when a launch is being prepared.
@@ -301,8 +306,9 @@ function settingsPanel (computer) {
     return node
   }
   return el('div', { class: 'panel settings' },
-    el('div', { class: 'row' }, el('b', {}, 'Defaults for the agents launched here'),
+    el('div', { class: 'row' }, el('b', {}, 'Settings of this computer'),
       tool('x', 'Close', () => { configuring = false; ui.refresh() })),
+    el('h3', {}, 'Defaults for the agents launched here'),
     el('label', {}, 'Concierge by default',
       select('Concierge agent', saved.agent ?? 'codex', agents.map(a => [a.id, agentName(a.id)]),
         agent => save({ concierge: { ...saved, agent } }))),
@@ -320,7 +326,58 @@ function settingsPanel (computer) {
       el('h3', {}, 'Always allowed'),
       el('ul', {}, computer.allow_rules.map(rule => el('li', {},
         el('code', {}, rule.files ? 'file changes' : `${rule.command}${rule.exact ? '' : ' …'}`),
-        tool('x', 'Remove this rule', () => save({ allowRules: computer.allow_rules.filter(r => r !== rule) })))))))
+        tool('x', 'Remove this rule', () => save({ allowRules: computer.allow_rules.filter(r => r !== rule) })))))),
+    limitsForm(computer),
+    removeRow(computer))
+}
+
+/** What the owner lets a computer run: how many tasks at once, when, and which agents. It applies before the next assignment. */
+function limitsForm (computer) {
+  const { el } = ui
+  const found = (computer.agents ?? []).filter(a => a.found)
+  const zone = computer.hours_zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone
+  return el('div', {}, el('h3', {}, 'Limits'),
+    work.form(`limits-${computer.id}`, 'Save limits', [
+      work.field('Tasks at once', el('input', { name: 'slots', type: 'number', min: 1, max: 8, value: computer.slots, required: true })),
+      work.field('Work from', el('input', { name: 'from', type: 'time', value: computer.hours_from?.slice(0, 5) })),
+      work.field(`Work to (${zone}; empty means any time)`, el('input', { name: 'to', type: 'time', value: computer.hours_to?.slice(0, 5) })),
+      el('fieldset', {}, el('legend', {}, 'Agents allowed here'), found.map(a => el('label', { class: 'check' },
+        el('input', { type: 'checkbox', name: `agent-${a.id}`, checked: !computer.allowed_agents || computer.allowed_agents.includes(a.id) }), ` ${a.name}`)))
+    ], values => {
+      const chosen = found.filter(a => values[`agent-${a.id}`]).map(a => a.id)
+      return ui.api(`/api/devices/${computer.id}/limits`, { method: 'PATCH', body: {
+        slots: Number(values.slots),
+        hours: values.from && values.to ? { from: values.from, to: values.to, zone } : null,
+        allowedAgents: chosen.length === found.length ? null : chosen
+      } })
+    }))
+}
+
+/** Taking a computer away from the account. Two presses, so a click in passing does not do it. */
+function removeRow (computer) {
+  const { el, act } = ui
+  return el('div', { class: 'row' },
+    el('button', { type: 'button', class: removing ? 'danger' : 'plain danger', onclick: () => {
+      if (!removing) {
+        removing = true
+        setTimeout(() => { removing = false; ui.refresh() }, 5000)
+        return ui.refresh()
+      }
+      removing = false
+      act(() => ui.api(`/api/devices/${computer.id}/revoke`, { method: 'POST' }))
+    } }, icon('trash-2', 14), removing ? ' Press again to remove' : ' Remove this computer'),
+    el('span', { class: 'hint' }, 'Work that is running there loses its authority. The computer has to be paired again to come back.'))
+}
+
+/** Pairing one more computer: a code for the NightShift app, or the two commands. */
+function pairingPanel () {
+  const { el } = ui
+  return el('div', { class: 'panel' },
+    el('div', { class: 'row' }, el('b', {}, 'Add a computer'), tool('x', 'Close', () => { pairing = null; ui.refresh() })),
+    el('p', {}, `Valid until ${new Date(pairing.expiresAt).toLocaleTimeString()}.`),
+    el('p', {}, 'Code: ', el('strong', { class: 'code' }, pairing.code)),
+    el('p', {}, `Enter it in the NightShift menu under Settings with the site ${location.origin}, or run:`),
+    el('pre', {}, `npm run executor -- pair ${location.origin} ${pairing.code}\nnpm run executor -- start`))
 }
 
 /** What the computer measures about itself. */
@@ -449,7 +506,7 @@ export async function renderComputers () {
   const current = here.find(t => t.id === chosen)
   $('computers').classList.toggle('terminal-open', Boolean(current))
 
-  draw('computer-list', [paired.map(d => [d.id, d.name, d.online]), device,
+  draw('computer-list', [paired.map(d => [d.id, d.name, d.online]), device, pairing?.code,
     conversations.map(c => [c.device_id, c.status, c.note])], () => {
     $('computer-list').replaceChildren(el('h2', {}, 'Computers'),
       ...(paired.length
@@ -461,13 +518,15 @@ export async function renderComputers () {
             el('div', { class: 'chips' }, el('span', { class: 'chip' }, `${agents.filter(isLive).length} agents`),
               el('span', { class: 'chip' }, !d.online ? 'offline' : working ? `${working} working` : 'idle')))
         })
-        : [el('p', { class: 'hint' }, 'No computer is paired. Pair one under Tasks.')]))
+        : [el('p', { class: 'hint' }, 'No computer is paired. Use "Add a computer" below.')]),
+      el('button', { type: 'button', class: 'plain', onclick: () => act(async () => { pairing = await post('/api/pairing-codes') }) }, icon('plus', 14), ' Add a computer'),
+      pairing && pairingPanel())
   })
 
   // What is stuck on the service and what this computer has been doing for it, at the bottom of its page.
   const health = await ui.api('/api/diagnostics').catch(() => null)
   const minute = Math.floor(Date.now() / 30000)
-  draw('computer-agents', [health && { ...health, checkedAt: null }, device, chosen, launching, configuring, clearing, asking, minute, voice.voiceState(), skillLists.get(device)?.at, computer && [computer.online, computer.paused, computer.concierge,
+  draw('computer-agents', [health && { ...health, checkedAt: null }, device, chosen, launching, configuring, clearing, removing, asking, minute, voice.voiceState(), skillLists.get(device)?.at, computer && [computer.online, computer.paused, computer.concierge,
     computer.concierge_settings, computer.allow_rules, computer.agents, computer.stats, computer.note], shown.map(t => [t.id, t.status, t.steps, t.tail, t.pending_approvals, t.with_manager, t.model, t.works_as, t.result, t.manager_project_name]), projects.map(p => [p.id, p.name])], () => {
     if (!computer) return $('computer-agents').replaceChildren()
     const active = here.filter(c => ACTIVE.includes(c.status) && c.status !== 'cancelling')

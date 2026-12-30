@@ -23,7 +23,7 @@ const clip = (value, max) => String(value ?? '').trim().slice(0, max)
 
 async function space (db, accountId, id, lock = false) {
   const { rows: [found] } = await db.query(
-    `SELECT * FROM discovery WHERE id = $1 AND account_id = $2 ${lock ? 'FOR UPDATE' : ''}`, [id, accountId])
+    `SELECT * FROM discovery WHERE id = $1 AND account_id = $2 AND removed_at IS NULL ${lock ? 'FOR UPDATE' : ''}`, [id, accountId])
   if (!found) throw new HttpError(404, 'Unknown discovery space')
   return found
 }
@@ -93,6 +93,28 @@ export async function updateSpace (pool, accountId, id, input) {
   })
 }
 
+/**
+ * A call leaves every list and its words are erased. The row stays, so that a work item made from the call keeps its origin
+ * and what the readings cost stays in the spending. The recording itself is on a computer: that computer finds out when it
+ * next reports the recording, and erases it.
+ */
+export async function removeSpace (pool, accountId, id) {
+  return transaction(pool, async db => {
+    await space(db, accountId, id, true)
+    const { rows: [{ live }] } = await db.query(
+      `SELECT count(*)::int AS live FROM recording WHERE discovery_id = $1 AND state = 'recording'`, [id])
+    if (live) throw new HttpError(409, 'A recording of this call is still going. Stop it first')
+    const sources = 'SELECT id FROM source WHERE discovery_id = $1'
+    await db.query(`UPDATE analysis SET state = 'failed', note = 'The call was deleted' WHERE source_id IN (${sources}) AND state IN ('queued','running')`, [id])
+    await db.query(`DELETE FROM passage WHERE source_id IN (${sources})`, [id])
+    await db.query('UPDATE source SET revoked_at = coalesce(revoked_at, now()) WHERE discovery_id = $1', [id])
+    await db.query('DELETE FROM candidate WHERE discovery_id = $1 AND work_item_id IS NULL', [id])
+    await db.query(`UPDATE candidate SET citations = '[]'::jsonb WHERE discovery_id = $1`, [id])
+    await db.query('UPDATE discovery SET removed_at = now() WHERE id = $1', [id])
+    return { id }
+  })
+}
+
 /** An idea becomes a project: a project is made with the title (or a name) and the idea moves into it. */
 export async function startProject (pool, accountId, id, input) {
   return transaction(pool, async db => {
@@ -121,7 +143,7 @@ export async function listSpaces (pool, accountId) {
               coalesce(sum(duration_ms), 0)::float AS ms,
               min(created_at) AS first_at
        FROM recording WHERE discovery_id = d.id) r
-     WHERE d.account_id = $1 ORDER BY happens_at DESC, d.created_at DESC`, [accountId])
+     WHERE d.account_id = $1 AND d.removed_at IS NULL ORDER BY happens_at DESC, d.created_at DESC`, [accountId])
   return { spaces: rows }
 }
 
@@ -136,7 +158,7 @@ export async function listProposals (pool, accountId, projectId) {
   const { rows } = await pool.query(
     `SELECT c.id, c.kind, c.body, c.citations, c.created_at, d.id AS discovery_id, d.title AS call, d.project_id
      FROM candidate c JOIN discovery d ON d.id = c.discovery_id
-     WHERE d.account_id = $1 AND c.status = 'proposed' AND c.work_item_id IS NULL AND ($2::text IS NULL OR d.project_id = $2)
+     WHERE d.account_id = $1 AND d.removed_at IS NULL AND c.status = 'proposed' AND c.work_item_id IS NULL AND ($2::text IS NULL OR d.project_id = $2)
      ORDER BY c.created_at DESC, c.seq DESC LIMIT ${PROPOSALS_READ}`, [accountId, projectId || null])
   const ids = [...new Set(rows.flatMap(row => (row.citations ?? []).map(c => c.passageId)).filter(Boolean))]
   const { rows: found } = ids.length
@@ -220,7 +242,7 @@ export async function addNote (pool, accountId, spaceId, input) {
 
 async function ownedSource (db, accountId, sourceId) {
   const { rows: [source] } = await db.query(
-    `SELECT s.* FROM source s JOIN discovery d ON d.id = s.discovery_id WHERE s.id = $1 AND d.account_id = $2 FOR UPDATE OF s`,
+    `SELECT s.* FROM source s JOIN discovery d ON d.id = s.discovery_id WHERE s.id = $1 AND d.account_id = $2 AND d.removed_at IS NULL FOR UPDATE OF s`,
     [sourceId, accountId])
   if (!source) throw new HttpError(404, 'Unknown source')
   return source
@@ -275,7 +297,7 @@ export async function addCandidate (pool, accountId, spaceId, input) {
 export async function decide (pool, accountId, candidateId, input) {
   return transaction(pool, async db => {
     const { rows: [candidate] } = await db.query(
-      `SELECT c.* FROM candidate c JOIN discovery d ON d.id = c.discovery_id WHERE c.id = $1 AND d.account_id = $2 FOR UPDATE OF c`,
+      `SELECT c.* FROM candidate c JOIN discovery d ON d.id = c.discovery_id WHERE c.id = $1 AND d.account_id = $2 AND d.removed_at IS NULL FOR UPDATE OF c`,
       [candidateId, accountId])
     if (!candidate) throw new HttpError(404, 'Unknown proposal')
     if (candidate.work_item_id) throw new HttpError(409, 'It is already part of a work item')
@@ -368,7 +390,7 @@ async function accountOf (db, deviceId) {
 
 export async function deviceSpaces (pool, deviceId) {
   const { rows } = await pool.query(
-    'SELECT id, title, retention_hours FROM discovery WHERE account_id = $1 ORDER BY created_at DESC', [await accountOf(pool, deviceId)])
+    'SELECT id, title, retention_hours FROM discovery WHERE account_id = $1 AND removed_at IS NULL ORDER BY created_at DESC', [await accountOf(pool, deviceId)])
   return { spaces: rows.map(({ id, title, retention_hours: hours }) => ({ id, title, retentionHours: hours })) }
 }
 
@@ -406,7 +428,8 @@ export async function storeTranscript (pool, deviceId, recordingId, input) {
   if (!segments.length) throw new HttpError(400, 'The transcript is empty')
   return transaction(pool, async db => {
     const { rows: [recording] } = await db.query(
-      'SELECT * FROM recording WHERE id = $1 AND device_id = $2 FOR UPDATE', [recordingId, deviceId])
+      `SELECT r.* FROM recording r JOIN discovery d ON d.id = r.discovery_id
+       WHERE r.id = $1 AND r.device_id = $2 AND d.removed_at IS NULL FOR UPDATE OF r`, [recordingId, deviceId])
     if (!recording) throw new HttpError(404, 'Unknown recording')
     const { rows: [known] } = await db.query('SELECT id FROM source WHERE recording_id = $1', [recordingId])
     if (known) return { sourceId: known.id }

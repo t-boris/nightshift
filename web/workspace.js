@@ -7,15 +7,20 @@ import * as work from './work.js'
 let ui
 const $ = id => document.getElementById(id)
 
+// What is configured (repositories, computers, costs and limits) is in Settings, so the list holds what is worked in.
 export const FACETS = [
-  ['overview', 'house', 'Overview'], ['repositories', 'git-branch', 'Repositories'], ['computers', 'monitor', 'Computers'],
-  ['agents', 'bot', 'Agents'], ['tasks', 'list-checks', 'Tasks'], ['items', 'clipboard-list', 'Work items'],
-  ['flows', 'workflow', 'Workflows'], ['discovery', 'calendar-days', 'Calls'],
-  ['costs', 'wallet', 'Costs'], ['settings', 'sliders-horizontal', 'Settings']
+  ['overview', 'house', 'Overview'], ['agents', 'bot', 'Agents'], ['tasks', 'list-checks', 'Tasks'], ['items', 'clipboard-list', 'Work items'],
+  ['flows', 'workflow', 'Workflows'], ['discovery', 'calendar-days', 'Calls'], ['settings', 'sliders-horizontal', 'Settings']
 ]
 /** The sections that are drawn by a screen of the site, and which one. */
-export const BORROWED = { tasks: 'work', items: 'items', flows: 'flows', discovery: 'discovery', costs: 'usage' }
-export const isFacet = name => FACETS.some(([id]) => id === name)
+export const BORROWED = { tasks: 'work', items: 'items', flows: 'flows', discovery: 'discovery' }
+/** The sections of Settings, the page where the project is configured. */
+const SECTIONS = [['general', 'sliders-horizontal', 'General'], ['repositories', 'git-branch', 'Repositories'], ['computers', 'monitor', 'Computers'], ['costs', 'wallet', 'Costs']]
+/** Sections that moved into Settings: a choice saved in this browser, or an old link, goes there. */
+const MOVED = { repositories: 'repositories', computers: 'computers', costs: 'costs' }
+/** The section of the list that a saved name stands for. */
+export const facetOf = name => FACETS.some(([id]) => id === name) ? name : name in MOVED ? 'settings' : 'overview'
+export const isFacet = name => FACETS.some(([id]) => id === name) || name in MOVED
 
 const SPEND_MS = 30000
 const BUDGET_MS = 4000
@@ -25,7 +30,7 @@ const MODES = [['ask', 'Ask: every command and change'], ['auto', 'Auto: only ri
 const DAY = 86400000
 
 // What is open: the Start menu, the form that starts a manager, the add forms.
-const state = { start: false, manager: false, adding: false, addDevice: null, deleting: null }
+const state = { start: false, manager: false, adding: false, addDevice: null, deleting: null, section: 'general' }
 // When the delete button of a project was pressed once; a second press counts only after a moment, so a double click does not delete.
 let armedAt = 0
 // What the manager form is set to, kept while the page is redrawn.
@@ -54,7 +59,7 @@ export function setup (helpers) {
 
 /** Another project was chosen: what was open or typed for the earlier one stays behind. */
 export function reset () {
-  Object.assign(state, { start: false, manager: false, adding: false, addDevice: null, deleting: null })
+  Object.assign(state, { start: false, manager: false, adding: false, addDevice: null, deleting: null, section: 'general' })
   Object.assign(draft, { deviceId: null, agent: null, model: null, permission: null, remember: false })
   Object.assign(edit, { projectId: null, deviceId: '', agent: '', model: '', permission: null })
   armedAt = 0
@@ -74,10 +79,7 @@ let navOpen = localStorage.getItem(NAV) === '1'
 
 function renderNav (project, summary, overview) {
   const { el, draw } = ui
-  const counts = {
-    repositories: new Set(summary.repositories.map(r => r.name)).size, computers: summary.computers.length,
-    agents: summary.working, tasks: overview.tasks.length
-  }
+  const counts = { agents: summary.working, tasks: overview.tasks.length }
   draw('ws-nav', [project?.id, project?.name, project?.color, project?.folder, counts, ui.facet(), summary.repositories.length, navOpen], () => {
     const nav = $('project-nav')
     if (!project) return nav.replaceChildren()
@@ -99,7 +101,7 @@ function renderNav (project, summary, overview) {
         onclick: event => { event.preventDefault(); ui.chooseProject('') }
       }, icon('chevron-left', 17), el('span', { class: 'label' }, 'All projects')),
       el('div', { class: 'title', title: project.name }, letter, el('span', { class: 'name' }, project.name)),
-      el('div', { class: 'sub' }, `folder ${project.folder} · ${counts.computers} ${counts.computers === 1 ? 'computer' : 'computers'} · ${summary.repositories.length} ${summary.repositories.length === 1 ? 'repository' : 'repositories'}`),
+      el('div', { class: 'sub' }, `folder ${project.folder} · ${summary.computers.length} ${summary.computers.length === 1 ? 'computer' : 'computers'} · ${summary.repositories.length} ${summary.repositories.length === 1 ? 'repository' : 'repositories'}`),
       ...FACETS.filter(([id]) => id !== 'settings').map(link),
       el('h4', {}, 'Project'),
       el('hr'),
@@ -116,9 +118,6 @@ function renderNav (project, summary, overview) {
 // Shared pieces ------------------------------------------------------------------------------------------------
 
 /** The bar over a section: where we are, and Start. */
-/** Pages that only configure the project. Work is started from the other pages. */
-const CONFIGURES = new Set(['computers', 'settings'])
-
 function topBar (project, title, summary, { start = true } = {}) {
   const { el } = ui
   const startItem = (name, text, note, run) => el('button', { type: 'button', class: 'row', role: 'menuitem', onclick: () => { state.start = false; run() } },
@@ -135,10 +134,16 @@ function topBar (project, title, summary, { start = true } = {}) {
         startItem('play', 'New task…', 'on a repository of this project', () => { ui.setFacet('tasks'); setTimeout(() => $('instruction')?.focus(), 500) }),
         startItem('calendar-days', 'Call…', 'plan, record or write down a call or a note', () => ui.setFacet('discovery')),
         el('hr'),
-        startItem('git-branch', 'Add repository…', 'clone an address or start a new one', () => { state.adding = true; ui.setFacet('repositories') }))))
+        startItem('git-branch', 'Add repository…', 'clone an address or start a new one', () => { state.adding = true; openSection('repositories') }))))
 }
 
 const chip = (text, kind = '') => ui.el('span', { class: `ws-chip ${kind}`.trim() }, text)
+
+/** Open one section of Settings. */
+function openSection (name) {
+  state.section = name
+  ui.setFacet('settings')
+}
 
 /** What a folder lets agents of each company see, in words. */
 const destinations = list => (list.length ? list.map(d => chip(DESTINATIONS[d] ?? d)) : [chip('no one')])
@@ -313,14 +318,14 @@ function overviewPage (project, summary, overview) {
         el('button', { class: 'ib go', title: 'New task', 'aria-label': 'New task', onclick: () => { ui.setFacet('tasks'); setTimeout(() => $('instruction')?.focus(), 500) } }, icon('plus', 14))),
         taskList(summary, overview)),
       el('section', { class: 'ws-card' }, el('h3', {}, 'Repositories', el('span', { class: 'grow' }),
-        el('button', { class: 'ib go', title: 'Add a repository', 'aria-label': 'Add a repository', onclick: () => { state.adding = true; ui.setFacet('repositories') } }, icon('plus', 14))),
+        el('button', { class: 'ib go', title: 'Add a repository', 'aria-label': 'Add a repository', onclick: () => openSection('repositories') }, icon('plus', 14))),
         repositoryList(project, summary)))
   ]
 }
 
 // Repositories, computers, agents ----------------------------------------------------------------------------------
 
-function repositoriesPage (project, summary, overview) {
+function repositoriesSection (project, summary, overview) {
   const { el } = ui
   const computers = overview.devices.filter(d => !d.revoked_at)
   const spare = overview.everything.filter(r => !r.project_id)
@@ -338,11 +343,11 @@ function repositoriesPage (project, summary, overview) {
   ]
 }
 
-function computersPage (project, summary, overview) {
+function computersSection (project, summary, overview) {
   const { el } = ui
   const holding = overview.devices.filter(d => !d.revoked_at && (summary.computers.includes(d.id) || summary.manager?.device_id === d.id))
   if (!holding.length) {
-    return [el('p', { class: 'hint' }, 'No computer holds this project yet. Add a repository and choose the computer.')]
+    return [el('p', { class: 'hint' }, 'No computer holds this project yet. Add a repository and choose the computer. Computers are paired and removed on the Computers page of the site.')]
   }
   return [
     el('p', { class: 'hint' }, 'A project lives in a folder of each computer that works on it: the manager runs there and new repositories are cloned into it.'),
@@ -357,7 +362,7 @@ function computersPage (project, summary, overview) {
         el('div', { class: 'ws-row wrap' },
           summary.manager?.device_id === device.id && chip('holds the project manager'),
           el('span', { class: 'grow' }),
-          el('button', { class: 'plain', onclick: () => { state.adding = true; state.addDevice = device.id; ui.setFacet('repositories') } }, icon('git-branch', 13), ' Add repository here')))
+          el('button', { class: 'plain', onclick: () => { state.adding = true; state.addDevice = device.id; state.section = 'repositories'; render() } }, icon('git-branch', 13), ' Add repository here')))
     })
   ]
 }
@@ -386,6 +391,34 @@ async function loadBudgets () {
 }
 
 const changed = promise => promise.finally(() => { budgets.at = 0 })
+
+const costs = { projectId: null, at: 0, totals: [] }
+
+async function loadCosts (project) {
+  if (costs.projectId === project.id && Date.now() - costs.at < BUDGET_MS) return
+  const { totals } = await ui.api(`/api/usage?${new URLSearchParams({ project: project.id, group: 'project' })}`)
+  Object.assign(costs, { projectId: project.id, at: Date.now(), totals })
+}
+
+const tokens = value => value === null || value === undefined ? 'unknown' : value.toLocaleString()
+const runTime = seconds => !seconds ? '—' : seconds < 90 ? `${Math.round(seconds)} s` : seconds < 5400 ? `${Math.round(seconds / 60)} min` : `${(seconds / 3600).toFixed(1)} h`
+
+/** What the repositories of the project have cost so far, by repository. */
+function spendCard (project) {
+  const { el } = ui
+  const rows = costs.projectId === project.id ? costs.totals : []
+  const priced = rows.filter(t => t.usd !== null)
+  const sum = key => rows.reduce((total, t) => total + (t[key] ?? 0), 0)
+  return el('section', { class: 'ws-card' }, el('h3', {}, 'Spend so far'),
+    rows.length ? el('table', {},
+      el('tr', {}, ['Repository', 'Attempts', 'API equivalent (estimate)', 'Tokens', 'Run time'].map(h => el('th', {}, h))),
+      rows.map(t => el('tr', {}, [t.key, t.attempts, `${dollars(t.usd)}${t.unpriced ? ` (${t.unpriced} unpriced)` : ''}`, tokens(t.totalTokens), runTime(t.seconds)]
+        .map(v => el('td', {}, String(v))))),
+      el('tr', { class: 'total' }, [el('td', {}, 'All'), ...[sum('attempts'), dollars(priced.length ? priced.reduce((total, t) => total + t.usd, 0) : null), tokens(sum('totalTokens')), runTime(sum('seconds'))]
+        .map(v => el('td', {}, String(v)))]))
+      : el('p', { class: 'hint' }, 'Nothing has been spent on this project yet.'),
+    el('p', { class: 'hint' }, 'A total counts only attempts that reported a reading. The costs of every project together are under Usage at the top of the site.'))
+}
 
 function limitsCard (project) {
   const { el, act } = ui
@@ -459,12 +492,25 @@ function defaultsCard (project, overview) {
   return el('section', { class: 'ws-card' }, el('h3', {}, 'Agent defaults'), form)
 }
 
+function sectionTabs () {
+  const { el } = ui
+  return el('div', { class: 'ws-tabs', role: 'tablist', 'aria-label': 'Settings sections' }, SECTIONS.map(([id, name, label]) => el('button', {
+    type: 'button', role: 'tab', class: 'plain', 'aria-selected': String(state.section === id), 'data-focus': `section-${id}`,
+    onclick: () => { state.section = id; render() }
+  }, icon(name, 14), ` ${label}`)))
+}
+
 function settingsPage (project, summary, overview) {
   const { el, act } = ui
+  const tabs = sectionTabs()
+  if (state.section === 'repositories') return [tabs, ...repositoriesSection(project, summary, overview)]
+  if (state.section === 'computers') return [tabs, ...computersSection(project, summary, overview)]
+  if (state.section === 'costs') return [tabs, spendCard(project), limitsCard(project)]
   const armed = state.deleting === project.id
   const name = el('input', { value: project.name, maxlength: 80, 'aria-label': 'Project name', 'data-keep': `name-${project.id}` })
   name.addEventListener('change', () => name.value.trim() && act(() => patch(project.id, { name: name.value })))
   return [
+    tabs,
     el('section', { class: 'ws-card' }, el('h3', {}, 'General'),
       el('div', { class: 'ws-field' }, el('label', {}, 'Name'), name),
       el('div', { class: 'ws-field' }, el('label', {}, 'Colour'), el('span', { class: 'swatches' }, projects.COLORS.map(color => projects.swatch(el('button', {
@@ -474,7 +520,6 @@ function settingsPage (project, summary, overview) {
       el('div', { class: 'ws-field' }, el('label', {}, 'Folder'), el('code', {}, project.folder)),
       el('p', { class: 'hint' }, 'Made from the name, in the working folder of each computer. A renamed project moves new work to the new folder; the old folders stay where they are.')),
     defaultsCard(project, overview),
-    limitsCard(project),
     el('section', { class: 'ws-card danger' }, el('h3', {}, 'Danger zone'),
       el('div', { class: 'ws-row' },
         el('button', { class: armed ? 'danger' : 'plain danger', onclick: () => {
@@ -490,7 +535,7 @@ function settingsPage (project, summary, overview) {
 
 // The page ---------------------------------------------------------------------------------------------------------
 
-const PAGES = { overview: overviewPage, repositories: repositoriesPage, computers: computersPage, agents: agentsPage, settings: settingsPage }
+const PAGES = { overview: overviewPage, agents: agentsPage, settings: settingsPage }
 const TITLES = Object.fromEntries(FACETS.map(([id, , title]) => [id, title]))
 
 /** The cards of all projects, or the section of the chosen project that is drawn here. */
@@ -504,9 +549,10 @@ export async function render () {
   if (BORROWED[facet]) return
   // A card asked for the form that starts a manager.
   if (projects.wanted.manager) { projects.wanted.manager = false; state.manager = true }
-  if (facet === 'settings') await loadBudgets().catch(() => {})
+  const section = state.section
+  if (facet === 'settings' && section === 'costs') await Promise.all([loadBudgets(), loadCosts(project)]).catch(() => {})
   // Another project or section may have been chosen while the limits were fetched; that render draws it.
-  if (ui.project() !== project.id || ui.facet() !== facet) return
+  if (ui.project() !== project.id || ui.facet() !== facet || state.section !== section) return
   const { el, draw } = ui
   const pick = ({ id, name, color, folder, settings }) => [id, name, color, folder, settings]
   const base = [pick(project), state, facet, draft, edit]
@@ -515,16 +561,16 @@ export async function render () {
   const lively = quiet ? summary.active.map(a => [a.id, a.status, a.approvals.map(p => p.id)]) : summary.active
   const shape = {
     overview: [lively, quiet ? summary.manager?.status : summary.manager, overview.tasks.slice(0, 8).map(t => [t.id, t.status, t.pending_approvals]), summary.repositories, spend.get(project.id)],
-    repositories: [summary.repositories, overview.everything.filter(r => !r.project_id).map(r => r.id), overview.requests, overview.devices.map(d => [d.id, d.name, d.revoked_at])],
-    computers: [summary.repositories, overview.devices.map(d => [d.id, d.name, d.online, d.revoked_at]), summary.manager?.device_id],
     agents: [lively, quiet ? summary.manager?.status : summary.manager, overview.tasks.slice(0, 12).map(t => [t.id, t.status])],
-    settings: [overview.devices.map(d => [d.id, d.name, d.revoked_at, (d.agents ?? []).map(a => [a.id, a.available, a.models])]),
-      budgets.list.filter(b => b.scope === 'project_total').map(b => [b.id, b.scope_key, b.amount, b.per_step, b.buckets.map(x => [x.bucket, x.used, x.held])])]
+    settings: [state.section, overview.devices.map(d => [d.id, d.name, d.online, d.revoked_at, (d.agents ?? []).map(a => [a.id, a.available, a.models])]),
+      summary.repositories, overview.everything.filter(r => !r.project_id).map(r => r.id), overview.requests, summary.manager?.device_id,
+      budgets.list.filter(b => b.scope === 'project_total').map(b => [b.id, b.scope_key, b.amount, b.per_step, b.buckets.map(x => [x.bucket, x.used, x.held])]),
+      costs.projectId === project.id ? costs.totals.map(t => [t.key, t.attempts, t.usd, t.totalTokens]) : null]
   }[facet]
   draw(`ws-${facet}`, [base, shape, overview.devices.map(d => [d.id, d.online])], () => {
     const page = PAGES[facet](project, summary, overview).filter(Boolean)
-    $('projects').replaceChildren(topBar(project, TITLES[facet], summary, { start: !CONFIGURES.has(facet) }), ...page)
-    // The forms of the repositories page are shown open once, when asked for.
-    if (facet === 'repositories') { state.adding = false; state.addDevice = null }
+    $('projects').replaceChildren(topBar(project, TITLES[facet], summary, { start: facet !== 'settings' }), ...page)
+    // The form for a repository is shown for one computer once, when asked for.
+    if (facet === 'settings' && state.section === 'repositories') { state.adding = false; state.addDevice = null }
   })
 }

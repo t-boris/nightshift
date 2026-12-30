@@ -1,14 +1,19 @@
 // Workflows and their runs (F53).
+import { icon } from './icons.js'
 import { field, form, dollars } from './work.js'
 
 const $ = id => document.getElementById(id)
 let ui = null
 let selected = { workflow: null, run: null }
+// The workflow whose steps are being edited, and the step that is open in the editor ('new' for one to be added).
+let editMode = null
 let editing = null
+// A delete is asked for by two presses; the first one is remembered here for a few seconds.
+let armed = { id: null, at: 0 }
 
 export function setup (helpers) { ui = helpers }
-export function openRun (id) { selected = { workflow: null, run: id }; editing = null }
-export function reset () { selected = { workflow: null, run: null }; editing = null }
+export function openRun (id) { selected = { workflow: null, run: id }; editMode = null; editing = null }
+export function reset () { selected = { workflow: null, run: null }; editMode = null; editing = null; armed = { id: null, at: 0 } }
 
 const newKey = () => crypto.randomUUID()
 const send = (path, body = {}, method = 'POST', key) => ui.api(path,
@@ -36,7 +41,7 @@ function svg (tag, attributes, ...children) {
 }
 
 /** Steps in columns by how far they are from the start, with their edges and repair loops. */
-function graph (steps, statuses = {}) {
+function graph (steps, statuses = {}, pick = null) {
   const depth = new Map()
   const of = (id, seen = new Set()) => {
     if (depth.has(id)) return depth.get(id)
@@ -80,10 +85,15 @@ function graph (steps, statuses = {}) {
     const { x, y } = at.get(step.id)
     const status = statuses[step.id]
     const detail = step.kind === 'agent' ? `${step.role}: ${step.agents.join(', ')}` : step.kind === 'check' ? step.command : 'owner'
-    return svg('g', {},
+    const node = svg('g', pick ? { class: `pick${pick.open === step.id ? ' open' : ''}`, role: 'button', tabindex: 0, 'aria-label': `Edit ${step.name}` } : {},
       svg('rect', { x, y, width: 150, height: 50, rx: step.kind === 'approval' ? 25 : 6, fill: 'none', stroke: COLORS[status] ?? 'var(--line)', 'stroke-width': status ? 2.5 : 1.5 }),
       svg('text', { x: x + 75, y: y + 21, 'text-anchor': 'middle', 'font-size': 13, fill: 'currentColor' }, step.name.slice(0, 22)),
       svg('text', { x: x + 75, y: y + 38, 'text-anchor': 'middle', 'font-size': 11, fill: COLORS[status] ?? 'var(--muted)' }, (status ?? detail ?? '').slice(0, 24)))
+    if (pick) {
+      node.addEventListener('click', () => pick.on(step.id))
+      node.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); pick.on(step.id) } })
+    }
+    return node
   })
   const marker = svg('defs', {}, svg('marker', { id: 'arrow', viewBox: '0 0 8 8', refX: 7, refY: 4, markerWidth: 7, markerHeight: 7, orient: 'auto' },
     svg('path', { d: 'M0 0L8 4L0 8z', fill: 'var(--muted)' })))
@@ -132,41 +142,133 @@ function stepEditor (workflow, step) {
     await save(step ? steps.map(s => s.id === step.id ? next : s) : [...steps, next])
     editing = null
   })
-  return el('div', { class: 'editor' }, node, step && el('button', {
-    class: 'plain danger',
-    onclick: () => act(async () => {
-      await save(steps.filter(s => s.id !== step.id))
-      editing = null
-    })
-  }, 'Remove step'))
+  return el('div', { class: 'editor' },
+    el('div', { class: 'actions' }, el('b', {}, step ? `Step: ${step.name}` : 'New step'), el('span', { class: 'grow' }),
+      el('button', { type: 'button', class: 'ib', title: 'Close the step', 'aria-label': 'Close the step', onclick: () => { editing = null; ui.refresh() } }, icon('x', 14))),
+    node,
+    step && el('button', {
+      class: 'plain danger',
+      onclick: () => act(async () => {
+        await save(steps.filter(s => s.id !== step.id))
+        editing = null
+      })
+    }, 'Remove step'))
 }
 
-/** At the top a workflow is a template that is edited. In a project it is chosen and run on a work item. */
-function workflowView (workflow, items, inProject) {
+/** The file of a workflow, saved by the browser so it can be sent to someone. */
+async function download (workflow) {
+  const file = await ui.api(`/api/workflows/${workflow.id}/export`)
+  const link = document.createElement('a')
+  link.href = URL.createObjectURL(new Blob([`${JSON.stringify(file, null, 2)}\n`], { type: 'application/json' }))
+  link.download = `${workflow.name.replace(/[^\w.-]+/g, '-').slice(0, 60) || 'workflow'}.nightshift-workflow.json`
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(link.href), 10000)
+}
+
+/** The controls of the workflow itself: edit it, publish it, take it out of use, save it as a file, delete it. */
+function workflowHead (workflow) {
   const { el, act } = ui
-  const ready = items.filter(i => ['ready', 'implementing'].includes(i.state))
-  return [
-    el('h2', {}, workflow.name, ' ', el('span', { class: 'badge' }, workflow.versions.length ? `published version ${workflow.versions[0].number}` : 'draft')),
-    graph(workflow.draft.steps),
-    !inProject && (workflow.problems.length
-      ? el('ul', { class: 'error' }, workflow.problems.map(p => el('li', {}, p.message)))
-      : el('p', { class: 'hint' }, 'Every path is bounded and keeps its checks.')),
-    !inProject && el('div', { class: 'actions' },
-      el('button', { disabled: workflow.problems.length > 0, onclick: () => act(() => send(`/api/workflows/${workflow.id}/publish`)) }, 'Publish'),
-      workflow.draft.steps.map(s => el('button', { class: 'plain', onclick: () => { editing = s.id; ui.refresh() } }, `Edit ${s.name}`)),
-      el('button', { class: 'plain', onclick: () => { editing = 'new'; ui.refresh() } }, 'New step')),
-    !inProject && editing && stepEditor(workflow, workflow.draft.steps.find(s => s.id === editing)),
-    !inProject && el('p', { class: 'hint' }, 'A run is started from a project, on one of its work items.'),
-    inProject && !workflow.versions.length && el('p', { class: 'hint' }, 'This workflow is not published yet. Publish it under Workflows.'),
-    inProject && workflow.versions.length > 0 && el('section', {}, el('h3', {}, 'Run a work item'),
-      ready.length
-        ? form(`run-${workflow.id}`, 'Start run', [
-          field('Work item', el('select', { name: 'workItemId' }, ready.map(i => el('option', { value: i.id }, `${i.kind} ${i.number}: ${i.title}`)))),
-          field('Priority', el('select', { name: 'priority' }, ['normal', 'high', 'urgent'].map(p => el('option', {}, p))))
-        ], async (values, key) => {
-          selected = { workflow: null, run: (await send('/api/runs', { workflowId: workflow.id, ...values }, 'POST', key)).id }
+  const on = editMode === workflow.id
+  const live = workflow.versions.length > 0 && !workflow.unpublished
+  const sure = armed.id === workflow.id
+  const state = !workflow.versions.length ? 'draft' : workflow.unpublished ? `unpublished (was v${workflow.versions[0].number})` : `published v${workflow.versions[0].number}`
+  return el('div', { class: 'flow-head' },
+    el('h2', {}, workflow.name, ' ', el('span', { class: `badge ${live ? 'succeeded' : 'waiting'}` }, state)),
+    el('div', { class: 'actions' },
+      el('button', { type: 'button', class: on ? '' : 'plain', 'aria-pressed': String(on), title: on ? 'Stop editing' : 'Edit the steps of this workflow',
+        onclick: () => { editMode = on ? null : workflow.id; editing = null; ui.refresh() } }, icon(on ? 'check' : 'pencil', 14), on ? ' Done' : ' Edit'),
+      el('button', { type: 'button', disabled: workflow.problems.length > 0, title: workflow.problems.length ? 'Fix the problems first' : 'Make the draft the version that new runs use',
+        onclick: () => act(() => send(`/api/workflows/${workflow.id}/publish`)) }, icon('send', 14), ' Publish'),
+      live && el('button', { type: 'button', class: 'plain', title: 'No new run starts from it. Runs that are going finish.',
+        onclick: () => act(() => send(`/api/workflows/${workflow.id}/unpublish`)) }, icon('eye-off', 14), ' Unpublish'),
+      el('button', { type: 'button', class: 'plain', title: 'Save the workflow as a file that can be sent and imported',
+        onclick: () => act(() => download(workflow)) }, icon('download', 14), ' Export'),
+      el('span', { class: 'grow' }),
+      el('button', { type: 'button', class: sure ? 'danger' : 'plain danger', title: 'Delete the workflow. Runs that finished keep its name.', onclick: () => {
+        if (!sure) {
+          armed = { id: workflow.id, at: Date.now() }
+          setTimeout(() => { if (armed.id === workflow.id) { armed = { id: null, at: 0 }; ui.refresh() } }, 5000)
+          return ui.refresh()
+        }
+        // A second press right after the first is a double click.
+        if (Date.now() - armed.at < 700) return
+        armed = { id: null, at: 0 }
+        act(async () => {
+          await send(`/api/workflows/${workflow.id}`, undefined, 'DELETE')
+          selected = { workflow: null, run: null }
+          editMode = null
+          editing = null
         })
-        : el('p', { class: 'hint' }, 'Mark a work item ready first.'))
+      } }, icon('trash-2', 14), sure ? ' Press again to delete' : ' Delete')))
+}
+
+/** What the library workflow this copy came from has that the copy does not, and the way to take it over. */
+function differenceNote (workflow) {
+  const { el, act } = ui
+  const d = workflow.difference
+  if (!d) return null
+  const changes = [d.added.length && `adds ${d.added.join(', ')}`, d.removed.length && `leaves out ${d.removed.join(', ')}`, d.changed.length && `changes ${d.changed.join(', ')}`].filter(Boolean)
+  if (!changes.length) return el('p', { class: 'hint' }, `A copy of "${d.library}" in the library. Both are the same now; changes to either stay with it.`)
+  return el('div', { class: 'note' },
+    el('p', {}, `This is a copy of "${d.library}" in the library, and it differs. The library one ${changes.join('; ')}.`),
+    el('div', { class: 'actions' },
+      el('button', { type: 'button', class: 'plain', title: 'Replace the draft of this copy with the draft of the library workflow. Nothing is published.',
+        onclick: () => act(() => send(`/api/workflows/${workflow.id}/library`)) }, 'Take the library version into the draft')))
+}
+
+/** A work item that is ready goes through a published workflow of the project: the page that starts it. */
+function runPanel (workflow, items) {
+  const { el } = ui
+  const ready = items.filter(i => ['ready', 'implementing'].includes(i.state))
+  const drafts = items.filter(i => i.state === 'draft').length
+  const explain = el('p', { class: 'hint' }, 'A run takes one work item through the steps of this workflow. Each agent step becomes a task that you can watch, and an approval step waits for you.')
+  if (!workflow.versions.length) {
+    return el('section', {}, el('h3', {}, 'Run this workflow'), explain, el('p', { class: 'note' }, 'It is not published yet. Press Publish above: a run uses a published version.'))
+  }
+  if (workflow.unpublished) {
+    return el('section', {}, el('h3', {}, 'Run this workflow'), explain, el('p', { class: 'note' }, 'It is unpublished, so no run can start from it. Press Publish above to bring it back.'))
+  }
+  return el('section', {}, el('h3', {}, 'Run this workflow'), explain,
+    ready.length
+      ? form(`run-${workflow.id}`, 'Start the run', [
+        field('Work item', el('select', { name: 'workItemId' }, ready.map(i => el('option', { value: i.id }, `${i.kind} ${i.number}: ${i.title}`)))),
+        field('Priority', el('select', { name: 'priority' }, ['normal', 'high', 'urgent'].map(p => el('option', {}, p))))
+      ], async (values, key) => {
+        selected = { workflow: null, run: (await send('/api/runs', { workflowId: workflow.id, ...values }, 'POST', key)).id }
+      })
+      : el('div', { class: 'note' },
+        el('p', {}, drafts
+          ? `No work item is ready. ${drafts} ${drafts === 1 ? 'is' : 'are'} still a draft: open it and mark it ready.`
+          : 'This project has no work item to run yet. Write one down with what must be true when it is done, then mark it ready.'),
+        el('div', { class: 'actions' }, el('button', { type: 'button', class: 'plain', onclick: () => ui.setFacet('items') }, icon('clipboard-list', 14), ' Open work items'))))
+}
+
+/** At the top a workflow is a template that is edited. In a project it is a copy that is edited and run on a work item. */
+function workflowView (workflow, { items, inProject, projects }) {
+  const { el, act } = ui
+  const on = editMode === workflow.id
+  const open = on && editing ? workflow.draft.steps.find(s => s.id === editing) : undefined
+  const rename = el('input', { value: workflow.name, maxlength: 100, 'aria-label': 'Name of the workflow', 'data-keep': `flow-name-${workflow.id}` })
+  rename.addEventListener('change', () => rename.value.trim() && act(() => send(`/api/workflows/${workflow.id}`, { name: rename.value, definition: workflow.draft }, 'PUT')))
+  const add = !inProject && !on && projects.length > 0
+    ? el('select', { 'aria-label': 'Add this workflow to a project' }, el('option', { value: '' }, 'Add to a project…'), projects.map(p => el('option', { value: p.id }, p.name)))
+    : null
+  add?.addEventListener('change', () => add.value && act(async () => {
+    await send(`/api/workflows/${workflow.id}/copy`, { projectId: add.value })
+    ui.notice(`Added to the project. Open the project's Workflows to edit and run it.`)
+  }))
+  return [
+    workflowHead(workflow),
+    inProject && differenceNote(workflow),
+    on && el('div', { class: 'ws-field' }, el('label', {}, 'Name'), rename),
+    workflow.problems.length > 0 && el('ul', { class: 'error' }, workflow.problems.map(p => el('li', {}, p.message))),
+    graph(workflow.draft.steps, {}, on ? { open: editing, on: id => { editing = editing === id ? null : id; ui.refresh() } } : null),
+    on && !editing && el('p', { class: 'hint' }, 'Click a step to change it.'),
+    on && el('div', { class: 'actions' }, el('button', { type: 'button', class: 'plain', onclick: () => { editing = 'new'; ui.refresh() } }, icon('plus', 14), ' Add a step')),
+    on && editing && stepEditor(workflow, open),
+    !on && !workflow.problems.length && !inProject && el('p', { class: 'hint' }, 'Every path is bounded and keeps its checks. A run is started from a project, on one of its work items.'),
+    add && el('div', { class: 'actions' }, add),
+    !on && inProject && runPanel(workflow, items)
   ].filter(Boolean)
 }
 
@@ -195,38 +297,86 @@ function runView (run) {
   ].filter(Boolean)
 }
 
+/** A file chosen by the owner becomes a draft workflow, at the top or in the project that is open. */
+function importer (projectId) {
+  const { el, act } = ui
+  const input = el('input', { type: 'file', accept: '.json,application/json', hidden: true, 'aria-label': 'Workflow file' })
+  input.addEventListener('change', () => {
+    const file = input.files[0]
+    input.value = ''
+    if (!file) return
+    act(async () => {
+      let document
+      try {
+        document = JSON.parse(await file.text())
+      } catch {
+        throw new Error('That file is not a NightShift workflow: it is not JSON.')
+      }
+      const { id } = await send('/api/workflows/import', { document, projectId: projectId || undefined })
+      selected = { workflow: id, run: null }
+      editMode = null
+      editing = null
+    })
+  })
+  return el('div', { class: 'actions' },
+    el('button', { type: 'button', class: 'plain', title: 'Add a workflow that was exported from NightShift', onclick: () => input.click() }, icon('upload', 14), ' Import a file'), input)
+}
+
 export async function renderFlows () {
   const { el, api, draw } = ui
-  const [{ workflows, runs }, listed] = await Promise.all([api('/api/workflows'), api('/api/items')])
   const overview = ui.overview()
   const inProject = Boolean(overview.project)
+  const [{ workflows: library, runs }, listed, own] = await Promise.all([
+    api('/api/workflows'), api('/api/items'), inProject ? api(`/api/workflows?project=${encodeURIComponent(overview.project)}`) : null])
+  const workflows = inProject ? own.workflows : library
   const items = overview.within(listed.items)
   // Workflow definitions are shared. Inside a project: its runs, and the items they start on. At the top level a run
   // can only be one of a repository that belongs to no project.
   const shown = inProject ? overview.within(runs)
     : runs.filter(r => !overview.everything.find(x => x.id === r.repository_id)?.project_id)
-  draw('flow-list', [workflows, shown, selected, inProject], () => {
+  const stateOf = w => w.unpublished ? 'unpublished' : w.version ? `v${w.version}` : 'draft'
+  draw('flow-list', [workflows, library, shown, selected, inProject], () => {
     const row = (kind, id, text, badge) => el('li', { class: selected[kind] === id ? 'selected' : '' },
-      el('button', { class: 'plain', onclick: () => { selected = { workflow: null, run: null, [kind]: id }; editing = null; ui.refresh() } }, text),
+      el('button', { class: 'plain', onclick: () => { selected = { workflow: null, run: null, [kind]: id }; editMode = null; editing = null; ui.refresh() } }, text),
       badge && el('span', { class: 'badge' }, badge))
+    const fromLibrary = inProject && library.length > 0
+      ? el('select', { 'aria-label': 'Add a workflow from the library' }, el('option', { value: '' }, 'Add from the library…'), library.map(w => el('option', { value: w.id }, `${w.name} (${stateOf(w)})`)))
+      : null
+    fromLibrary?.addEventListener('change', () => fromLibrary.value && ui.act(async () => {
+      const { id } = await send(`/api/workflows/${fromLibrary.value}/copy`, { projectId: overview.project })
+      selected = { workflow: id, run: null }
+      editMode = null
+      editing = null
+    }))
     $('flow-list').replaceChildren(...[
       (inProject || shown.length > 0) && el('h2', {}, inProject ? 'Runs' : 'Runs outside projects'),
       (inProject || shown.length > 0) && el('ul', { class: 'item-list' }, shown.map(r => row('run', r.id, `${r.number}: ${r.item}`, r.awaits_owner ? 'needs you' : r.status))),
       inProject && !shown.length && el('p', { class: 'hint' }, 'No run in this project yet.'),
-      el('h2', {}, inProject ? 'Workflows to run' : 'Workflows'),
-      el('ul', { class: 'item-list' }, workflows.map(w => row('workflow', w.id, w.name, w.version ? `v${w.version}` : 'draft'))),
-      !workflows.length && el('p', { class: 'hint' }, inProject ? 'No workflow yet. Templates are made under Workflows at the top.' : 'No workflow yet.'),
+      el('h2', {}, inProject ? 'Workflows of the project' : 'Workflows'),
+      el('ul', { class: 'item-list' }, workflows.map(w => row('workflow', w.id, w.name, stateOf(w)))),
+      !workflows.length && el('p', { class: 'hint' }, inProject
+        ? 'No workflow in this project yet. Add one from the library below, or import a file.'
+        : 'No workflow yet.'),
+      fromLibrary,
+      inProject && !library.length && el('p', { class: 'hint' }, 'The library is empty. Templates are made under Workflows at the top of the site.'),
       !inProject && form('new-workflow', 'Create', [
         field('Name', el('input', { name: 'name', required: true, maxlength: 100 })),
         field('Start from', el('select', { name: 'from' }, el('option', { value: 'example' }, 'plan, implement, test, review, two approvals'), el('option', { value: 'empty' }, 'empty')))
       ], async ({ name, from }) => {
         const { id } = await send('/api/workflows', { name, definition: from === 'example' ? EXAMPLE : { steps: [] } })
         selected = { workflow: id, run: null }
-      })].filter(Boolean))
+      }),
+      importer(inProject ? overview.project : null)].filter(Boolean))
   })
-  const detail = selected.run ? await api(`/api/runs/${selected.run}`) : selected.workflow ? await api(`/api/workflows/${selected.workflow}`) : null
-  draw('flow-detail', [detail, editing, inProject, selected.workflow && items.map(i => [i.id, i.state])], () => {
-    $('flow-detail').replaceChildren(...(!detail ? [el('p', { class: 'hint' }, inProject ? 'Select a run, or a workflow to run.' : 'Select a workflow.')]
-      : selected.run ? runView(detail) : workflowView(detail, items, inProject)))
+  // A workflow or a run that is gone (deleted, or of another project) is not asked for again.
+  const detail = await (selected.run ? api(`/api/runs/${selected.run}`) : selected.workflow ? api(`/api/workflows/${selected.workflow}`) : Promise.resolve(null))
+    .catch(error => {
+      if (error.status !== 404) throw error
+      selected = { workflow: null, run: null }
+      return null
+    })
+  draw('flow-detail', [detail, editMode, editing, armed.id, inProject, overview.projects.map(p => p.id), selected.workflow && items.map(i => [i.id, i.state])], () => {
+    $('flow-detail').replaceChildren(...(!detail ? [el('p', { class: 'hint' }, inProject ? 'Select a run, or a workflow of the project.' : 'Select a workflow.')]
+      : selected.run ? runView(detail) : workflowView(detail, { items, inProject, projects: overview.projects })))
   })
 }

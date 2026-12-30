@@ -229,3 +229,71 @@ test('the list of calls has no cap, and the computers still see every space', as
   assert.equal(seen.length, before + 520)
   assert.ok(seen.every(space => space.id && space.title && space.retentionHours))
 })
+
+test('a deleted call leaves every list and loses its words, and a work item made from it keeps its origin', async () => {
+  const pool = service.app.pool
+  const { rows: [account] } = await pool.query('SELECT id FROM account ORDER BY created_at LIMIT 1')
+  await computer(pool, account.id)
+  await pool.query(`INSERT INTO repository (id, device_id, name, path, default_branch) VALUES ('repo_delete_call', 'dev_calls_test', 'r', '/tmp/r', 'main') ON CONFLICT (id) DO NOTHING`)
+  const { body: { id: projectId } } = await call('projects', 'POST', { name: 'Deleting' })
+  const { body: { id } } = await call('discoveries', 'POST', { title: 'Call to delete', projectId, startsAt: hour(2) })
+  await call(`discoveries/${id}/notes`, 'POST', { title: 'T', body: 'The refund needs a receipt.\n\nThe window is fourteen days.' })
+  const passages = (await call(`discoveries/${id}`)).body.sources[0].passages
+  await call(`discoveries/${id}/candidates`, 'POST', { kind: 'requirement', body: 'A refund needs a receipt', passages: [passages[0].id] })
+  await call(`discoveries/${id}/candidates`, 'POST', { kind: 'question', body: 'Which window?', passages: [passages[1].id] })
+  assert.equal((await call(`proposals?project=${projectId}`)).body.total, 2)
+  // One line was turned into a work item before the call is deleted.
+  const [kept] = (await call(`discoveries/${id}`)).body.candidates
+  await pool.query(`INSERT INTO work_item (id, account_id, repository_id, kind, title, state) VALUES ('item_delete_call', $1, 'repo_delete_call', 'feature', 'Receipts', 'draft')`, [account.id])
+  await pool.query(`UPDATE candidate SET status = 'approved', work_item_id = 'item_delete_call' WHERE id = $1`, [kept.id])
+
+  const removed = await call(`discoveries/${id}`, 'DELETE')
+  assert.equal(removed.status, 200)
+  assert.ok(!(await spaces()).some(s => s.id === id))
+  assert.equal((await call(`discoveries/${id}`)).status, 404)
+  assert.equal((await call(`discoveries/${id}`, 'PATCH', { title: 'Back' })).status, 404)
+  assert.equal((await call(`discoveries/${id}`, 'DELETE')).status, 404, 'it is not deleted twice')
+  assert.equal((await call(`discoveries/${id}/notes`, 'POST', { title: 'T', body: 'More words.' })).status, 404)
+  assert.equal((await call(`proposals?project=${projectId}`)).body.total, 0)
+
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM passage p JOIN source s ON s.id = p.source_id WHERE s.discovery_id = $1', [id])).rows[0].n, 0,
+    'no word of the call is kept')
+  // The line that became a work item stays, with no quotation, so that the item still says where it came from.
+  const left = (await pool.query('SELECT body, citations FROM candidate WHERE discovery_id = $1', [id])).rows
+  assert.deepEqual(left.map(c => [c.body, c.citations]), [['A refund needs a receipt', []]])
+  const { originOf } = await import('../server/discovery.mjs')
+  assert.deepEqual((await originOf(pool, 'item_delete_call')).map(o => [o.body, o.space]), [['A refund needs a receipt', 'Call to delete']])
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM source WHERE discovery_id = $1 AND revoked_at IS NULL', [id])).rows[0].n, 0)
+})
+
+test('a call with a recording that is still going is not deleted, and the computer is not told of calls that are gone', async () => {
+  const { body: { id } } = await call('discoveries', 'POST', { title: 'Live call' })
+  const pool = service.app.pool
+  const { rows: [account] } = await pool.query('SELECT id FROM account ORDER BY created_at LIMIT 1')
+  await computer(pool, account.id)
+  await pool.query(
+    `INSERT INTO recording (id, account_id, device_id, discovery_id, title, origin, state, deadline)
+     VALUES ('rec_livecall0001', $1, 'dev_calls_test', $2, 'live', 'call', 'recording', now() + interval '1 day')`, [account.id, id])
+  const refused = await call(`discoveries/${id}`, 'DELETE')
+  assert.equal(refused.status, 409)
+  assert.match(refused.body.error, /Stop it first/)
+
+  await pool.query(`UPDATE recording SET state = 'queued' WHERE id = 'rec_livecall0001'`)
+  assert.equal((await call(`discoveries/${id}`, 'DELETE')).status, 200)
+  assert.ok(!(await deviceSpaces(pool, 'dev_calls_test')).spaces.some(s => s.id === id))
+  const { reportRecording, storeTranscript } = await import('../server/discovery.mjs')
+  const report = { id: 'rec_livecall0001', spaceId: id, title: 'live', origin: 'call', state: 'transcribing', erasure: 'pending', deadline: hour(5) }
+  await assert.rejects(reportRecording(pool, 'dev_calls_test', report), error => error.status === 404)
+  await assert.rejects(storeTranscript(pool, 'dev_calls_test', 'rec_livecall0001', { segments: [{ text: 'late words' }] }), error => error.status === 404)
+})
+
+test('another account cannot delete a call', async () => {
+  const { body: { id } } = await call('discoveries', 'POST', { title: 'Not Eve’s' })
+  const invitation = (await call('invitations', 'POST')).body.code
+  const registered = await service.call('/api/register', {
+    method: 'POST', cookie: '', body: { name: 'Eve', email: 'eve-delete@example.test', password: 'eve-password-1', invitation }
+  })
+  const eve = registered.headers.get('set-cookie').split(';')[0]
+  assert.equal((await service.call(`/api/discoveries/${id}`, { method: 'DELETE', cookie: eve })).status, 404)
+  assert.equal((await spaceOf(id)).title, 'Not Eve’s')
+})

@@ -29,7 +29,7 @@ let pairRequest = null
 // other screen is about the whole account, whatever this is.
 let project = localStorage.getItem(PROJECT) ?? ''
 // The section of the chosen project that is open in its workspace.
-let facet = workspace.isFacet(localStorage.getItem(FACET)) ? localStorage.getItem(FACET) : 'overview'
+let facet = workspace.facetOf(localStorage.getItem(FACET))
 const rendered = {}
 
 // Values that arrive in the address are read once and removed, so they are not kept in history.
@@ -116,8 +116,8 @@ function chooseProject (id, next) {
   localStorage.setItem(PROJECT, id)
   view = 'projects'
   if (next && id) {
-    facet = next
-    localStorage.setItem(FACET, next)
+    facet = workspace.facetOf(next)
+    localStorage.setItem(FACET, facet)
   }
   // Lists built for the earlier project are rebuilt, and nothing of it stays selected.
   for (const key of Object.keys(rendered)) delete rendered[key]
@@ -129,8 +129,8 @@ function chooseProject (id, next) {
 }
 
 function setFacet (next) {
-  facet = next
-  localStorage.setItem(FACET, next)
+  facet = workspace.facetOf(next)
+  localStorage.setItem(FACET, facet)
   for (const key of Object.keys(rendered)) delete rendered[key]
   refresh()
 }
@@ -318,37 +318,12 @@ function activityCard (item) {
 }
 
 function renderOverview () {
-  const { devices, repositories, tasks, active } = overview
-  const paired = devices.filter(d => !d.revoked_at)
+  const { repositories, tasks, active } = overview
   draw('now', active, () => {
     $('now').replaceChildren(
       el('h2', {}, 'Running now'),
       ...(active.length ? active.map(activityCard) : [el('p', { class: 'hint' }, 'No agent is working.')]))
   })
-  draw('devices', [paired, repositories], () => {
-    // A computer's folders are listed whatever project is chosen.
-    const folders = overview.everything
-    $('devices').replaceChildren(...(paired.length
-      ? paired.map(device => el('div', { class: 'device' },
-          el('strong', {}, device.name),
-          el('span', { class: `badge ${device.online ? 'succeeded' : 'waiting'}` }, device.online ? 'online' : 'offline'),
-          device.online && !device.accepting && el('span', { class: 'badge waiting' }, 'paused'),
-          el('small', {}, `${device.platform}${device.online && device.transport === 'https' ? ' · HTTPS requests' : ''} · ${device.load} of ${device.slots} slots busy` +
-            (device.hours_from ? ` · works ${device.hours_from.slice(0, 5)}–${device.hours_to.slice(0, 5)} ${device.hours_zone}` : '')),
-          el('small', {}, `Repositories: ${folders.filter(r => r.device_id === device.id).map(r => r.name).join(', ') || 'none'}`),
-          device.paused && el('span', { class: 'badge waiting' }, 'paused here'),
-          el('button', { class: 'plain danger', onclick: () => revoke(device) }, 'Revoke'),
-          device.agents && el('details', {}, el('summary', {}, `Agents: ${device.agents.filter(a => a.available).length} ready`),
-            el('ul', { class: 'agents' }, device.agents.map(a => el('li', {},
-              el('strong', {}, a.name), ' ',
-              el('span', { class: `badge ${a.available ? 'succeeded' : 'waiting'}` }, a.available ? 'ready' : 'blocked'),
-              el('small', {}, a.found
-                ? `${a.version ?? 'unknown version'} · sends to ${a.destination}${a.reason ? ` · ${a.reason}` : ''}${a.limited ? ` · ${a.limited}` : ''}`
-                : 'not installed'))))),
-          limitsForm(device)))
-      : [el('p', { class: 'hint' }, 'No computer is paired.')]))
-  })
-
   draw('repositories', repositories, () => {
     const current = $('repository').value
     $('repository').replaceChildren(...repositories.map(r =>
@@ -368,31 +343,6 @@ function renderOverview () {
       el('span', { class: `badge ${t.status}` }, t.pending_approvals ? 'needs you' : t.status),
       t.status === 'waiting' && el('small', { class: 'block' }, [t.priority ? ['', 'high priority', 'urgent'][t.priority] : null, t.status_reason].filter(Boolean).join(' · ')))))
   })
-}
-
-/** What the owner lets a computer run (F19). It applies before the next assignment. */
-function limitsForm (device) {
-  const patch = body => api(`/api/devices/${device.id}/limits`, { method: 'PATCH', body })
-  const found = (device.agents ?? []).filter(a => a.found)
-  const zone = device.hours_zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone
-  const node = work.form(`limits-${device.id}`, 'Save limits', [
-    work.field('Tasks at once', el('input', { name: 'slots', type: 'number', min: 1, max: 8, value: device.slots, required: true })),
-    work.field('Work from', el('input', { name: 'from', type: 'time', value: device.hours_from?.slice(0, 5) })),
-    work.field(`Work to (${zone}; empty means any time)`, el('input', { name: 'to', type: 'time', value: device.hours_to?.slice(0, 5) })),
-    el('fieldset', {}, el('legend', {}, 'Agents allowed here'), found.map(a => el('label', { class: 'check' },
-      el('input', { type: 'checkbox', name: `agent-${a.id}`, checked: !device.allowed_agents || device.allowed_agents.includes(a.id) }), ` ${a.name}`)))
-  ], values => {
-    const chosen = found.filter(a => values[`agent-${a.id}`]).map(a => a.id)
-    return patch({
-      slots: Number(values.slots),
-      hours: values.from && values.to ? { from: values.from, to: values.to, zone } : null,
-      allowedAgents: chosen.length === found.length ? null : chosen
-    })
-  })
-  return el('details', { class: 'limits' }, el('summary', {}, 'Limits'),
-    el('button', { class: 'plain', onclick: () => act(() => patch({ paused: !device.paused })) },
-      device.paused ? 'Accept new work' : 'Pause new work'),
-    node)
 }
 
 function select (id) {
@@ -419,11 +369,6 @@ async function act (work) {
 
 // Outcome of the last action. Polling leaves it in place; only the next action replaces it.
 const alertLine = message => { $('notice').textContent = message }
-
-function revoke (device) {
-  if (!confirm(`Revoke "${device.name}"? Running work loses its authority.`)) return
-  act(() => api(`/api/devices/${device.id}/revoke`, { method: 'POST' }))
-}
 
 function waitingNote (task) {
   if (task.status !== 'waiting') return null
@@ -827,16 +772,6 @@ $('open-account').addEventListener('click', async () => {
   show(true)
   if (view === 'account') await showAccount().catch(error => pageError(error.message))
 })
-
-$('pair').addEventListener('click', () => act(async () => {
-  const { code, expiresAt } = await api('/api/pairing-codes', { method: 'POST' })
-  $('pairing').hidden = false
-  $('pairing').replaceChildren(
-    el('p', {}, `Valid until ${new Date(expiresAt).toLocaleTimeString()}.`),
-    el('p', {}, 'Code: ', el('strong', { class: 'code' }, code)),
-    el('p', {}, `Enter it in the NightShift menu under Settings with the site ${location.origin}, or run:`),
-    el('pre', {}, `npm run executor -- pair ${location.origin} ${code}\nnpm run executor -- start`))
-}))
 
 // The request key stays with the draft until the service confirms it, so a retry cannot create a second task.
 $('task-form').addEventListener('submit', async event => {
