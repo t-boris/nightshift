@@ -2,7 +2,7 @@
 type: feature
 id: the-project-workspace-on-the-site
 title: The project workspace on the site
-status: in-progress
+status: done
 owner: Boris Tsekinovsky
 created: 2026-12-30
 provenance: Created by an AI agent through MarkView
