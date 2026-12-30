@@ -30,6 +30,9 @@ let clearing = false
 let removing = false
 // The code that pairs one more computer, while its panel is open.
 let pairing = null
+// What the site says about its own version (the commit an installer fetches), and whether the new computer starts at login.
+let siteVersion = null
+let startAtLogin = false
 // What is being chosen in the launch form survives the redraws that measurements and polling cause.
 const draft = { role: 'concierge', project: null, agent: null, model: null, mode: null, skills: new Set() }
 // The skills of each computer's agents, fetched when a launch is being prepared.
@@ -309,6 +312,8 @@ function settingsPanel (computer) {
   return el('div', { class: 'panel settings' },
     el('div', { class: 'row' }, el('b', {}, 'Settings of this computer'),
       tool('x', 'Close', () => { configuring = false; ui.refresh() })),
+    nameForm(computer),
+    softwareRow(computer),
     el('h3', {}, 'Defaults for the agents launched here'),
     el('label', {}, 'Concierge by default',
       select('Concierge agent', saved.agent ?? 'codex', agents.map(a => [a.id, agentName(a.id)]),
@@ -330,6 +335,32 @@ function settingsPanel (computer) {
         tool('x', 'Remove this rule', () => save({ allowRules: computer.allow_rules.filter(r => r !== rule) })))))),
     limitsForm(computer),
     removeRow(computer))
+}
+
+/** What this computer is called on the site. */
+function nameForm (computer) {
+  const { el } = ui
+  return work.form(`name-${computer.id}`, 'Rename', [
+    work.field('Name', el('input', { name: 'name', value: computer.name, maxlength: 100, required: true }))
+  ], values => ui.api(`/api/devices/${computer.id}/limits`, { method: 'PATCH', body: { name: values.name } }))
+}
+
+/** Which version of NightShift runs on the computer, and whether it is the one the site runs. */
+function softwareRow (computer) {
+  const { el } = ui
+  const mine = computer.stats?.revision ?? null
+  const wanted = siteVersion?.commit ?? null
+  const same = mine && wanted ? mine === wanted : null
+  const word = mine == null ? 'not reported yet' : mine.slice(0, 7)
+  return el('div', { class: 'software' },
+    el('h3', {}, 'NightShift on this computer'),
+    el('p', {}, `Runs ${word}${siteVersion?.revision ? `; the site runs ${siteVersion.revision}` : ''}. `,
+      same === true ? el('span', { class: 'chip' }, 'the same version')
+        : same === false ? el('span', { class: 'chip warn' }, 'differs from the site') : null),
+    same === false && el('p', { class: 'hint' }, 'To move it to the site\'s version, run on that computer: ',
+      el('code', {}, '~/.nightshift/bin/nightshift update'),
+      '. Only a copy made by the installer is moved. The site never changes a computer by itself.'),
+    el('p', { class: 'hint' }, 'To start it at login: ', el('code', {}, '~/.nightshift/bin/nightshift service install'), '.'))
 }
 
 /** What the owner lets a computer run: how many tasks at once, when, and which agents. It applies before the next assignment. */
@@ -370,12 +401,31 @@ function removeRow (computer) {
     el('span', { class: 'hint' }, 'Work that is running there loses its authority. The computer has to be paired again to come back.'))
 }
 
-/** Pairing one more computer: a code for the NightShift app, or the two commands. */
+/** The one line that sets up an empty computer. It is shown, never run for the owner. */
+const installLine = (origin, code, service) =>
+  `curl -fsSL ${origin}/install.sh | sh -s -- --site ${origin} --code ${code}${service ? ' --service' : ''}`
+
+/** Pairing one more computer: one line for an empty computer, or a code for one that already has NightShift. */
 function pairingPanel () {
   const { el } = ui
-  return el('div', { class: 'panel' },
+  const line = installLine(location.origin, pairing.code, startAtLogin)
+  const copy = text => navigator.clipboard?.writeText(text).catch(() => {})
+  const login = el('input', { type: 'checkbox', checked: startAtLogin, 'aria-label': 'Start at login' })
+  login.addEventListener('change', () => { startAtLogin = login.checked; ui.refresh() })
+  return el('div', { class: 'panel install' },
     el('div', { class: 'row' }, el('b', {}, 'Add a computer'), tool('x', 'Close', () => { pairing = null; ui.refresh() })),
-    el('p', {}, `Valid until ${new Date(pairing.expiresAt).toLocaleTimeString()}.`),
+    el('p', { class: 'hint' }, `The code works once, until ${new Date(pairing.expiresAt).toLocaleTimeString()}.`),
+    el('h3', {}, 'A computer without NightShift'),
+    siteVersion?.commit
+      ? [el('p', {}, 'Open a terminal on it and run this one line:'),
+        el('pre', { class: 'install-line' }, line),
+        el('div', { class: 'row' }, el('button', { type: 'button', class: 'plain', onclick: () => copy(line) }, icon('copy', 14), ' Copy'),
+          el('label', { class: 'check' }, login, ' Start at login')),
+        el('p', { class: 'hint' }, 'It needs Git and Node.js 22. It downloads the code from GitHub at exactly the version this site runs, ' +
+          'checks that Git ended on that version, and pairs the computer with the code above. No sudo, and your shell profile is left alone. ',
+        el('a', { href: '/install.sh', target: '_blank', rel: 'noopener' }, 'Read the script first'), '.')]
+      : el('p', { class: 'hint' }, 'This site was released without saying which version it runs, so the one line is off. Use the commands below.'),
+    el('h3', {}, 'A computer that has NightShift'),
     el('p', {}, 'Code: ', el('strong', { class: 'code' }, pairing.code)),
     el('p', {}, `Enter it in the NightShift menu under Settings with the site ${location.origin}, or run:`),
     el('pre', {}, `npm run executor -- pair ${location.origin} ${pairing.code}\nnpm run executor -- start`))
@@ -494,6 +544,7 @@ function composer (computer, task) {
 
 export async function renderComputers () {
   const { el, draw, act } = ui
+  siteVersion ??= await ui.api('/api/version').catch(() => ({}))
   const { devices, conversations, projects = [] } = ui.overview()
   const paired = devices.filter(d => !d.revoked_at)
   if (!paired.some(d => d.id === device)) device = paired[0]?.id ?? null
@@ -507,7 +558,7 @@ export async function renderComputers () {
   const current = here.find(t => t.id === chosen)
   $('computers').classList.toggle('terminal-open', Boolean(current))
 
-  draw('computer-list', [paired.map(d => [d.id, d.name, d.online]), device, pairing?.code,
+  draw('computer-list', [paired.map(d => [d.id, d.name, d.online]), device, pairing?.code, startAtLogin, siteVersion?.commit,
     conversations.map(c => [c.device_id, c.status, c.note])], () => {
     $('computer-list').replaceChildren(el('h2', {}, 'Computers'),
       ...(paired.length
@@ -528,7 +579,7 @@ export async function renderComputers () {
   const health = await ui.api('/api/diagnostics').catch(() => null)
   const minute = Math.floor(Date.now() / 30000)
   draw('computer-agents', [health && { ...health, checkedAt: null }, device, chosen, launching, configuring, clearing, removing, asking, minute, voice.voiceState(), skillLists.get(device)?.at, computer && [computer.online, computer.paused, computer.concierge,
-    computer.concierge_settings, computer.allow_rules, computer.agents, computer.stats, computer.note], shown.map(t => [t.id, t.status, t.steps, t.tail, t.pending_approvals, t.with_manager, t.model, t.works_as, t.result, t.manager_project_name]), projects.map(p => [p.id, p.name])], () => {
+    computer.name, siteVersion?.commit, computer.concierge_settings, computer.allow_rules, computer.agents, computer.stats, computer.note], shown.map(t => [t.id, t.status, t.steps, t.tail, t.pending_approvals, t.with_manager, t.model, t.works_as, t.result, t.manager_project_name]), projects.map(p => [p.id, p.name])], () => {
     if (!computer) return $('computer-agents').replaceChildren()
     const active = here.filter(c => ACTIVE.includes(c.status) && c.status !== 'cancelling')
     const stopped = here.filter(c => !ACTIVE.includes(c.status) && c.status !== 'succeeded')

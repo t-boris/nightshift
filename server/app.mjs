@@ -74,6 +74,8 @@ export async function createApp ({
   publicUrl = defaultPublicUrl(), providers = oauth.providersFromEnvironment(),
   // Where an instance lives only as long as its requests, it cannot migrate, print secrets or rely on its timer.
   serverless = Boolean(process.env.VERCEL), revision = process.env.NIGHTSHIFT_REVISION || null,
+  // The full Git commit being served: a computer installs exactly this one, and Git's own hashes prove that it did.
+  commit = /^[0-9a-f]{40}$/.test(process.env.NIGHTSHIFT_COMMIT ?? '') ? process.env.NIGHTSHIFT_COMMIT : null,
   allowNewerSchema = serverless || process.env.NIGHTSHIFT_ALLOW_NEWER_SCHEMA === '1'
 }) {
   const publicOrigin = publicUrl ? new URL(publicUrl).origin : null
@@ -119,13 +121,21 @@ export async function createApp ({
       const { pathname } = new URL(request.url, 'http://localhost')
       if (pathname === '/api/health') return await readiness(request, response)
       // What is being served, so a release can be compared with what was meant to be released.
-      if (pathname === '/api/version') return json(response, 200, { revision })
+      if (pathname === '/api/version') return json(response, 200, { revision, commit })
       if (pathname.startsWith('/api/')) {
         if (!ready) {
           response.setHeader('Retry-After', '2')
           throw new HttpError(503, 'The service is not ready. Try again')
         }
         return await api(request, response, pathname)
+      }
+      // The script that sets a computer up. It is plain text to read before it is run, and holds no secret.
+      if (pathname === '/install.sh' && request.method === 'GET') {
+        const script = await readFile(new URL('web/install.sh', ROOT)).catch(() => { throw new HttpError(404, 'Not found') })
+        response.setHeader('Content-Type', 'text/plain; charset=utf-8')
+        response.setHeader('Cache-Control', 'no-store')
+        response.setHeader('X-Content-Type-Options', 'nosniff')
+        return response.end(script)
       }
       // A file the owner chose to share. Whoever has the link reads it, until it ends or is revoked.
       if (pathname.startsWith('/s/') && request.method === 'GET') {

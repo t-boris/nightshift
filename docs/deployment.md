@@ -12,13 +12,13 @@ The whole service is one function (`api/server.js`, 300 s, iad1). `.vercelignore
 # 1. Preview: its own Neon branch `preview` and a Preview-only DATABASE_URL, synthetic data only.
 MIGRATION_DATABASE_URL="$(neonctl connection-string preview --project-id <id> --role-name neondb_owner --database-name neondb)" \
   node scripts/migrate.mjs nightshift_runtime
-vercel deploy --target=preview --env NIGHTSHIFT_REVISION="$(git rev-parse --short HEAD)"
+vercel deploy --target=preview --env NIGHTSHIFT_REVISION="$(git rev-parse --short HEAD)" --env NIGHTSHIFT_COMMIT="$(git rev-parse HEAD)"
 vercel curl /api/health --deployment <url>
 
 # 2. Production: migrate with the owner role, deploy, compare the served revision.
 MIGRATION_DATABASE_URL="$(neonctl connection-string main --project-id <id> --role-name neondb_owner --database-name neondb)" \
   node scripts/migrate.mjs nightshift_runtime
-vercel deploy --prod --env NIGHTSHIFT_REVISION="$(git rev-parse --short HEAD)"
+vercel deploy --prod --env NIGHTSHIFT_REVISION="$(git rev-parse --short HEAD)" --env NIGHTSHIFT_COMMIT="$(git rev-parse HEAD)"
 curl https://<domain>/api/version
 
 # Back to the previous release, and forward again.

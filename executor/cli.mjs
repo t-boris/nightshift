@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { execFile, spawn } from 'node:child_process'
 import { hostname } from 'node:os'
 import { basename, join, resolve } from 'node:path'
-import { existsSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { assertSafeSite } from '../shared/protocol.mjs'
 import { DEFAULT_DESTINATIONS } from '../shared/agents.mjs'
 import { AGENTS } from './agents/index.mjs'
@@ -19,6 +19,7 @@ import { serveMcp } from './mcp.mjs'
 import { git, inspectRepository, removeWorktree } from './git.mjs'
 import { githubRepository } from './ci.mjs'
 import { measure } from './stats.mjs'
+import { appDirectory, commitOf, installedDirectory, installService, removeService, restartService, serviceInstalled, servicePlan, serviceRunning, siteVersion, update } from './install.mjs'
 import { acquireLock, ensureHome, readJson, runningPid, writeJson } from './state.mjs'
 import { destinationsOf, exclude, reconcile, setWorkspace, workspaceOf } from './workspace.mjs'
 
@@ -53,6 +54,10 @@ const USAGE = `Usage: npm run executor -- <command>
   record stop | list [--json] | retry <id>    Stop recording, show what is kept, try again
   record spaces [--json]                      Show the discovery spaces
   record model <ggml file> [--vad <file>]     The local speech model to transcribe with
+  version [--json]                            The version of this computer's NightShift and of the site's
+  update                                      Move the copy the installer made to the version the site runs
+  service install | uninstall | status | restart [--dry-run]
+                                              Run the executor at login (macOS LaunchAgent, Linux user service)
   record watch [on|off]                       Ask on the site whether to record when a call program holds the microphone
   record live [on|off]                        Show the words of a call on the site while it goes on
   record model download [--background]        Download the speech model NightShift recommends
@@ -600,6 +605,65 @@ const commands = {
 
   async mcp () {
     serveMcp(requirePairing())
+  },
+
+  async version (args) {
+    const pairing = readJson(files.pairing, null)
+    const directory = appDirectory()
+    const here = await commitOf(directory)
+    const site = pairing ? await siteVersion(pairing.site).catch(() => null) : null
+    const managed = directory === (existsSync(installedDirectory(home)) ? realpathSync(installedDirectory(home)) : null)
+    if (args.includes('--json')) return console.log(JSON.stringify({ commit: here, installed: managed, site: site?.commit ?? null, siteRevision: site?.revision ?? null }))
+    console.log(`This computer: ${here?.slice(0, 7) ?? 'not a Git checkout'}${managed ? ' (made by the installer)' : ` (${directory})`}`)
+    if (site) {
+      const same = site.commit ? site.commit === here : site.revision && here?.startsWith(site.revision)
+      console.log(`The site:      ${site.revision ?? site.commit?.slice(0, 7) ?? 'did not say'}${same ? ' - the same' : ''}`)
+      if (!same) console.log(managed ? 'Run `update` to move this computer to it' : 'This copy is not the installer\'s: update it with Git yourself')
+    }
+  },
+
+  async update () {
+    const pairing = requirePairing()
+    const directory = appDirectory()
+    if (!existsSync(installedDirectory(home)) || directory !== realpathSync(installedDirectory(home))) {
+      throw new Error(`This copy (${directory}) is not the one the installer made, so it is not moved. Update it with Git yourself`)
+    }
+    const { commit } = await siteVersion(pairing.site)
+    const result = await update(directory, commit)
+    if (!result.changed) return console.log(`Already at ${result.after.slice(0, 7)}, the version the site runs`)
+    console.log(`Updated ${result.before.slice(0, 7)} -> ${result.after.slice(0, 7)}, the version the site runs`)
+    const plan = servicePlan({ home, cli: join(directory, 'executor', 'cli.mjs') })
+    if (serviceInstalled(plan)) {
+      await restartService(plan)
+      console.log('The service was restarted')
+    } else if (runningPid(home)) console.log('The executor that runs now still has the old code. Stop it and start it again')
+  },
+
+  async service ([action, ...rest]) {
+    const plan = servicePlan({ home, cli: join(appDirectory(), 'executor', 'cli.mjs') })
+    if (!['install', 'uninstall', 'status', 'restart'].includes(action)) throw new Error(USAGE)
+    if (rest.includes('--dry-run')) {
+      console.log(`File: ${plan.file}\n\n${plan.content}`)
+      for (const command of plan[action] ?? []) console.log(Array.isArray(command[0]) ? command.join(' ') : command.join(' '))
+      return
+    }
+    if (action === 'status') {
+      const running = await serviceRunning(plan)
+      console.log(`${serviceInstalled(plan) ? 'Installed' : 'Not installed'}${serviceInstalled(plan) ? running ? ', running' : ', not running' : ''}. Log: ${plan.log}`)
+      return
+    }
+    if (action === 'install') {
+      requirePairing()
+      await installService(plan)
+      console.log(`The executor now starts at login. File: ${plan.file}. Log: ${plan.log}`)
+      if (runningPid(home)) console.log('One is already running in a terminal: the service waits until it stops')
+    } else if (action === 'uninstall') {
+      await removeService(plan)
+      console.log('The executor no longer starts at login')
+    } else {
+      await restartService(plan)
+      console.log('Restart requested')
+    }
   },
 
   async pause () {

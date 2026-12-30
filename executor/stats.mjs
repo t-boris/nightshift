@@ -3,9 +3,17 @@ import { execFile } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { statfs } from 'node:fs/promises'
 import { arch, cpus, freemem, loadavg, platform, totalmem, uptime } from 'node:os'
+import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 
 const run = promisify(execFile)
+let revision
+/** The Git commit of the code that runs here, when it is a checkout. Looked up once. */
+async function commitOfThisCode () {
+  revision ??= await run('git', ['-C', fileURLToPath(new URL('..', import.meta.url)), 'rev-parse', 'HEAD'], { timeout: 5000 })
+    .then(({ stdout }) => stdout.trim(), () => null)
+  return revision
+}
 const VERSION = (() => {
   try { return JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version } catch { return null }
 })()
@@ -36,6 +44,7 @@ export async function measure (home) {
     uptime: Math.round(uptime()),
     node: process.version,
     platform: `${platform()} ${arch()}`,
-    version: VERSION
+    version: VERSION,
+    revision: await commitOfThisCode()
   }
 }

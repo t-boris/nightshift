@@ -47,6 +47,8 @@ export async function reportStats (pool, deviceId, input) {
     node: short(input?.node, 30),
     platform: short(input?.platform, 40),
     version: short(input?.version, 30),
+    // The Git commit this computer runs, to tell whether it is the one the site runs.
+    revision: /^[0-9a-f]{7,40}$/.test(input?.revision ?? '') ? input.revision : null,
     // Whether this computer can turn speech into text, and if not, why.
     voice: { ready: input?.voice?.ready === true, ...(input?.voice?.ready === true ? {} : { why: short(input?.voice?.why, 200) }) },
     at: new Date().toISOString()

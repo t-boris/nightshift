@@ -585,3 +585,13 @@ strong.code { font: 600 1.3rem var(--mono); letter-spacing: .15em; color: var(--
 .health-card ul { margin: 6px 0; padding-left: 18px; }
 /* The way back from a project to the list of projects */
 #project-nav a.back { margin-bottom: 8px; color: var(--dim); }
+
+/* Setting up a computer: the one line, and which version it runs */
+.panel.install h3 { margin: 12px 0 4px; font-size: 12px; color: var(--dim); }
+.panel.install pre { margin: 6px 0; padding: 8px; overflow-x: auto; border-radius: 8px; background: var(--bg-input); font-size: 11px; }
+.panel.install pre.install-line { white-space: pre-wrap; word-break: break-all; user-select: all; }
+.panel.install .row { justify-content: flex-start; margin: 4px 0; }
+.panel.install .row .check { display: flex; flex-direction: row; align-items: center; gap: 4px; font-size: 12px; color: var(--text); }
+.software p { margin: 4px 0; }
+.software code { font-size: 11px; user-select: all; }
+.chip.warn { color: var(--warn); border-color: currentColor; }

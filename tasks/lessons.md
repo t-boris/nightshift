@@ -252,3 +252,11 @@ on a computer). Deleting is two presses and is refused while the object is in us
   database names and one deletes the other's database.
 - Also: on macOS `sed -i` takes the next argument as a suffix. Use python or `sed -i ''` for edits.
 
+## A test that runs a command in this process must not block the process
+
+- Pattern: an installer test called `spawnSync` for the launcher while the service under test ran in the same Node process. The service
+  could not answer the command, so the command saw "no site" and the test failed for a reason that looked like a product bug.
+- Rule: in a test where the service lives in the process, every child process is started with `spawn` and awaited, never with `spawnSync`.
+- Also: a test that pins an exact response (`deepEqual` of `/api/version`) has to be updated in the same change that adds a field to it.
+  When one failed test leaves a server open, `node --test` does not exit: look for the first `not ok`, not for the hang.
+

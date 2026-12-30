@@ -109,6 +109,10 @@ export async function setLimits (pool, accountId, deviceId, input = {}) {
     column('allowed_agents', list && list.map(agentId).filter(Boolean))
   }
   if (input.paused !== undefined) column('paused', Boolean(input.paused))
+  if (input.name !== undefined) {
+    if (typeof input.name !== 'string' || !input.name.trim() || input.name.length > 100) throw new HttpError(400, 'A computer needs a name of up to 100 characters')
+    column('name', input.name.trim())
+  }
   if (input.concierge !== undefined) column('concierge_settings', conciergeSettings(input.concierge))
   if (input.allowRules !== undefined) {
     const rules = input.allowRules
