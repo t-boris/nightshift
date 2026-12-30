@@ -259,10 +259,10 @@ function launchForm (computer) {
 
 /** Which agent is the concierge by default, and each agent's model and mode there, and what no longer needs asking. */
 function settingsPanel (computer) {
-  const { el, act, api, agentName } = ui
+  const { el, act, agentName } = ui
   const saved = computer.concierge_settings ?? {}
   const agents = (computer.agents ?? []).filter(a => a.available)
-  const save = body => act(() => api(`/api/devices/${computer.id}/limits`, { method: 'PATCH', body }))
+  const save = body => act(() => ui.api(`/api/devices/${computer.id}/limits`, { method: 'PATCH', body }))
   const change = (key, id, value) => save({ concierge: { ...saved, [key]: { ...saved[key], [id]: value } } })
   const select = (label, value, options, onchange) => {
     const node = el('select', { 'aria-label': label },
@@ -362,7 +362,7 @@ function card (computer, task) {
       el('span', { class: 'pill' }, el('i', { class: `dot ${level}` }), word),
       tool('maximize-2', 'Open the terminal', () => { chosen = task.id; ui.refresh() }),
       live && task.status !== 'cancelling' && tool('square', 'Stop', () => act(() => stop(task)), 'stop'),
-      !ACTIVE.includes(task.status) && tool('trash-2', 'Delete this agent from the list', () => act(() => api(`/api/computers/${computer.id}/agents/${task.id}`, { method: 'DELETE' }))),
+      !ACTIVE.includes(task.status) && tool('trash-2', 'Delete this agent from the list', () => act(() => ui.api(`/api/computers/${computer.id}/agents/${task.id}`, { method: 'DELETE' }))),
       !live && task.mode === 'concierge' && task.status !== 'succeeded' && tool('rotate-ccw', 'Start again', () => act(async () => {
         // What the launch asked for is asked again; the rest is as the computer is set up now.
         await post(`/api/computers/${computer.id}/concierge`, {
@@ -405,7 +405,7 @@ function composer (computer, task) {
 }
 
 export async function renderComputers () {
-  const { el, api, draw, act } = ui
+  const { el, draw, act } = ui
   const { devices, conversations } = ui.overview()
   const paired = devices.filter(d => !d.revoked_at)
   if (!paired.some(d => d.id === device)) device = paired[0]?.id ?? null
@@ -450,7 +450,7 @@ export async function renderComputers () {
         computer.concierge && tool('refresh-cw', asking ? 'The concierge is writing its comment' : 'Ask the concierge to comment on this computer',
           () => act(() => post(`/api/computers/${computer.id}/report`, {})), asking ? 'on' : ''),
         tool(computer.paused ? 'play' : 'pause', computer.paused ? 'Resume the computer' : 'Pause the computer: nothing new starts',
-          () => act(() => api(`/api/devices/${computer.id}/limits`, { method: 'PATCH', body: { paused: !computer.paused } }))),
+          () => act(() => ui.api(`/api/devices/${computer.id}/limits`, { method: 'PATCH', body: { paused: !computer.paused } }))),
         active.length > 0 && tool('square', 'Stop all agents', () => act(() => Promise.all(active.map(stop))), 'stop'),
         stopped.length > 0 && tool('trash-2', clearing ? `Press again to delete ${stopped.length} stopped ${stopped.length === 1 ? 'agent' : 'agents'}` : 'Delete all stopped agents', () => {
           if (!clearing) {
@@ -459,7 +459,7 @@ export async function renderComputers () {
             return ui.refresh()
           }
           clearing = false
-          act(() => api(`/api/computers/${computer.id}/agents`, { method: 'DELETE' }))
+          act(() => ui.api(`/api/computers/${computer.id}/agents`, { method: 'DELETE' }))
         }, clearing ? 'stop' : ''),
         tool('sliders-horizontal', 'Defaults and permissions', () => { configuring = !configuring; launching = false; ui.refresh() }, configuring ? 'on' : '')),
       !computer.online && el('p', { class: 'hint' }, `Offline${computer.last_seen_at ? `, last seen ${ago(computer.last_seen_at)}` : ''}. Messages wait until it is back.`),
@@ -477,7 +477,7 @@ export async function renderComputers () {
     ].filter(Boolean))
   })
 
-  const detail = current ? await api(`/api/tasks/${current.id}`) : null
+  const detail = current ? await ui.api(`/api/tasks/${current.id}`) : null
   const outputs = detail ? await outputsOf(detail) : new Map()
   draw('computer-talk', [device, chosen, voice.voiceState(), computer?.online, computer?.paused, detail?.status,
     detail?.events.length, outputs.size, detail?.messages.length, detail?.approvals.map(a => [a.id, a.status])], () => {
