@@ -4,7 +4,7 @@ const GROUPS = { task: 'task', agent: 'agent', computer: 'computer', project: 'p
 const COUNTERS = ['totalTokens', 'input', 'cacheRead', 'cacheWrite', 'output', 'reasoning', 'requests']
 
 export async function usage (pool, accountId, { group = 'project', key, project } = {}) {
-  const column = GROUPS[group] ?? 'project'
+  const column = Object.hasOwn(GROUPS, group) ? GROUPS[group] : 'project'
   const scope = project || null
   const { rows } = await pool.query(
     `SELECT a.id AS attempt_id, a.generation, a.mode, a.agent, a.state, a.reason, a.cost, coalesce(a.result->>'status', a.state) AS outcome,

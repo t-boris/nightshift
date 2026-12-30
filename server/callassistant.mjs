@@ -4,6 +4,7 @@
 import { randomBytes } from 'node:crypto'
 import { extensionOf, FILE_LIMIT, FILE_NAME, FILES_MAX, MIME } from '../shared/call-files.mjs'
 import { newId, sha256 } from '../shared/protocol.mjs'
+import { person, record, system } from './activity.mjs'
 import { deliver, talk } from './computers.mjs'
 import { transaction } from './db.mjs'
 import { HttpError } from './errors.mjs'
@@ -88,12 +89,15 @@ export async function say (pool, accountId, discoveryId, requestKey, input) {
 
 /** The owner stops, or resumes, the call going to the assistant. */
 export async function listen (pool, accountId, discoveryId, on) {
-  const found = await assistantOf(pool, accountId, discoveryId)
-  if (!found) throw new HttpError(404, 'This call has no assistant')
-  await pool.query(
-    `INSERT INTO call_assistant (task_id, discovery_id, listening) VALUES ($1,$2,$3)
-     ON CONFLICT (task_id) DO UPDATE SET listening = excluded.listening`, [found.task_id, discoveryId, Boolean(on)])
-  return { listening: Boolean(on) }
+  return transaction(pool, async db => {
+    const found = await assistantOf(db, accountId, discoveryId)
+    if (!found) throw new HttpError(404, 'This call has no assistant')
+    await db.query(
+      `INSERT INTO call_assistant (task_id, discovery_id, listening) VALUES ($1,$2,$3)
+       ON CONFLICT (task_id) DO UPDATE SET listening = excluded.listening`, [found.task_id, discoveryId, Boolean(on)])
+    await record(db, { owner: accountId, by: person(accountId), subject: 'discovery', id: discoveryId, action: 'assistant_listening', detail: { listening: Boolean(on) } })
+    return { listening: Boolean(on) }
+  })
 }
 
 /** What was said since the assistant was last told, in the words of a transcript. */
@@ -106,7 +110,7 @@ async function tell (db, task, text, key) {
     return true
   }
   if (task.status === 'succeeded') {
-    await queueAttempt(db, task, { requestKey: key, body: text, mode: 'concierge', data: task.data })
+    await queueAttempt(db, task, { requestKey: key, body: text, mode: 'concierge', data: task.data, by: system('call_assistant') })
     return true
   }
   return false
@@ -181,6 +185,8 @@ export async function storeFile (pool, deviceId, discoveryId, input) {
   const body = Buffer.from(String(input?.base64 ?? ''), 'base64')
   if (!body.length || body.length > FILE_LIMIT) throw new HttpError(400, 'A file is kept when it is between 1 byte and 1 MB')
   return transaction(pool, async db => {
+    const { rows: [device] } = await db.query('SELECT revoked_at FROM device WHERE id = $1 FOR SHARE', [deviceId])
+    if (!device || device.revoked_at) throw new HttpError(403, 'This device has been revoked')
     const { rows: [found] } = await db.query(
       `SELECT x.id FROM discovery x JOIN call_assistant c ON c.discovery_id = x.id JOIN task t ON t.id = c.task_id
        JOIN repository r ON r.id = t.repository_id
@@ -208,11 +214,14 @@ export async function readFile (pool, accountId, discoveryId, fileId) {
 }
 
 export async function removeFile (pool, accountId, discoveryId, fileId) {
-  const { rowCount } = await pool.query(
-    `DELETE FROM call_file f USING discovery d WHERE f.id = $1 AND f.discovery_id = $2 AND d.id = f.discovery_id AND d.account_id = $3`,
-    [fileId, discoveryId, accountId])
-  if (!rowCount) throw new HttpError(404, 'Unknown file')
-  return { id: fileId }
+  return transaction(pool, async db => {
+    const { rowCount } = await db.query(
+      `DELETE FROM call_file f USING discovery d WHERE f.id = $1 AND f.discovery_id = $2 AND d.id = f.discovery_id AND d.account_id = $3`,
+      [fileId, discoveryId, accountId])
+    if (!rowCount) throw new HttpError(404, 'Unknown file')
+    await record(db, { owner: accountId, by: person(accountId), subject: 'discovery', id: discoveryId, action: 'file_remove', detail: { fileId } })
+    return { id: fileId }
+  })
 }
 
 const SHARE_DAYS = 7
@@ -221,22 +230,29 @@ const SHARE_DAYS = 7
 export async function share (pool, accountId, discoveryId, fileId, input) {
   const days = input?.days === undefined ? SHARE_DAYS : Number(input.days)
   if (!Number.isInteger(days) || days < 1 || days > 30) throw new HttpError(400, 'A link lasts 1 to 30 days')
-  await readFile(pool, accountId, discoveryId, fileId)
-  const secret = randomBytes(32).toString('base64url')
-  const id = newId('shr')
-  const { rows: [made] } = await pool.query(
-    `INSERT INTO call_share (id, file_id, token_hash, expires_at) VALUES ($1,$2,$3, now() + make_interval(days => $4))
-     RETURNING expires_at`, [id, fileId, sha256(secret), days])
-  return { id, path: `/s/${secret}`, expiresAt: made.expires_at }
+  return transaction(pool, async db => {
+    await readFile(db, accountId, discoveryId, fileId)
+    const secret = randomBytes(32).toString('base64url')
+    const id = newId('shr')
+    const { rows: [made] } = await db.query(
+      `INSERT INTO call_share (id, file_id, token_hash, expires_at, author_account) VALUES ($1,$2,$3, now() + make_interval(days => $4), $5)
+       RETURNING expires_at`, [id, fileId, sha256(secret), days, accountId])
+    // Never store the link secret in activity.
+    await record(db, { owner: accountId, by: person(accountId), subject: 'discovery', id: discoveryId, action: 'share_create', detail: { fileId, shareId: id, days } })
+    return { id, path: `/s/${secret}`, expiresAt: made.expires_at }
+  })
 }
 
 export async function revokeShare (pool, accountId, discoveryId, fileId, shareId) {
-  const { rowCount } = await pool.query(
-    `UPDATE call_share s SET revoked_at = now() FROM call_file f JOIN discovery d ON d.id = f.discovery_id
-     WHERE s.id = $1 AND s.file_id = f.id AND f.id = $2 AND f.discovery_id = $3 AND d.account_id = $4 AND s.revoked_at IS NULL`,
-    [shareId, fileId, discoveryId, accountId])
-  if (!rowCount) throw new HttpError(404, 'Unknown link')
-  return { id: shareId }
+  return transaction(pool, async db => {
+    const { rowCount } = await db.query(
+      `UPDATE call_share s SET revoked_at = now() FROM call_file f JOIN discovery d ON d.id = f.discovery_id
+       WHERE s.id = $1 AND s.file_id = f.id AND f.id = $2 AND f.discovery_id = $3 AND d.account_id = $4 AND s.revoked_at IS NULL`,
+      [shareId, fileId, discoveryId, accountId])
+    if (!rowCount) throw new HttpError(404, 'Unknown link')
+    await record(db, { owner: accountId, by: person(accountId), subject: 'discovery', id: discoveryId, action: 'share_revoke', detail: { fileId, shareId } })
+    return { id: shareId }
+  })
 }
 
 /** What a link shows. Anyone with the secret reads it, until it ends or is revoked, or the call is deleted. */

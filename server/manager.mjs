@@ -13,6 +13,7 @@ import { deliver } from './computers.mjs'
 import { HttpError } from './errors.mjs'
 import { ANYTHING, plain } from './rules.mjs'
 import { lockDevice } from './scheduler.mjs'
+import { system } from './activity.mjs'
 import { queueAttempt, settle } from './tasks.mjs'
 
 /** How long a request may wait with the manager. */
@@ -120,7 +121,7 @@ async function tell (db, manager, text, key) {
     }
   }
   if (manager.status === 'succeeded') {
-    await queueAttempt(db, manager, { requestKey: `route-${key}`.slice(0, 100), body: text, mode: 'concierge', data: manager.data })
+    await queueAttempt(db, manager, { requestKey: `route-${key}`.slice(0, 100), body: text, mode: 'concierge', data: manager.data, by: system('manager') })
     return true
   }
   const { rows: [queued] } = await db.query(

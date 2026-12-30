@@ -1,5 +1,7 @@
 // The API-equivalent estimate of one attempt, with the rates it was computed from (F28).
 import { newId } from '../shared/protocol.mjs'
+import { person, record } from './activity.mjs'
+import { transaction } from './db.mjs'
 import { HttpError } from './errors.mjs'
 
 const UNITS = [['input', 'input'], ['cacheRead', 'cache_read'], ['cacheWrite', 'cache_write'], ['output', 'output']]
@@ -60,11 +62,16 @@ export async function addRate (pool, accountId, input = {}) {
   }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.effectiveFrom ?? '')) throw new HttpError(400, 'effectiveFrom must be a date')
   const id = newId('rate')
-  await pool.query(
-    `INSERT INTO rate (id, account_id, provider, model, input, cache_read, cache_write, output, effective_from, source)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-    [id, accountId, input.provider.trim(), baseModel(input.model.trim()), amount(input.input, 'input'),
-      amount(input.cacheRead, 'cacheRead', true), amount(input.cacheWrite, 'cacheWrite', true),
-      amount(input.output, 'output'), input.effectiveFrom, input.source.trim().slice(0, 500)])
-  return { id }
+  const provider = input.provider.trim()
+  const model = baseModel(input.model.trim())
+  const values = [id, accountId, provider, model, amount(input.input, 'input'),
+    amount(input.cacheRead, 'cacheRead', true), amount(input.cacheWrite, 'cacheWrite', true),
+    amount(input.output, 'output'), input.effectiveFrom, input.source.trim().slice(0, 500)]
+  return transaction(pool, async db => {
+    await db.query(
+      `INSERT INTO rate (id, account_id, provider, model, input, cache_read, cache_write, output, effective_from, source)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, values)
+    await record(db, { owner: accountId, by: person(accountId), subject: 'rate', id, action: 'create', detail: { provider, model, effectiveFrom: input.effectiveFrom } })
+    return { id }
+  })
 }

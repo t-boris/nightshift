@@ -1,6 +1,7 @@
 // Owner operations on tasks (F08, F55), approvals (F25), repositories (F58) and revocation (F12).
 import { canonical, newId, sha256 } from '../shared/protocol.mjs'
 import { transaction } from './db.mjs'
+import { computer, person, record } from './activity.mjs'
 import { HttpError } from './errors.mjs'
 import { assessRisk } from './risk.mjs'
 import { lockDevice, PRIORITIES } from './scheduler.mjs'
@@ -49,10 +50,14 @@ const priorityOf = value => {
 
 /** Move a waiting task in the queue. */
 export async function setPriority (pool, accountId, taskId, { priority } = {}) {
-  const done = await pool.query('UPDATE task SET priority = $3, updated_at = now() WHERE id = $1 AND account_id = $2',
-    [taskId, accountId, priorityOf(priority)])
-  if (!done.rowCount) throw new HttpError(404, 'Unknown task')
-  return { priority: priority || 'normal' }
+  const level = priorityOf(priority)
+  return transaction(pool, async db => {
+    const done = await db.query('UPDATE task SET priority = $3, updated_at = now() WHERE id = $1 AND account_id = $2',
+      [taskId, accountId, level])
+    if (!done.rowCount) throw new HttpError(404, 'Unknown task')
+    await record(db, { owner: accountId, by: person(accountId), subject: 'task', id: taskId, action: 'priority', detail: { priority: priority || 'normal' } })
+    return { priority: priority || 'normal' }
+  })
 }
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/
@@ -79,14 +84,21 @@ function conciergeSettings (input) {
  * What the owner allows this computer to do. Stored by the service, so a tightened limit
  * applies before the next assignment whether it was set on the site or on the computer.
  */
-export async function setLimits (pool, accountId, deviceId, input = {}) {
+/**
+ * Change what a computer may do: on the site by its owner (`by` a person), or on the computer itself (`by` the computer,
+ * see activity.mjs). The change and its history are one.
+ */
+export async function setLimits (pool, accountId, deviceId, input = {}, by = person(accountId)) {
   const set = []
+  // What the history keeps: the values that were set, and only the names of the larger ones.
+  const detail = {}
   const values = [deviceId, accountId]
   const column = (name, value) => set.push(`${name} = $${values.push(value)}`)
   if (input.slots !== undefined) {
     const slots = Number(input.slots)
     if (!Number.isInteger(slots) || slots < 1 || slots > 8) throw new HttpError(400, 'Slots must be 1 to 8')
     column('slots', slots)
+    detail.slots = slots
   }
   if (input.hours !== undefined) {
     const { from, to, zone } = input.hours ?? {}
@@ -102,18 +114,28 @@ export async function setLimits (pool, accountId, deviceId, input = {}) {
     column('hours_from', from ?? null)
     column('hours_to', to ?? null)
     column('hours_zone', zone ?? null)
+    detail.hours = input.hours === null ? null : { from, to, zone }
   }
   if (input.allowedAgents !== undefined) {
     const list = input.allowedAgents
     if (list !== null && (!Array.isArray(list) || list.length > 20)) throw new HttpError(400, 'Agents must be a list')
     column('allowed_agents', list && list.map(agentId).filter(Boolean))
+    detail.allowedAgents = list && list.map(agentId).filter(Boolean)
   }
-  if (input.paused !== undefined) column('paused', Boolean(input.paused))
+  if (input.paused !== undefined) {
+    column('paused', Boolean(input.paused))
+    detail.paused = Boolean(input.paused)
+  }
   if (input.name !== undefined) {
     if (typeof input.name !== 'string' || !input.name.trim() || input.name.length > 100) throw new HttpError(400, 'A computer needs a name of up to 100 characters')
     column('name', input.name.trim())
+    detail.name = input.name.trim()
   }
-  if (input.concierge !== undefined) column('concierge_settings', conciergeSettings(input.concierge))
+  if (input.concierge !== undefined) {
+    const concierge = conciergeSettings(input.concierge)
+    column('concierge_settings', concierge)
+    detail.concierge = concierge
+  }
   if (input.allowRules !== undefined) {
     const rules = input.allowRules
     if (!Array.isArray(rules) || rules.length > 200 ||
@@ -125,10 +147,25 @@ export async function setLimits (pool, accountId, deviceId, input = {}) {
       WHERE $${values.push(JSON.stringify(rules))}::jsonb @> jsonb_build_array(rule))`)
   }
   if (!set.length) throw new HttpError(400, 'Nothing to change')
-  const done = await pool.query(
-    `UPDATE device SET ${set.join(', ')} WHERE id = $1 AND account_id = $2 AND revoked_at IS NULL`, values)
-  if (!done.rowCount) throw new HttpError(404, 'Unknown or revoked device')
-  return { id: deviceId }
+  return transaction(pool, async db => {
+    const { rows: [existing] } = await db.query(
+      'SELECT jsonb_array_length(allow_rules) AS rules_before FROM device WHERE id = $1 AND account_id = $2 AND revoked_at IS NULL FOR UPDATE',
+      [deviceId, accountId])
+    if (!existing) throw new HttpError(404, 'Unknown or revoked device')
+    const { rows: [updated] } = await db.query(
+      `UPDATE device SET ${set.join(', ')} WHERE id = $1 AND account_id = $2 AND revoked_at IS NULL
+       RETURNING jsonb_array_length(allow_rules) AS rules_after`, values)
+    if (!updated) throw new HttpError(404, 'Unknown or revoked device')
+    if (input.allowRules !== undefined) {
+      detail.allowRules = {
+        before: existing.rules_before,
+        after: updated.rules_after,
+        removed: existing.rules_before - updated.rules_after
+      }
+    }
+    await record(db, { owner: accountId, by, subject: 'device', id: deviceId, action: 'limits', detail })
+    return { id: deviceId }
+  })
 }
 
 const MODES = ['change', 'investigate', 'check', 'decision', 'concierge']
@@ -139,7 +176,7 @@ const UNCHECKED = ['investigate', 'decision', 'concierge']
  * Persist a task inside the caller's transaction. The same request key and payload returns the original
  * task; the same key with a different payload is refused.
  */
-export async function insertTask (db, accountId, requestKey, input) {
+export async function insertTask (db, accountId, requestKey, input, by = person(accountId)) {
   if (typeof requestKey !== 'string' || !/^[A-Za-z0-9_-]{8,100}$/.test(requestKey)) {
     throw new HttpError(400, 'An Idempotency-Key header of 8 to 100 characters is required')
   }
@@ -173,43 +210,55 @@ export async function insertTask (db, accountId, requestKey, input) {
 
   const known = await original()
   if (known) return known
+  const authorAccount = by.actor === 'person' ? by.account : null
+  const authorDevice = by.actor === 'computer' ? by.device : null
   const inserted = await db.query(
     `INSERT INTO task (id, account_id, request_key, request_hash, repository_id, instruction, test_command, base_ref,
-       agent, mode, data, work_item_id, criteria, priority, fallback_agents)
-     SELECT $1,$8,$2,$3,r.id,$5,$6,$7,$9,$10,$11,$12,$13,$14,$15 FROM repository r JOIN device d ON d.id = r.device_id
+       agent, mode, data, work_item_id, criteria, priority, fallback_agents, author_account, author_device)
+     SELECT $1,$8,$2,$3,r.id,$5,$6,$7,$9,$10,$11,$12,$13,$14,$15,$17,$18 FROM repository r JOIN device d ON d.id = r.device_id
      WHERE r.id = $4 AND r.removed_at IS NULL AND d.revoked_at IS NULL AND d.account_id = $8
        -- The concierge's folder takes its conversation and nothing else.
        AND (r.kind = 'concierge') = ($16::boolean)
      ON CONFLICT (account_id, request_key) DO NOTHING RETURNING id`,
     [newId('task'), requestKey, hash, payload.repositoryId, payload.instruction, payload.testCommand, payload.baseRef,
       accountId, payload.agent ?? 'codex', mode, input?.data ?? {}, payload.workItemId ?? null, input?.criteria ?? [],
-      payload.priority ?? 0, payload.fallbackAgents ?? [], mode === 'concierge'])
-  if (inserted.rowCount) return { id: inserted.rows[0].id, existing: false }
+      payload.priority ?? 0, payload.fallbackAgents ?? [], mode === 'concierge', authorAccount, authorDevice])
+  if (inserted.rowCount) {
+    const id = inserted.rows[0].id
+    await record(db, { owner: accountId, by, subject: 'task', id, action: 'create', detail: { mode, repositoryId: payload.repositoryId } })
+    return { id, existing: false }
+  }
   const raced = await original()
   if (raced) return raced
   throw new HttpError(400, 'The repository is not permitted')
 }
 
-/** A task submitted by the owner: a change or an investigation. Other modes have their own operations. */
-export async function submitTask (pool, accountId, requestKey, input) {
+/** A task submitted inside the caller's transaction: on the site (person) or from a computer via MCP (computer). */
+export function submitTaskIn (db, accountId, requestKey, input, by = person(accountId)) {
   const { repositoryId, instruction, testCommand, baseRef, agent, mode, priority, fallbackAgents } = input ?? {}
   if (fallbackAgents !== undefined && (!Array.isArray(fallbackAgents) || fallbackAgents.length > 8)) {
     throw new HttpError(400, 'Fallback agents must be a short list')
   }
-  return transaction(pool, db => insertTask(db, accountId, requestKey, {
+  return insertTask(db, accountId, requestKey, {
     repositoryId, instruction, testCommand, baseRef, agent, priority, fallbackAgents,
     mode: mode === 'investigate' ? mode : 'change'
-  }))
+  }, by)
+}
+
+/** A task submitted by the owner: a change or an investigation. Other modes have their own operations. */
+export async function submitTask (pool, accountId, requestKey, input, by = person(accountId)) {
+  return transaction(pool, db => submitTaskIn(db, accountId, requestKey, input, by))
 }
 
 export const FINISHED = ['succeeded', 'failed', 'cancelled', 'interrupted']
 
 /** Queue one more attempt of an ended task, inside the caller's transaction. */
-export async function queueAttempt (db, task, { requestKey, hash = sha256(requestKey), body, mode, data, agent = null }) {
+export async function queueAttempt (db, task, { requestKey, hash = sha256(requestKey), body, mode, data, agent = null, by = null }) {
+  const authorAccount = by?.actor === 'person' ? by.account : null
   await db.query(
-    `INSERT INTO task_message (id, task_id, account_id, request_key, request_hash, body, after_generation, mode, data)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (task_id, request_key) DO NOTHING`,
-    [newId('msg'), task.id, task.account_id, requestKey, hash, body, task.generation, mode, data])
+    `INSERT INTO task_message (id, task_id, account_id, request_key, request_hash, body, after_generation, mode, data, author_account)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT (task_id, request_key) DO NOTHING`,
+    [newId('msg'), task.id, task.account_id, requestKey, hash, body, task.generation, mode, data, authorAccount])
   await db.query(`UPDATE task SET status = 'waiting', status_reason = NULL, cancel_requested_at = NULL,
     agent = coalesce($2, agent), updated_at = now() WHERE id = $1`, [task.id, agent])
 }
@@ -243,36 +292,45 @@ export async function followUp (pool, accountId, taskId, requestKey, input) {
     if (task.revoked_at || task.removed_at) {
       throw new HttpError(409, 'The computer or folder of this task is no longer permitted')
     }
-    await queueAttempt(db, task, { requestKey, hash, body, mode: task.mode, data: {}, agent })
+    const by = person(accountId)
+    await queueAttempt(db, task, { requestKey, hash, body, mode: task.mode, data: {}, agent, by })
+    await record(db, { owner: accountId, by, subject: 'task', id: taskId, action: 'follow_up', detail: agent ? { agent } : {} })
     return { existing: false }
   })
 }
 
-export async function cancelTask (pool, accountId, taskId) {
-  return transaction(pool, async db => {
-    const locked = await lockComputerOf(db, taskId, accountId)
-    const { rows: [task] } = await db.query('SELECT status FROM task WHERE id = $1 AND account_id = $2 FOR UPDATE',
-      [taskId, accountId])
-    if (!task) throw new HttpError(404, 'Unknown task')
-    if (task.status === 'cancelled' || task.status === 'cancelling') return { status: task.status }
-    if (task.status === 'waiting') {
-      await db.query(`UPDATE task SET status = 'cancelled', status_reason = 'Cancelled before any executor started it',
-        cancel_requested_at = now(), updated_at = now() WHERE id = $1`, [taskId])
-      return { status: 'cancelled' }
-    }
-    if (task.status !== 'assigned' && task.status !== 'running') throw new HttpError(409, `The task is already ${task.status}`)
-    const { rows: [attempt] } = await db.query(
-      `SELECT id, device_id, generation FROM attempt WHERE task_id = $1 AND state = 'open'`, [taskId])
-    // The task was started, or moved to another computer, between the lookup and the lock. Taking that computer now would be the
-    // wrong order, so ask again.
-    if (attempt.device_id !== locked) throw new HttpError(409, 'The task changed while it was being cancelled. Try again')
-    await db.query(`UPDATE task SET status = 'cancelling', status_reason = 'Waiting for the executor to confirm the stop',
+/** Stop a task inside the caller's transaction. `by` is explicit so automatic stops never blame a person. */
+export async function cancelTaskIn (db, accountId, taskId, by, { lockedDevice = null } = {}) {
+  if (!by) throw new Error('cancelTask requires an explicit actor')
+  const locked = lockedDevice ?? await lockComputerOf(db, taskId, accountId)
+  const { rows: [task] } = await db.query('SELECT status FROM task WHERE id = $1 AND account_id = $2 FOR UPDATE',
+    [taskId, accountId])
+  if (!task) throw new HttpError(404, 'Unknown task')
+  if (task.status === 'cancelled' || task.status === 'cancelling') return { status: task.status }
+  if (task.status === 'waiting') {
+    await db.query(`UPDATE task SET status = 'cancelled', status_reason = 'Cancelled before any executor started it',
       cancel_requested_at = now(), updated_at = now() WHERE id = $1`, [taskId])
-    await db.query(`UPDATE approval SET status = 'expired' WHERE attempt_id = $1 AND status = 'pending'`, [attempt.id])
-    await appendCommand(db, attempt.device_id, attempt.id,
-      { op: 'cancel', attempt: attempt.id, generation: attempt.generation })
-    return { status: 'cancelling' }
-  })
+    await record(db, { owner: accountId, by, subject: 'task', id: taskId, action: 'cancel' })
+    return { status: 'cancelled' }
+  }
+  if (task.status !== 'assigned' && task.status !== 'running') throw new HttpError(409, `The task is already ${task.status}`)
+  const { rows: [attempt] } = await db.query(
+    `SELECT id, device_id, generation FROM attempt WHERE task_id = $1 AND state = 'open'`, [taskId])
+  // The task was started, or moved to another computer, between the lookup and the lock. Taking that computer now would be the
+  // wrong order, so ask again.
+  if (attempt.device_id !== locked) throw new HttpError(409, 'The task changed while it was being cancelled. Try again')
+  await db.query(`UPDATE task SET status = 'cancelling', status_reason = 'Waiting for the executor to confirm the stop',
+    cancel_requested_at = now(), updated_at = now() WHERE id = $1`, [taskId])
+  await db.query(`UPDATE approval SET status = 'expired' WHERE attempt_id = $1 AND status = 'pending'`, [attempt.id])
+  await appendCommand(db, attempt.device_id, attempt.id,
+    { op: 'cancel', attempt: attempt.id, generation: attempt.generation })
+  await record(db, { owner: accountId, by, subject: 'task', id: taskId, action: 'cancel' })
+  return { status: 'cancelling' }
+}
+
+/** Stop a task: on the site by a person, from MCP by a computer, or automatically by the system (`by`, see activity.mjs). */
+export async function cancelTask (pool, accountId, taskId, by) {
+  return transaction(pool, db => cancelTaskIn(db, accountId, taskId, by))
 }
 
 /** One answer in words for every question the agent asked. */
@@ -313,19 +371,33 @@ export async function answerApproval (pool, accountId, approvalId, { decision, r
     }
     const given = approval.kind === 'question' && decision === 'accept' ? answersTo(approval.detail, answers) : null
     // "Always allow" keeps the rule that was shown with the request, never one sent by the browser.
+    // Adding a new persistent rule is recorded on the computer's history without any command text.
     if (always === true && decision === 'accept' && approval.detail.always) {
-      await db.query(`UPDATE device SET allow_rules = allow_rules || $2::jsonb
-        WHERE id = $1 AND NOT allow_rules @> $2::jsonb`, [approval.device_id, JSON.stringify([approval.detail.always])])
+      const added = await db.query(
+        `UPDATE device SET allow_rules = allow_rules || $2::jsonb
+         WHERE id = $1 AND NOT allow_rules @> $2::jsonb
+         RETURNING jsonb_array_length(allow_rules) AS total`,
+        [approval.device_id, JSON.stringify([approval.detail.always])])
+      if (added.rowCount) {
+        await record(db, {
+          owner: accountId, by: person(accountId), subject: 'device', id: approval.device_id,
+          action: 'allow_rule_add',
+          detail: { kind: approval.detail.always.files ? 'files' : 'command', total: added.rows[0].total }
+        })
+      }
     }
-    await settle(db, approval, decision, given, 'owner')
+    await settle(db, approval, decision, given, 'owner', accountId)
     return { decision }
   })
 }
 
-/** Record a decision on a pending request and hand it to the computer. `by` is who decided: owner, manager or rule. */
-export async function settle (db, approval, decision, given, by) {
-  await db.query(`UPDATE approval SET status = 'answered', decision = $2, answers = $3, answered_at = now(), answered_by = $4
-    WHERE id = $1`, [approval.id, decision, given, by])
+/**
+ * Record a decision on a pending request and hand it to the computer. `by` is who decided: owner, manager or rule; only
+ * the owner is a person, whose account is `account`.
+ */
+export async function settle (db, approval, decision, given, by, account = null) {
+  await db.query(`UPDATE approval SET status = 'answered', decision = $2, answers = $3, answered_at = now(), answered_by = $4,
+    answered_account = $5 WHERE id = $1`, [approval.id, decision, given, by, by === 'owner' ? account : null])
   await appendCommand(db, approval.device_id, approval.attempt_id, {
     op: 'answer', attempt: approval.attempt_id, generation: approval.attempt_generation,
     question: approval.question, revision: approval.revision, decision, ...(given ? { answers: given } : {})
@@ -339,7 +411,11 @@ export async function revokeDevice (pool, accountId, deviceId) {
       'UPDATE device SET revoked_at = now() WHERE id = $1 AND account_id = $2 AND revoked_at IS NULL',
       [deviceId, accountId])
     if (!revoked.rowCount) throw new HttpError(404, 'Unknown or already revoked device')
+    await record(db, { owner: accountId, by: person(accountId), subject: 'device', id: deviceId, action: 'revoke' })
     await db.query('DELETE FROM access_token WHERE device_id = $1', [deviceId])
+    await db.query(
+      `UPDATE call_notice SET state = 'expired', note = 'The computer was revoked'
+       WHERE device_id = $1 AND state IN ('asking', 'accepted', 'recording')`, [deviceId])
     await db.query('UPDATE repository SET removed_at = now() WHERE device_id = $1 AND removed_at IS NULL', [deviceId])
     const { rows } = await db.query(
       `UPDATE attempt SET state = 'revoked', finished_at = now() WHERE device_id = $1 AND state = 'open'
@@ -379,24 +455,50 @@ export async function addRepository (pool, deviceId, input) {
       ci.required.every(n => typeof n === 'string' && n.length <= 200))) {
     throw new HttpError(400, 'Required checks must be a list of names')
   }
-  const result = await pool.query(
-    `INSERT INTO repository (id, device_id, name, path, default_branch, destinations, head_commit, ci, kind)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
-     ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, default_branch = EXCLUDED.default_branch,
-       destinations = EXCLUDED.destinations, head_commit = coalesce(EXCLUDED.head_commit, repository.head_commit),
-       ci = EXCLUDED.ci, removed_at = NULL
-     WHERE repository.device_id = EXCLUDED.device_id AND repository.path = EXCLUDED.path`,
-    [id, deviceId, name, path, branch, destinations, head,
-      ci && { repository: String(ci.repository).slice(0, 200), required: ci.required, rerun: ci.rerun === true }, kind])
-  if (!result.rowCount) throw new HttpError(409, 'Repository id is already in use')
+  return transaction(pool, async db => {
+    const { rows: [device] } = await db.query(
+      'SELECT account_id, revoked_at FROM device WHERE id = $1 FOR SHARE', [deviceId])
+    if (!device || device.revoked_at) throw new HttpError(403, 'This device has been revoked')
+    const { rows: [prev] } = await db.query(
+      `SELECT r.device_id, r.removed_at, d.account_id FROM repository r JOIN device d ON d.id = r.device_id
+       WHERE r.id = $1 FOR UPDATE OF r`, [id])
+    const result = await db.query(
+      `INSERT INTO repository (id, device_id, name, path, default_branch, destinations, head_commit, ci, kind)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+       ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, default_branch = EXCLUDED.default_branch,
+         destinations = EXCLUDED.destinations, head_commit = coalesce(EXCLUDED.head_commit, repository.head_commit),
+         ci = EXCLUDED.ci, removed_at = NULL
+       WHERE repository.device_id = EXCLUDED.device_id AND repository.path = EXCLUDED.path`,
+      [id, deviceId, name, path, branch, destinations, head,
+        ci && { repository: String(ci.repository).slice(0, 200), required: ci.required, rerun: ci.rerun === true }, kind])
+    if (!result.rowCount) {
+      // Same account conflict keeps 409; another account's id answers 404 so existence is never revealed.
+      if (prev?.account_id === device.account_id) throw new HttpError(409, 'Repository id is already in use')
+      throw new HttpError(404, 'Unknown repository')
+    }
+    if (!prev || prev.removed_at !== null) {
+      await record(db, {
+        owner: device.account_id, by: computer(deviceId), subject: 'repository', id, action: 'add',
+        detail: { name, kind }
+      })
+    }
+  })
 }
 
 export async function removeRepository (pool, deviceId, repositoryId) {
   await transaction(pool, async db => {
-    await db.query('UPDATE repository SET removed_at = now() WHERE id = $1 AND device_id = $2', [repositoryId, deviceId])
+    const { rows: [device] } = await db.query(
+      'SELECT account_id, revoked_at FROM device WHERE id = $1 FOR SHARE', [deviceId])
+    if (!device || device.revoked_at) throw new HttpError(403, 'This device has been revoked')
+    const removed = await db.query(
+      'UPDATE repository SET removed_at = now() WHERE id = $1 AND device_id = $2 AND removed_at IS NULL',
+      [repositoryId, deviceId])
     await db.query(`UPDATE task SET status = 'cancelled', status_reason = 'The repository permission was withdrawn',
       updated_at = now() WHERE repository_id = $1 AND status = 'waiting'
       AND repository_id IN (SELECT id FROM repository WHERE device_id = $2)`, [repositoryId, deviceId])
+    if (removed.rowCount) {
+      await record(db, { owner: device.account_id, by: computer(deviceId), subject: 'repository', id: repositoryId, action: 'remove' })
+    }
   })
 }
 
@@ -501,6 +603,54 @@ export async function taskOutput (pool, accountId, taskId, after) {
   return { outputs, more: outputs.length < rows.length || rows.length === 200 }
 }
 
+/** Read full task detail sequentially on an existing client/transaction (no concurrent queries on one pg.Client). */
+export async function taskDetailOn (db, accountId, taskId) {
+  const { rows: [task] } = await db.query(
+    `SELECT t.id, t.number, t.request_key, t.instruction, t.test_command, t.base_ref, t.status, t.status_reason,
+            t.created_at, t.updated_at, t.cancel_requested_at, t.repository_id, t.agent, t.mode, t.work_item_id,
+            t.criteria, t.priority, t.fallback_agents, t.integrated_commit, t.integrated_at, r.name AS repository, r.path, r.default_branch,
+            r.head_commit, r.ci
+     FROM task t JOIN repository r ON r.id = t.repository_id WHERE t.id = $1 AND t.account_id = $2`,
+    [taskId, accountId])
+  if (!task) throw new HttpError(404, 'Unknown task')
+  const attempts = await db.query(`SELECT id, generation, state, mode, agent, reason, cost, invocation_id, thread_id, turn_id, branch, base_commit, worktree,
+                  result, created_at, finished_at FROM attempt WHERE task_id = $1 ORDER BY generation`, [taskId])
+  const approvals = await db.query(`SELECT a.id, a.question, a.revision, a.kind, a.detail, a.status, a.decision, a.answers, a.applied, a.created_at,
+                  a.answered_by, a.answered_account, a.routed_to, a.manager_note
+                FROM approval a JOIN attempt p ON p.id = a.attempt_id WHERE p.task_id = $1 ORDER BY a.created_at`, [taskId])
+  const events = await db.query(`SELECT e.seq, e.kind, e.body #- '{data,output}' AS body, e.disposition, e.received_at FROM event e
+                JOIN attempt p ON p.id = e.attempt_id AND p.device_id = e.device_id
+                JOIN device d ON d.id = e.device_id
+                WHERE p.task_id = $1 AND e.seq <= d.events_through AND e.kind <> 'finished' ORDER BY e.seq`, [taskId])
+  const messages = await db.query(`SELECT id, body, mode, after_generation, created_at FROM task_message
+                WHERE task_id = $1 ORDER BY created_at, id`, [taskId])
+  const reviews = await db.query(`SELECT id, attempt_id, head_commit, base_commit, verdict, note, risk, reviewer_account, created_at FROM review
+                WHERE task_id = $1 ORDER BY created_at`, [taskId])
+  const { rows: [computer] } = await db.query(
+    `SELECT d.name, coalesce(d.connected_until > now(), false) AND d.revoked_at IS NULL AS online, d.last_seen_at
+     FROM repository r JOIN device d ON d.id = r.device_id WHERE r.id = $1`, [task.repository_id])
+  const change = attempts.rows.findLast(a => (a.mode === 'change' || a.mode === 'refresh') && a.result?.headCommit)
+  return {
+    ...task,
+    computer,
+    attempts: attempts.rows,
+    approvals: approvals.rows,
+    events: events.rows,
+    messages: messages.rows,
+    reviews: reviews.rows,
+    change: change && task.mode === 'change'
+      ? {
+          attemptId: change.id,
+          head: change.result.headCommit,
+          base: change.base_commit,
+          baseMoved: !task.integrated_commit && task.head_commit !== null && task.head_commit !== change.base_commit,
+          risk: assessRisk(change.result),
+          ci: latestCi(attempts.rows, change.result.headCommit)
+        }
+      : null
+  }
+}
+
 export async function taskDetail (pool, accountId, taskId) {
   const { rows: [task] } = await pool.query(
     `SELECT t.id, t.number, t.request_key, t.instruction, t.test_command, t.base_ref, t.status, t.status_reason,
@@ -514,7 +664,7 @@ export async function taskDetail (pool, accountId, taskId) {
     pool.query(`SELECT id, generation, state, mode, agent, reason, cost, invocation_id, thread_id, turn_id, branch, base_commit, worktree,
                   result, created_at, finished_at FROM attempt WHERE task_id = $1 ORDER BY generation`, [taskId]),
     pool.query(`SELECT a.id, a.question, a.revision, a.kind, a.detail, a.status, a.decision, a.answers, a.applied, a.created_at,
-                  a.answered_by, a.routed_to, a.manager_note
+                  a.answered_by, a.answered_account, a.routed_to, a.manager_note
                 FROM approval a JOIN attempt p ON p.id = a.attempt_id WHERE p.task_id = $1 ORDER BY a.created_at`, [taskId]),
     // Command output is large and fetched apart, by taskOutput.
     pool.query(`SELECT e.seq, e.kind, e.body #- '{data,output}' AS body, e.disposition, e.received_at FROM event e
@@ -523,7 +673,7 @@ export async function taskDetail (pool, accountId, taskId) {
                 WHERE p.task_id = $1 AND e.seq <= d.events_through AND e.kind <> 'finished' ORDER BY e.seq`, [taskId]),
     pool.query(`SELECT id, body, mode, after_generation, created_at FROM task_message
                 WHERE task_id = $1 ORDER BY created_at, id`, [taskId]),
-    pool.query(`SELECT id, attempt_id, head_commit, base_commit, verdict, note, risk, created_at FROM review
+    pool.query(`SELECT id, attempt_id, head_commit, base_commit, verdict, note, risk, reviewer_account, created_at FROM review
                 WHERE task_id = $1 ORDER BY created_at`, [taskId])
   ])
   // Whether the computer that holds the task can be heard now. Without it, a status is only the last one confirmed.

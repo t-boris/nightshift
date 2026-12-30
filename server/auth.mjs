@@ -61,10 +61,11 @@ export async function requestPairing (pool, { name, platform }) {
   return { requestId: id, secret, userCode, expiresSeconds: PAIRING_SECONDS }
 }
 
-export async function pendingPairing (pool, requestId) {
+export async function pendingPairing (pool, accountId, requestId) {
   const { rows: [request] } = await pool.query(
     `SELECT id, user_code AS "userCode", name, platform, account_id IS NOT NULL AS approved
-     FROM pairing_request WHERE id = $1 AND expires_at > now()`, [requestId])
+     FROM pairing_request WHERE id = $1 AND expires_at > now() AND (account_id IS NULL OR account_id = $2)`,
+    [requestId, accountId])
   if (!request) throw new HttpError(404, 'This pairing request expired. Start again on the computer')
   return request
 }
@@ -105,13 +106,24 @@ export async function requireDevice (pool, request) {
   throw new HttpError(401, 'Unknown device')
 }
 
+/** Verify a device is still active after async body reading, or inside a transaction with a row lock. */
+export async function requireActiveDevice (db, deviceId, lock = '') {
+  const { rows: [device] } = await db.query(
+    `SELECT id, account_id, name, agents, revoked_at FROM device WHERE id = $1 ${lock}`, [deviceId])
+  if (!device || device.revoked_at) throw new HttpError(403, 'This device has been revoked')
+  return device
+}
+
 export async function issueAccessToken (pool, deviceId) {
-  const token = newSecret()
-  await pool.query('DELETE FROM access_token WHERE expires_at < now()')
-  await pool.query(
-    `INSERT INTO access_token (token_hash, device_id, expires_at) VALUES ($1,$2, now() + make_interval(secs => $3))`,
-    [sha256(token), deviceId, ACCESS_TOKEN_SECONDS])
-  return token
+  return transaction(pool, async db => {
+    await requireActiveDevice(db, deviceId, 'FOR SHARE')
+    const token = newSecret()
+    await db.query('DELETE FROM access_token WHERE expires_at < now()')
+    await db.query(
+      `INSERT INTO access_token (token_hash, device_id, expires_at) VALUES ($1,$2, now() + make_interval(secs => $3))`,
+      [sha256(token), deviceId, ACCESS_TOKEN_SECONDS])
+    return token
+  })
 }
 
 /** Consume a channel token at the upgrade boundary. */

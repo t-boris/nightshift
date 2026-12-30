@@ -1,5 +1,6 @@
 // Work items: criteria, notes, evidence and the gated lifecycle (F35, F52, F62, F63).
 import { newId } from '../shared/protocol.mjs'
+import { person, record } from './activity.mjs'
 import { transaction } from './db.mjs'
 import { HttpError } from './errors.mjs'
 import { insertTask } from './tasks.mjs'
@@ -18,13 +19,13 @@ async function owned (db, accountId, itemId, lock = false) {
   return item
 }
 
-async function addCriterion (db, itemId, input) {
+async function addCriterion (db, itemId, input, accountId = null) {
   const body = text(input?.body, 'Criterion', 2000)
   const command = optional(input?.checkCommand, 'Check command', 2000)
   await db.query(
-    `INSERT INTO criterion (id, work_item_id, position, body, check_command)
-     SELECT $1, $2::text, coalesce(max(position), 0) + 1, $3, $4 FROM criterion WHERE work_item_id = $2`,
-    [newId('crit'), itemId, body, command])
+    `INSERT INTO criterion (id, work_item_id, position, body, check_command, author_account)
+     SELECT $1, $2::text, coalesce(max(position), 0) + 1, $3, $4, $5 FROM criterion WHERE work_item_id = $2`,
+    [newId('crit'), itemId, body, command, accountId])
 }
 
 export async function createItem (pool, accountId, input) {
@@ -34,13 +35,15 @@ export async function createItem (pool, accountId, input) {
   const criteria = Array.isArray(input?.criteria) ? input.criteria.slice(0, 50) : []
   return transaction(pool, async db => {
     const id = newId('item')
+    const repositoryId = String(input?.repositoryId ?? '')
     const inserted = await db.query(
-      `INSERT INTO work_item (id, account_id, repository_id, kind, title, description)
-       SELECT $1, $2, r.id, $4, $5, $6 FROM repository r JOIN device d ON d.id = r.device_id
+      `INSERT INTO work_item (id, account_id, repository_id, kind, title, description, author_account)
+       SELECT $1, $2, r.id, $4, $5, $6, $2 FROM repository r JOIN device d ON d.id = r.device_id
        WHERE r.id = $3 AND d.account_id = $2 AND r.removed_at IS NULL AND d.revoked_at IS NULL`,
-      [id, accountId, String(input?.repositoryId ?? ''), kind, title, description])
+      [id, accountId, repositoryId, kind, title, description])
     if (!inserted.rowCount) throw new HttpError(400, 'The repository is not permitted')
-    for (const criterion of criteria) await addCriterion(db, id, criterion)
+    for (const criterion of criteria) await addCriterion(db, id, criterion, accountId)
+    await record(db, { owner: accountId, by: person(accountId), subject: 'item', id, action: 'create', detail: { kind, repositoryId } })
     return { id }
   })
 }
@@ -49,16 +52,29 @@ export async function editItem (pool, accountId, itemId, input) {
   return transaction(pool, async db => {
     const item = await owned(db, accountId, itemId, true)
     if (['done', 'dropped'].includes(item.state)) throw new HttpError(409, `The item is ${item.state}`)
+    const changed = []
     if (input?.title !== undefined || input?.description !== undefined) {
       await db.query('UPDATE work_item SET title = $2, description = $3, updated_at = now() WHERE id = $1',
         [itemId, text(input.title ?? item.title, 'Title', 200),
           optional(input.description ?? item.description, 'Description', 20000) ?? ''])
+      if (input.title !== undefined) changed.push('title')
+      if (input.description !== undefined) changed.push('description')
     }
-    if (input?.addCriterion) await addCriterion(db, itemId, input.addCriterion)
+    if (input?.addCriterion) {
+      await addCriterion(db, itemId, input.addCriterion, accountId)
+      changed.push('addCriterion')
+    }
     if (input?.removeCriterion) {
       // Evidence keeps pointing at a removed criterion, so it stays in the history.
-      await db.query('UPDATE criterion SET removed_at = now() WHERE id = $1 AND work_item_id = $2',
-        [input.removeCriterion, itemId])
+      // A criterion that does not belong to this item (or was already removed) aborts and rolls back the whole PATCH.
+      const removed = await db.query(
+        'UPDATE criterion SET removed_at = now() WHERE id = $1 AND work_item_id = $2 AND removed_at IS NULL',
+        [String(input.removeCriterion), itemId])
+      if (!removed.rowCount) throw new HttpError(404, 'Unknown criterion')
+      changed.push('removeCriterion')
+    }
+    if (changed.length) {
+      await record(db, { owner: accountId, by: person(accountId), subject: 'item', id: itemId, action: 'change', detail: { changed } })
     }
     return {}
   })
@@ -75,6 +91,7 @@ export async function linkTask (pool, accountId, itemId, taskId) {
     if (!result.rowCount) {
       throw new HttpError(409, 'The task is unknown, belongs to another folder or is linked to another item')
     }
+    await record(db, { owner: accountId, by: person(accountId), subject: 'item', id: itemId, action: 'link_task', detail: { taskId } })
     return {}
   })
 }
@@ -150,9 +167,11 @@ async function gates (db, item, state) {
   return missing
 }
 
-export async function move (db, item, state) {
+/** Move an item to a state. `actor` is the account of the person whose step moved it. */
+export async function move (db, item, state, actor) {
   await db.query('UPDATE work_item SET state = $2, updated_at = now() WHERE id = $1', [item.id, state])
-  await db.query('INSERT INTO work_event (work_item_id, from_state, to_state) VALUES ($1,$2,$3)', [item.id, item.state, state])
+  await db.query('INSERT INTO work_event (work_item_id, from_state, to_state, actor_account) VALUES ($1,$2,$3,$4)',
+    [item.id, item.state, state, actor ?? null])
 }
 
 /** A state changes only here, by the owner's decision, never because a command finished. */
@@ -163,7 +182,7 @@ export async function transition (pool, accountId, itemId, state) {
     if (item.state === state) return { state }
     const missing = await gates(db, item, state)
     if (missing.length) throw new HttpError(409, `Not yet. Missing: ${missing.join('; ')}`)
-    await move(db, item, state)
+    await move(db, item, state, accountId)
     return { state }
   })
 }
@@ -202,7 +221,7 @@ export async function implement (pool, accountId, itemId, requestKey, input) {
       const missing = await gates(db, item, 'implementing')
       // Throwing rolls the task back with everything else.
       if (missing.length) throw new HttpError(409, `Not yet. Missing: ${missing.join('; ')}`)
-      await move(db, item, 'implementing')
+      await move(db, item, 'implementing', accountId)
     }
     return result
   })
@@ -245,12 +264,13 @@ export async function bugFromEvidence (pool, accountId, evidenceId) {
     if (known) return { id: known.id, existing: true }
     const id = newId('item')
     await db.query(
-      `INSERT INTO work_item (id, account_id, repository_id, kind, title, description, source_evidence)
-       VALUES ($1,$2,$3,'bug',$4,$5,$6)`,
+      `INSERT INTO work_item (id, account_id, repository_id, kind, title, description, source_evidence, author_account)
+       VALUES ($1,$2,$3,'bug',$4,$5,$6,$2)`,
       [id, accountId, failure.repository_id, `Failed check: ${failure.criterion}`.slice(0, 200),
         `\`${failure.command}\` exited with code ${failure.exit_code} on ${failure.revision} while checking "${failure.title}".`,
         evidenceId])
-    await addCriterion(db, id, { body: failure.criterion, checkCommand: failure.command })
+    await addCriterion(db, id, { body: failure.criterion, checkCommand: failure.command }, accountId)
+    await record(db, { owner: accountId, by: person(accountId), subject: 'item', id, action: 'create', detail: { kind: 'bug', sourceEvidence: evidenceId } })
     return { id, existing: false }
   })
 }
@@ -261,7 +281,8 @@ export async function addNote (pool, accountId, itemId, input) {
   return transaction(pool, async db => {
     await owned(db, accountId, itemId)
     const id = newId('note')
-    await db.query('INSERT INTO work_note (id, work_item_id, kind, body) VALUES ($1,$2,$3,$4)', [id, itemId, kind, body])
+    await db.query('INSERT INTO work_note (id, work_item_id, kind, body, author_account) VALUES ($1,$2,$3,$4,$5)',
+      [id, itemId, kind, body, accountId])
     return { id }
   })
 }
@@ -282,8 +303,8 @@ export async function acceptNote (pool, accountId, noteId, input) {
     let decidedAt = note.decided_at
     if (note.status === 'open') {
       const { rows } = await db.query(
-        `UPDATE work_note SET status = 'accepted', answer = $2, decided_at = now() WHERE id = $1 RETURNING decided_at`,
-        [noteId, answer])
+        `UPDATE work_note SET status = 'accepted', answer = $2, decided_at = now(), decided_account = $3 WHERE id = $1
+         RETURNING decided_at`, [noteId, answer, accountId])
       decidedAt = rows[0].decided_at
     } else if (answer && answer !== note.answer) {
       throw new HttpError(409, 'This was already decided')
@@ -320,13 +341,14 @@ export async function itemDetail (pool, accountId, itemId) {
   const [tasks, notes, events] = await Promise.all([
     pool.query(`SELECT id, number, mode, status, instruction, integrated_commit, created_at FROM task
                 WHERE work_item_id = $1 AND mode <> 'decision' ORDER BY number`, [itemId]),
-    pool.query(`SELECT n.id, n.kind, n.body, n.answer, n.status, n.created_at, n.decided_at, t.status AS sync_status,
+    pool.query(`SELECT n.id, n.kind, n.body, n.answer, n.status, n.created_at, n.decided_at, n.author_account, n.decided_account,
+                  t.status AS sync_status,
                   t.status_reason AS sync_reason,
                   (SELECT a.result->>'integratedCommit' FROM attempt a WHERE a.task_id = t.id
                    ORDER BY a.generation DESC LIMIT 1) AS commit
                 FROM work_note n LEFT JOIN task t ON t.id = n.sync_task_id
                 WHERE n.work_item_id = $1 ORDER BY n.created_at`, [itemId]),
-    pool.query('SELECT from_state, to_state, created_at FROM work_event WHERE work_item_id = $1 ORDER BY id', [itemId])
+    pool.query('SELECT from_state, to_state, actor_account, created_at FROM work_event WHERE work_item_id = $1 ORDER BY id', [itemId])
   ])
   // What each possible next step still needs, so the owner sees it before trying.
   const next = {}

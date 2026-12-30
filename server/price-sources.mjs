@@ -1,5 +1,6 @@
 // Reading the official price pages on request (F28). Nothing changes until the owner accepts what was read.
 import { canonical, newId, sha256 } from '../shared/protocol.mjs'
+import { person, record } from './activity.mjs'
 import { transaction } from './db.mjs'
 import { HttpError } from './errors.mjs'
 
@@ -140,11 +141,13 @@ export async function applyPrices (pool, accountId, { revision: accepted } = {})
     if (!changes.length) return { added: 0 }
     if (revision(changes) !== accepted) throw new HttpError(409, 'The price pages changed. Check the prices again')
     for (const rate of changes) {
+      const id = newId('rate')
       await db.query(
         `INSERT INTO rate (id, account_id, provider, model, input, cache_read, cache_write, output, effective_from, source)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8, current_date, $9)`,
-        [newId('rate'), accountId, rate.provider, rate.model, rate.input, rate.cacheRead, rate.cacheWrite,
+        [id, accountId, rate.provider, rate.model, rate.input, rate.cacheRead, rate.cacheWrite,
           rate.output, rate.source])
+      await record(db, { owner: accountId, by: person(accountId), subject: 'rate', id, action: 'create', detail: { provider: rate.provider, model: rate.model, applied: true } })
     }
     return { added: changes.length }
   })

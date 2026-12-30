@@ -212,7 +212,8 @@ test('each account sees and controls only its own computers and tasks', async ()
       method: 'POST', cookie: eve, headers: { 'idempotency-key': 'isolation-key-1' },
       body: { repositoryId: mine.repositories[0].id, instruction: 'x', testCommand: 'true' }
     })
-    assert.equal(borrowed.status, 400)
+    // Another account's folder is not found, as one that does not exist (F86).
+    assert.deepEqual([borrowed.status, borrowed.body], [404, { error: 'Unknown repository' }])
   } finally {
     computer.remove()
   }

@@ -27,20 +27,27 @@ const project = async name => (await call('projects', 'POST', { name })).body.id
 test('a workflow that is unpublished cannot start a run, and publishing it again brings it back', async () => {
   const id = await make('Take out of use', APPROVAL, true)
   assert.equal((await call(`workflows/${await make('Never published')}/unpublish`, 'POST')).status, 409, 'a draft was never published')
-  const key = 'unpublish-key-0001'
-  assert.equal((await call('runs', 'POST', { workflowId: id, workItemId: 'item_none' }, { 'Idempotency-Key': key })).status, 404,
-    'a published workflow gets as far as looking for the work item')
+  // A work item of the owner that is not ready: a run that gets past the workflow stops there. The rows are made directly.
+  const pool = service.app.pool
+  const { rows: [account] } = await pool.query('SELECT id FROM account ORDER BY created_at LIMIT 1')
+  await pool.query(`INSERT INTO device (id, name, platform, credential_hash, account_id) VALUES ('dev_library_unpublish', 'Test Mac', 'darwin', 'hash-library-unpublish', $1)`, [account.id])
+  await pool.query(`INSERT INTO repository (id, device_id, name, path, default_branch) VALUES ('repo_library_unpublish', 'dev_library_unpublish', 'r', '/tmp/r', 'main')`)
+  await pool.query(`INSERT INTO work_item (id, account_id, repository_id, kind, title) VALUES ('item_library_unpublish', $1, 'repo_library_unpublish', 'feature', 'T')`, [account.id])
+  const start = key => call('runs', 'POST', { workflowId: id, workItemId: 'item_library_unpublish' }, { 'Idempotency-Key': key })
+  const reached = await start('unpublish-key-0001')
+  assert.equal(reached.status, 409)
+  assert.match(reached.body.error, /ready first/, 'a published workflow gets as far as looking at the work item')
 
   assert.equal((await call(`workflows/${id}/unpublish`, 'POST')).status, 200)
   assert.equal((await library()).find(w => w.id === id).unpublished, true)
   assert.equal((await call(`workflows/${id}`)).body.unpublished, true)
-  const refused = await call('runs', 'POST', { workflowId: id, workItemId: 'item_none' }, { 'Idempotency-Key': 'unpublish-key-0002' })
+  const refused = await start('unpublish-key-0002')
   assert.equal(refused.status, 409)
   assert.match(refused.body.error, /unpublished/)
 
   assert.equal((await call(`workflows/${id}/publish`, 'POST')).status, 200)
   assert.equal((await library()).find(w => w.id === id).unpublished, false)
-  assert.equal((await call('runs', 'POST', { workflowId: id, workItemId: 'item_none' }, { 'Idempotency-Key': 'unpublish-key-0003' })).status, 404)
+  assert.match((await start('unpublish-key-0003')).body.error, /ready first/)
 })
 
 test('a removed workflow leaves the lists and cannot be read, changed or run', async () => {
@@ -183,7 +190,8 @@ test('another account cannot read, copy, export, unpublish or remove a workflow 
   const eve = registered.headers.get('set-cookie').split(';')[0]
   const as = (path, method = 'GET', body) => service.call(`/api/${path}`, { method, body, cookie: eve })
   assert.deepEqual((await as('workflows')).body.workflows, [])
-  assert.deepEqual((await as(`workflows?project=${shop}`)).body.workflows, [])
+  const foreign = await as(`workflows?project=${shop}`)
+  assert.deepEqual([foreign.status, foreign.body], [404, { error: 'Unknown project' }])
   for (const [path, method, body] of [
     [`workflows/${id}`, 'GET'], [`workflows/${id}/export`, 'GET'], [`workflows/${id}/unpublish`, 'POST'],
     [`workflows/${id}/copy`, 'POST', { projectId: shop }], [`workflows/${id}`, 'DELETE']

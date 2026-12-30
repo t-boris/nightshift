@@ -1,6 +1,7 @@
 // Web Push without a payload: the browser's push service only wakes the page's worker, which then asks this
 // service what waits. No question text leaves through a third party.
 import { createPrivateKey, generateKeyPairSync, sign } from 'node:crypto'
+import { transaction } from './db.mjs'
 import { HttpError } from './errors.mjs'
 
 /** A subscription address comes from the browser, so only the known push services are ever called. */
@@ -39,18 +40,23 @@ export async function subscribe (pool, accountId, { endpoint } = {}) {
   if (typeof endpoint !== 'string' || endpoint.length > 1000 || !allowed(endpoint)) {
     throw new HttpError(400, 'This browser’s push service is not supported')
   }
-  await pool.query(
-    `INSERT INTO push_subscription (endpoint, account_id) VALUES ($1,$2)
-     ON CONFLICT (endpoint) DO UPDATE SET account_id = EXCLUDED.account_id, created_at = now()`, [endpoint, accountId])
-  await pool.query(
-    `DELETE FROM push_subscription WHERE account_id = $1 AND endpoint NOT IN
-       (SELECT endpoint FROM push_subscription WHERE account_id = $1 ORDER BY created_at DESC LIMIT ${DEVICES_MAX})`,
-    [accountId])
-  return {}
+  return transaction(pool, async db => {
+    const done = await db.query(
+      `INSERT INTO push_subscription (endpoint, account_id) VALUES ($1,$2)
+       ON CONFLICT (endpoint) DO UPDATE SET created_at = now()
+       WHERE push_subscription.account_id = EXCLUDED.account_id`, [endpoint, accountId])
+    if (!done.rowCount) throw new HttpError(404, 'Unknown subscription')
+    await db.query(
+      `DELETE FROM push_subscription WHERE account_id = $1 AND endpoint NOT IN
+         (SELECT endpoint FROM push_subscription WHERE account_id = $1 ORDER BY created_at DESC LIMIT ${DEVICES_MAX})`,
+      [accountId])
+    return {}
+  })
 }
 
 export async function unsubscribe (pool, accountId, { endpoint } = {}) {
-  await pool.query('DELETE FROM push_subscription WHERE endpoint = $1 AND account_id = $2', [String(endpoint), accountId])
+  const done = await pool.query('DELETE FROM push_subscription WHERE endpoint = $1 AND account_id = $2', [String(endpoint), accountId])
+  if (!done.rowCount) throw new HttpError(404, 'Unknown subscription')
   return {}
 }
 

@@ -1,6 +1,8 @@
 // Projects group repositories. New repositories are cloned or created by the owner's computer on request.
 import { folderNameOf, folderOfProject, isFolderName, isRepositoryAddress } from '../shared/address.mjs'
 import { newId } from '../shared/protocol.mjs'
+import { person, record } from './activity.mjs'
+import { transaction } from './db.mjs'
 import { HttpError } from './errors.mjs'
 
 // The colour bands of MarkView, given to new projects in turn.
@@ -60,45 +62,62 @@ export async function list (pool, accountId) {
   return { projects: projects.rows.map(p => ({ ...p, folder: folderOfProject(p) })), requests: requests.rows }
 }
 
-export async function create (pool, accountId, input) {
+export const create = (pool, accountId, input) => transaction(pool, db => insertProject(db, accountId, input))
+
+/** Make a project inside the caller's transaction, with the line of its history. */
+export async function insertProject (db, accountId, input) {
   const id = newId('prj')
-  const { rows: [{ count }] } = await pool.query('SELECT count(*)::int AS count FROM project WHERE account_id = $1', [accountId])
-  await pool.query('INSERT INTO project (id, account_id, name, color) VALUES ($1,$2,$3,$4)',
-    [id, accountId, nameOf(input?.name), COLORS[count % COLORS.length]])
+  const name = nameOf(input?.name)
+  const { rows: [{ count }] } = await db.query('SELECT count(*)::int AS count FROM project WHERE account_id = $1', [accountId])
+  const color = COLORS[count % COLORS.length]
+  await db.query('INSERT INTO project (id, account_id, name, color) VALUES ($1,$2,$3,$4)', [id, accountId, name, color])
+  await record(db, { owner: accountId, by: person(accountId), subject: 'project', id, action: 'create', detail: { name, color } })
   return { id }
 }
 
 export async function change (pool, accountId, id, input) {
   const name = input?.name === undefined ? null : nameOf(input.name)
   if (input?.color !== undefined && !COLORS.includes(input.color)) throw new HttpError(400, 'Unknown colour')
-  const settings = input?.settings === undefined ? null : JSON.stringify(await settingsOf(pool, accountId, input.settings))
-  const done = await pool.query(
-    'UPDATE project SET name = coalesce($3, name), color = coalesce($4, color), settings = coalesce($5::jsonb, settings) WHERE id = $1 AND account_id = $2',
-    [id, accountId, name, input?.color ?? null, settings])
-  if (!done.rowCount) throw new HttpError(404, 'Unknown project')
-  return { id }
+  const settings = input?.settings === undefined ? null : await settingsOf(pool, accountId, input.settings)
+  // The history keeps what was set, as it was kept.
+  const detail = Object.fromEntries(Object.entries({ name, color: input?.color ?? null, settings }).filter(([, value]) => value !== null))
+  return transaction(pool, async db => {
+    const done = await db.query(
+      'UPDATE project SET name = coalesce($3, name), color = coalesce($4, color), settings = coalesce($5::jsonb, settings) WHERE id = $1 AND account_id = $2',
+      [id, accountId, name, input?.color ?? null, settings && JSON.stringify(settings)])
+    if (!done.rowCount) throw new HttpError(404, 'Unknown project')
+    await record(db, { owner: accountId, by: person(accountId), subject: 'project', id, action: 'change', detail })
+    return { id }
+  })
 }
 
 /** Its repositories and records stay. They only stop belonging to a project. */
 export async function remove (pool, accountId, id) {
-  // Workflows made for the project go with it. They must not turn into library workflows.
-  await pool.query('UPDATE workflow SET removed_at = coalesce(removed_at, now()) WHERE project_id = $1 AND account_id = $2', [id, accountId])
-  const done = await pool.query('DELETE FROM project WHERE id = $1 AND account_id = $2', [id, accountId])
-  if (!done.rowCount) throw new HttpError(404, 'Unknown project')
-  // A limit of the whole project goes with it; the record of what it measured stays.
-  await pool.query(
-    `UPDATE budget SET removed_at = now() WHERE account_id = $1 AND scope = 'project_total' AND scope_key = $2 AND removed_at IS NULL`,
-    [accountId, id])
-  return { id }
+  return transaction(pool, async db => {
+    // Workflows made for the project go with it. They must not turn into library workflows.
+    await db.query('UPDATE workflow SET removed_at = coalesce(removed_at, now()) WHERE project_id = $1 AND account_id = $2', [id, accountId])
+    const done = await db.query('DELETE FROM project WHERE id = $1 AND account_id = $2', [id, accountId])
+    if (!done.rowCount) throw new HttpError(404, 'Unknown project')
+    // A limit of the whole project goes with it; the record of what it measured stays.
+    await db.query(
+      `UPDATE budget SET removed_at = now() WHERE account_id = $1 AND scope = 'project_total' AND scope_key = $2 AND removed_at IS NULL`,
+      [accountId, id])
+    // The project is gone, its history stays with the account.
+    await record(db, { owner: accountId, by: person(accountId), subject: 'project', id, action: 'remove' })
+    return { id }
+  })
 }
 
 export async function assign (pool, accountId, repositoryId, input) {
   const projectId = await ownedProject(pool, accountId, input?.projectId)
-  const done = await pool.query(
-    `UPDATE repository r SET project_id = $3 FROM device d
-     WHERE r.id = $1 AND d.id = r.device_id AND d.account_id = $2`, [repositoryId, accountId, projectId])
-  if (!done.rowCount) throw new HttpError(404, 'Unknown repository')
-  return { projectId }
+  return transaction(pool, async db => {
+    const done = await db.query(
+      `UPDATE repository r SET project_id = $3 FROM device d
+       WHERE r.id = $1 AND d.id = r.device_id AND d.account_id = $2`, [repositoryId, accountId, projectId])
+    if (!done.rowCount) throw new HttpError(404, 'Unknown repository')
+    await record(db, { owner: accountId, by: person(accountId), subject: 'repository', id: repositoryId, action: 'project', detail: { projectId } })
+    return { projectId }
+  })
 }
 
 /** Ask one of the owner's computers to add a repository to its working folder. */
@@ -115,10 +134,13 @@ export async function request (pool, accountId, input) {
   const name = String(input?.name ?? '').trim() || (url ? folderNameOf(url) : '')
   if (!isFolderName(name)) throw new HttpError(400, 'The folder name may hold letters, digits, dot, dash and underscore')
   const id = newId('repreq')
-  await pool.query(
-    'INSERT INTO repository_request (id, account_id, device_id, project_id, kind, url, name) VALUES ($1,$2,$3,$4,$5,$6,$7)',
-    [id, accountId, device.id, projectId, kind, url, name])
-  return { id }
+  return transaction(pool, async db => {
+    await db.query(
+      'INSERT INTO repository_request (id, account_id, device_id, project_id, kind, url, name) VALUES ($1,$2,$3,$4,$5,$6,$7)',
+      [id, accountId, device.id, projectId, kind, url, name])
+    await record(db, { owner: accountId, by: person(accountId), subject: 'device', id: device.id, action: 'repository_request', detail: { requestId: id, kind, projectId } })
+    return { id }
+  })
 }
 
 export async function pending (pool, deviceId) {

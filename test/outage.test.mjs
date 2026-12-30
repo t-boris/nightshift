@@ -3,7 +3,7 @@
 import test, { after, before } from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { callService, ServiceError } from '../executor/client.mjs'
 import { describeFailure } from '../executor/outage.mjs'
@@ -160,4 +160,45 @@ test('every module the page loads is served', async () => {
   } finally {
     await served.stop()
   }
+})
+
+test('BUG-014: no web module passes an unfiltered && expression straight to replaceChildren', () => {
+  // Native replaceChildren converts null/false into literal text ("null" / "false"); only el() skips them.
+  const bad = []
+  for (const name of readdirSync(join(root, 'web')).filter(f => f.endsWith('.js'))) {
+    const lines = readFileSync(join(root, 'web', name), 'utf8').split('\n')
+    for (let i = 0; i < lines.length; i++) {
+      if (!lines[i].includes('.replaceChildren(')) continue
+      // Capture until the balancing closing paren of the replaceChildren call.
+      let depth = 0
+      let started = false
+      let block = ''
+      for (let j = i; j < Math.min(lines.length, i + 45); j++) {
+        for (const ch of lines[j].slice(j === i ? lines[j].indexOf('.replaceChildren(') : 0)) {
+          if (ch === '(') { depth++; started = true }
+          else if (ch === ')') depth--
+          block += ch
+          if (started && depth === 0) break
+        }
+        if (started && depth === 0) break
+        block += '\n'
+      }
+      // Split top-level arguments of .replaceChildren(...) and check none is a raw `a && b` without filter(Boolean).
+      const inner = block.slice(block.indexOf('(') + 1, -1)
+      let d = 0
+      let cur = ''
+      const args = []
+      for (const ch of inner) {
+        if ('([{'.includes(ch)) d++
+        else if (')]}'.includes(ch)) d--
+        if (ch === ',' && d === 0) { args.push(cur.trim()); cur = '' }
+        else cur += ch
+      }
+      if (cur.trim()) args.push(cur.trim())
+      for (const arg of args) {
+        if (/&&/.test(arg) && !/^\.\.\./.test(arg) && !/^el\(/.test(arg)) bad.push(`${name}:${i + 1}: ${arg.slice(0, 80)}`)
+      }
+    }
+  }
+  assert.deepEqual(bad, [])
 })

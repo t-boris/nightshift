@@ -302,3 +302,52 @@ person's computer", my own assumption, where the owner wanted the opposite.
 - Pattern: the invitation form put name, email and password above "Create with Google", as if all were needed.
 - Rule: ask only for what the chosen way in needs. The invitation stands above both ways; the provider buttons come
   next and need nothing else; name, email and password belong only to the password way.
+
+## A screenshot in the MarkView browser is taken in the owner's window, and the window is put back (2026-12-30)
+
+- Pattern: the acceptance stand needed PNG at phone width. I walked the whole accessibility tree of the MarkView window
+  (`entire contents`) to find a browser tab; with a page open that took minutes and stalled the app. The window is shared
+  by every open project, and while MarkView was not the front app it had no window to address at all. The owner wrote
+  "check in this window".
+- Rules: bring the nightshift window to the front (`markview_focus_window`), select the project tab and the browser tab
+  with a targeted walk that skips web content (`~/nightshift-p2-stage1/stand/tab.applescript`), check
+  `visibilityState === 'visible'`, then take the shot. Save the window's position and size before narrowing it and
+  restore them while MarkView is still in front; verify the restored numbers. The window does not go below 900 px
+  (page 659 px): say the reached width, never "phone".
+
+## The window helper acts on the front window: put nightshift in front before saving or narrowing it (2026-12-30)
+
+- Pattern: in F86 `window.sh save` and `narrow 900` acted on "window 1" of MarkView, which was another project's
+  window at that moment. That window was narrowed and its geometry saved in place of the nightshift one. Each `narrow`
+  also leaves a 15-minute restore timer behind.
+- Rules: before `save`, read the name of window 1 and go on only if it is "nightshift — MarkView". After the pass,
+  restore, compare the sizes of every MarkView window with the ones noted at the start, and stop the restore timers of
+  your own `narrow` calls.
+
+## A function that callers use inside their transaction must not open its own (2026-12-30)
+
+- Pattern: F86 made `projects.create` atomic by wrapping it in `transaction(pool, …)`. `discovery.startProject` called
+  it with the client of its own transaction, so a pool-level transaction ran inside a client and the request answered 503.
+- Rule: split such a function into `insertX(db, …)` (does the work on the client it is given) and `x(pool, …)`
+  (opens the transaction and calls `insertX`), as `insertTask`/`submitTask` already do. Callers inside a transaction
+  use `insertX`. Before wrapping a function in a transaction, grep for its callers.
+
+## Check that a start which is refused also ends (2026-12-30)
+
+- Pattern: F86 made the service refuse to start with a route that declares no access. The test saw the refusal, but the
+  channel had already started its timers, so the test process never ended and the suite would hang instead of failing.
+  Found only by adding such a route by hand during the acceptance.
+- Rule: a check that refuses to start must run before anything that keeps the process alive (timers, sockets, servers),
+  and its test must assert that the process ends by itself, not only that the error was raised.
+
+## Strip undeclared fields at the router boundary and guard upserts with owner checks (2026-12-30)
+
+- Pattern: the F86 independent review and security review caught two structural holes that a self-referential route
+  walker could not detect: `PATCH /api/items/:item` read an undeclared `body.removeCriterion`, and `PUT /api/push`
+  was marked `own` while its `ON CONFLICT (endpoint) DO UPDATE SET account_id = EXCLUDED.account_id` could reassign
+  another account's push subscription. Also, async body reading after `requireDevice` opened a revocation race window.
+- Rules: pass only explicitly declared `body`/`fields` and `query`/`queryFields` from the router to handlers (stripping
+  undeclared keys) and refuse ID-like names in plain fields; every `ON CONFLICT (...) DO UPDATE` on a shared key must
+  include a `WHERE table.account_id = EXCLUDED.account_id` ownership predicate; serialize device-revocation checks with
+  `FOR SHARE`/`FOR UPDATE` row locks inside the protected transaction; and require an explicit actor on mutating helpers
+  like `cancelTask` so automatic background paths never default to attributing work to a person.

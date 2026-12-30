@@ -150,8 +150,8 @@ test('the MCP server has the same authority as the Cockpit and nothing more', as
     const two = await tool('nightshift_submit_task', request)
     assert.equal(one.data.id, two.data.id)
     assert.match((await tool('nightshift_submit_task', { ...request, sandbox: 'none' })).data, /Unsupported argument/)
-    assert.match((await tool('nightshift_submit_task', { ...request, repositoryId: 'repo_other', requestId: 'mcp-request-0002' })).data,
-      /does not permit/)
+    assert.equal((await tool('nightshift_submit_task', { ...request, repositoryId: 'repo_other', requestId: 'mcp-request-0002' })).data,
+      'Unknown repository')
     assert.equal((await finish(one.data.id)).status, 'succeeded')
     assert.equal((await tool('nightshift_task', { taskId: one.data.id })).data.attempts.length, 1)
   } finally {

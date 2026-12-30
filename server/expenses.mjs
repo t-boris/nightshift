@@ -1,6 +1,8 @@
 // Operating expenses and one cost view per project (F31). An expense is counted once, at its amount;
 // its shares only say whose it is, and what is not shared stays unallocated.
 import { newId } from '../shared/protocol.mjs'
+import { person, record } from './activity.mjs'
+import { transaction } from './db.mjs'
 import { HttpError } from './errors.mjs'
 
 const PERIOD = /^\d{4}-(0[1-9]|1[0-2])$/
@@ -30,21 +32,35 @@ export async function addExpense (pool, accountId, requestKey, input = {}) {
     throw new HttpError(400, 'A name, a month (YYYY-MM) and an amount are required')
   }
   const id = newId('exp')
-  const done = await pool.query(
-    `INSERT INTO expense (id, account_id, period, name, usd, shares, request_key) VALUES ($1,$2,$3,$4,$5,$6,$7)
-     ON CONFLICT (account_id, request_key) DO NOTHING`,
-    [id, accountId, input.period, name, cents(usd), sharesOf(input.shares, cents(usd)), requestKey])
-  return { recorded: done.rowCount === 1 }
+  const amount = cents(usd)
+  const shares = sharesOf(input.shares, amount)
+  return transaction(pool, async db => {
+    const done = await db.query(
+      `INSERT INTO expense (id, account_id, period, name, usd, shares, request_key) VALUES ($1,$2,$3,$4,$5,$6,$7)
+       ON CONFLICT (account_id, request_key) DO NOTHING`,
+      [id, accountId, input.period, name, amount, shares, requestKey])
+    if (done.rowCount === 1) {
+      await record(db, { owner: accountId, by: person(accountId), subject: 'expense', id, action: 'create', detail: { period: input.period, usd: amount } })
+    }
+    return { recorded: done.rowCount === 1 }
+  })
 }
 
 /** Replace who an expense belongs to, or remove it. The amount is never edited. */
 export async function changeExpense (pool, accountId, id, input = {}) {
-  const { rows: [expense] } = await pool.query(
-    'SELECT usd::float FROM expense WHERE id = $1 AND account_id = $2 AND removed_at IS NULL', [id, accountId])
-  if (!expense) throw new HttpError(404, 'Unknown expense')
-  if (input.remove) await pool.query('UPDATE expense SET removed_at = now() WHERE id = $1', [id])
-  else await pool.query('UPDATE expense SET shares = $2 WHERE id = $1', [id, sharesOf(input.shares, expense.usd)])
-  return { id }
+  return transaction(pool, async db => {
+    const { rows: [expense] } = await db.query(
+      'SELECT usd::float FROM expense WHERE id = $1 AND account_id = $2 AND removed_at IS NULL FOR UPDATE', [id, accountId])
+    if (!expense) throw new HttpError(404, 'Unknown expense')
+    if (input.remove) {
+      await db.query('UPDATE expense SET removed_at = now() WHERE id = $1', [id])
+      await record(db, { owner: accountId, by: person(accountId), subject: 'expense', id, action: 'remove' })
+    } else {
+      await db.query('UPDATE expense SET shares = $2 WHERE id = $1', [id, sharesOf(input.shares, expense.usd)])
+      await record(db, { owner: accountId, by: person(accountId), subject: 'expense', id, action: 'change' })
+    }
+    return { id }
+  })
 }
 
 /**
