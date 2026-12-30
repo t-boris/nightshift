@@ -558,7 +558,7 @@ export async function renderComputers () {
 
   draw('computer-list', [paired.map(d => [d.id, d.name, d.online]), device, pairing?.code, startAtLogin, siteVersion?.commit,
     conversations.map(c => [c.device_id, c.status, c.note])], () => {
-    $('computer-list').replaceChildren(el('h2', {}, 'Computers'),
+    $('computer-list').replaceChildren(...[el('h2', {}, 'Computers'),
       ...(paired.length
         ? paired.map(d => {
           const agents = conversations.filter(c => c.device_id === d.id && !c.note)
@@ -570,7 +570,7 @@ export async function renderComputers () {
         })
         : [el('p', { class: 'hint' }, 'No computer is paired. Use "Add a computer" below.')]),
       el('button', { type: 'button', class: 'plain', onclick: () => act(async () => { pairing = await post('/api/pairing-codes') }) }, icon('plus', 14), ' Add a computer'),
-      pairing && pairingPanel())
+      pairing && pairingPanel()].filter(Boolean))
   })
 
   // What is stuck on the service and what this computer has been doing for it, at the bottom of its page.

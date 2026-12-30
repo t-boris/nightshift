@@ -2,11 +2,12 @@
 type: bug
 id: BUG-014
 title: The Computers list shows the word "null" under "Add a computer"
-status: backlog
+status: in-progress
 severity: low
 reporter: Boris Tsekinovsky
 created: 2026-12-30
 provenance: Created by an AI agent through MarkView
+schema: 1
 ---
 
 # The Computers list shows the word "null" under "Add a computer"
