@@ -1,7 +1,7 @@
 ---
 type: feature
 id: f47-presenter-mode-and-controlled-co-editing
-title: P2.23 · F47 Presenter mode and controlled co-editing
+title: P2.48 · F47 Follow one screen together
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-29
@@ -20,17 +20,25 @@ understanding:
   Acceptance Criteria: known
 schema: 1
 ui_change: yes
-priority: medium
-updated: 2026-12-29
+priority: low
+updated: 2026-12-30
 ---
 
-# P2.23 · F47 Presenter mode and controlled co-editing
+# P2.48 · F47 Follow one screen together
 
 ## Idea
 
-**Delivery**  P2.23 · Further development
+**Delivery**  P2.48 · Team platform · Stage 6 · Shared capacity and people outside
 
 **Requires**  [F41](../f41-team-channels-threads-and-searchable-history/overview.md) · [F18](../f18-persistent-sessions-and-investigation-handoff/overview.md)
+
+**Build at this stage**  Follow one screen together: a member shares a view of the site (a work item, a run, an agent's terminal) with the members of the project as a link. The others see it move as the presenter moves, read only, and can leave comments tied to what is shown.
+
+**Pass this stage**  Share a run with two teammates: both see the presenter's place within a second or two and cannot act. A comment made by one appears for all. The presenter stops: the others stay on the last screen with a note.
+
+**Later**  Editing together, handing control over, sharing with people outside the project (F48).
+
+The full specification below was written before the product existed and spans multiple releases. Where it speaks of teams, roles or libraries in other words than the stage above, the stage above holds. Leave later criteria open when the stage passes.
 
 [Ordered backlog and stage checks](../../backlog.md)
 

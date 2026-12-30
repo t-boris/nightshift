@@ -1,7 +1,7 @@
 ---
 type: feature
 id: f69-staged-adoption-and-reversal
-title: P2.27 · F69 Staged adoption and reversal
+title: P2.32 · F69 Workflow version in use, trial and return
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-29
@@ -21,16 +21,24 @@ understanding:
 schema: 1
 ui_change: yes
 priority: medium
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
-# P2.27 · F69 Staged adoption and reversal
+# P2.32 · F69 Workflow version in use, trial and return
 
 ## Idea
 
-**Delivery**  P2.27 · Further development
+**Delivery**  P2.32 · Team platform · Stage 4 · Rules and quality of the work
 
-**Requires**  [F68](../f68-experiment-authority-design-and-budgets/overview.md)
+**Requires**  [F53](../f53-visual-workflow-editor-and-graph-validation/overview.md)
+
+**Build at this stage**  A workflow has a chosen "version in use" instead of "always the newest". Publishing can switch at once or wait. A new version can be put on trial for the next N runs, and any earlier version can be taken into use again or opened as a draft. The version list shows runs, share of success, repairs and median cost of each. Running work never changes version.
+
+**Pass this stage**  Publish v5 without switching: new runs use v4. Put v5 on trial for two runs: the next two use v5, the third v4. Switch to v5, start a run and switch back while it runs: the run finishes on v5 and the next starts on v4.
+
+**Later**  Going back automatically when a measure fails, trials on a share of runs, approval rules for changes.
+
+The full specification below was written before the product existed and spans multiple releases. Where it speaks of teams, roles or libraries in other words than the stage above, the stage above holds. Leave later criteria open when the stage passes.
 
 [Ordered backlog and stage checks](../../backlog.md)
 

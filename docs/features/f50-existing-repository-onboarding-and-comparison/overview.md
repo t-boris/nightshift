@@ -1,7 +1,7 @@
 ---
 type: feature
 id: f50-existing-repository-onboarding-and-comparison
-title: P2.16 · F50 Existing repository onboarding and comparison
+title: P2.39 · F50 Read this repository
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-29
@@ -21,16 +21,24 @@ understanding:
 schema: 1
 ui_change: yes
 priority: medium
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
-# P2.16 · F50 Existing repository onboarding and comparison
+# P2.39 · F50 Read this repository
 
 ## Idea
 
-**Delivery**  P2.16 · Further development
+**Delivery**  P2.39 · Team platform · Stage 5 · Knowledge and reuse
 
-**Requires**  [F49](../f49-x-ray-component-map-and-source-navigation/overview.md) · [F29](../f29-budget-limits-and-atomic-reservations/overview.md)
+**Requires**  [F36](../f36-project-repository-and-multi-repository-map/overview.md) · [F29](../f29-budget-limits-and-atomic-reservations/overview.md)
+
+**Build at this stage**  "Read this repository": for a repository of a project the computer measures three depths for free with Git (the current state, plus 90 days of history, all history), and the site shows a token and cost range for each from the project's own priced history. Nothing runs until one is chosen. The reading is one investigation under its own limit. It produces a brief (what the project is, how to build and test it on each system, its conventions, where documents and code disagree, with places) and a list of what was read and skipped. Every member's manager gets the brief at its start, and it can be proposed as a pull request to the repository's agent instructions.
+
+**Pass this stage**  Add an old repository: three estimates and no attempt yet. Choose the current state with a low limit: the reading stops, names the limit and keeps what it covered; raise the limit and finish. Ask a manager a convention question: it answers from the brief. Ask for 90 more days: a separate estimate and a separate usage line.
+
+**Later**  Comparison across sources and history of components (with F49), PDFs and diagrams, standing exclusions.
+
+The full specification below was written before the product existed and spans multiple releases. Where it speaks of teams, roles or libraries in other words than the stage above, the stage above holds. Leave later criteria open when the stage passes.
 
 [Ordered backlog and stage checks](../../backlog.md)
 

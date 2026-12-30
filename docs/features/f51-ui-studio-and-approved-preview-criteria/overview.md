@@ -1,7 +1,7 @@
 ---
 type: feature
 id: f51-ui-studio-and-approved-preview-criteria
-title: P2.17 · F51 UI Studio and approved Preview criteria
+title: P2.31 · F51 Approved previews and screenshots
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-29
@@ -21,16 +21,26 @@ understanding:
 schema: 1
 ui_change: yes
 priority: medium
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
-# P2.17 · F51 UI Studio and approved Preview criteria
+# P2.31 · F51 Approved previews and screenshots
 
 ## Idea
 
-**Delivery**  P2.17 · Further development
+**Delivery**  P2.31 · Team platform · Stage 4 · Rules and quality of the work
 
-**Requires**  [F35](../f35-work-items-and-evidence-links/overview.md) · [F49](../f49-x-ray-component-map-and-source-navigation/overview.md) · [F62](../f62-scenario-authoring-and-test-execution/overview.md)
+**Requires**  [F35](../f35-work-items-and-evidence-links/overview.md) · [F62](../f62-scenario-authoring-and-test-execution/overview.md)
+
+**Also needs**  [F92 A change is delivered as a pull request](../a-change-is-delivered-as-a-pull-request/overview.md)
+
+**Build at this stage**  A work item can name a preview: an HTML file in its repository. A member opens it on the site and approves it; the approval is bound to the content of the file. An item marked "needs a preview" cannot become ready without one, and a changed file shows the approval as out of date. After implementation a screenshot check runs the computer's own headless browser on declared addresses at desktop and phone width. The pictures are kept as evidence, shown beside the approved preview and attached to the pull request.
+
+**Pass this stage**  Approve a preview and edit the file: the item says "approved for the earlier version" and cannot become ready. Approve again, implement and run the screenshot check: two pictures next to the preview, with their revision. A failing behaviour check still blocks review although the pictures look right.
+
+**Later**  Comparison within a tolerance, criteria made from the preview, prototypes before a feature exists, links for clients.
+
+The full specification below was written before the product existed and spans multiple releases. Where it speaks of teams, roles or libraries in other words than the stage above, the stage above holds. Leave later criteria open when the stage passes.
 
 [Ordered backlog and stage checks](../../backlog.md)
 

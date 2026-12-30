@@ -3,7 +3,7 @@
 import { newId, sha256 } from '../shared/protocol.mjs'
 import { transaction } from './db.mjs'
 import { HttpError } from './errors.mjs'
-import { ownedProject } from './projects.mjs'
+import { create as createProject, ownedProject } from './projects.mjs'
 import { price } from './pricing.mjs'
 
 const AGENTS = ['claude', 'codex', 'copilot', 'antigravity', 'cline']
@@ -28,24 +28,132 @@ async function space (db, accountId, id, lock = false) {
   return found
 }
 
+const VENUES = ['', 'zoom', 'meet', 'teams', 'phone', 'person', 'other']
+const YEAR_MS = 366 * 86400000
+
+const ISO_START = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/
+
+/** A start is a full ISO date and time with its offset, within five years of now; no start is allowed. */
+function startOf (value) {
+  if (value === undefined || value === null || value === '') return null
+  const text = String(value)
+  const parts = ISO_START.exec(text)
+  const at = parts ? new Date(text) : null
+  // A day such as 30 February rolls over silently in Date; the fields written must be the fields read.
+  const [year, month, day, hour, minute] = parts ? parts.slice(1, 6).map(Number) : []
+  const check = parts && new Date(Date.UTC(year, month - 1, day, hour, minute))
+  const real = check && check.getUTCFullYear() === year && check.getUTCMonth() === month - 1 &&
+    check.getUTCDate() === day && check.getUTCHours() === hour && Number(parts[6] ?? 0) < 60
+  if (!real || Number.isNaN(at.getTime()) || Math.abs(at.getTime() - Date.now()) > 5 * YEAR_MS) {
+    throw new HttpError(400, 'The start must be an ISO date and time with its offset, within five years')
+  }
+  return at
+}
+
+function minutesOf (value) {
+  const minutes = Number(value)
+  if (!Number.isInteger(minutes) || minutes < 5 || minutes > 720) throw new HttpError(400, 'A call lasts 5 to 720 minutes')
+  return minutes
+}
+
+function venueOf (value) {
+  if (!VENUES.includes(value)) throw new HttpError(400, 'Unknown place of the call')
+  return value
+}
+
 export async function createSpace (pool, accountId, input) {
   const title = required(input?.title, 'Title', 200)
   const hours = Number(input?.retentionHours ?? 72)
   if (!Number.isInteger(hours) || hours < 1 || hours > 720) throw new HttpError(400, 'Retention is 1 to 720 hours')
   const id = newId('disc')
   const projectId = await ownedProject(pool, accountId, input?.projectId)
-  await pool.query('INSERT INTO discovery (id, account_id, title, retention_hours, project_id) VALUES ($1,$2,$3,$4,$5)',
-    [id, accountId, title, hours, projectId])
+  const startsAt = startOf(input?.startsAt)
+  const minutes = input?.minutes === undefined ? 30 : minutesOf(input.minutes)
+  const venue = venueOf(input?.venue ?? '')
+  await pool.query(
+    `INSERT INTO discovery (id, account_id, title, retention_hours, project_id, starts_at, planned_minutes, venue)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, [id, accountId, title, hours, projectId, startsAt, minutes, venue])
   return { id }
+}
+
+/** Change what a call is called, when and where it is, and which project it belongs to (null: none). */
+export async function updateSpace (pool, accountId, id, input) {
+  return transaction(pool, async db => {
+    const found = await space(db, accountId, id, true)
+    const has = key => input && Object.hasOwn(input, key)
+    const title = has('title') ? required(input.title, 'Title', 200) : found.title
+    const startsAt = has('startsAt') ? startOf(input.startsAt) : found.starts_at
+    const minutes = has('minutes') ? minutesOf(input.minutes) : found.planned_minutes
+    const venue = has('venue') ? venueOf(input.venue) : found.venue
+    const projectId = has('projectId') ? await ownedProject(db, accountId, input.projectId) : found.project_id
+    await db.query(
+      'UPDATE discovery SET title = $2, starts_at = $3, planned_minutes = $4, venue = $5, project_id = $6 WHERE id = $1',
+      [id, title, startsAt, minutes, venue, projectId])
+    return { id }
+  })
+}
+
+/** An idea becomes a project: a project is made with the title (or a name) and the idea moves into it. */
+export async function startProject (pool, accountId, id, input) {
+  return transaction(pool, async db => {
+    const found = await space(db, accountId, id, true)
+    if (found.project_id) throw new HttpError(409, 'It already belongs to a project')
+    const name = input?.name === undefined ? found.title.slice(0, 80) : input.name
+    const { id: projectId } = await createProject(db, accountId, { name })
+    await db.query('UPDATE discovery SET project_id = $2 WHERE id = $1', [id, projectId])
+    return { id, projectId }
+  })
 }
 
 export async function listSpaces (pool, accountId) {
   const { rows } = await pool.query(
-    `SELECT d.id, d.title, d.retention_hours, d.created_at, d.project_id,
+    `SELECT d.id, d.title, d.retention_hours, d.created_at, d.project_id, d.starts_at, d.planned_minutes, d.venue,
+       coalesce(d.starts_at, r.first_at, d.created_at) AS happens_at,
        (SELECT count(*)::int FROM source s WHERE s.discovery_id = d.id) AS sources,
-       (SELECT count(*)::int FROM candidate c WHERE c.discovery_id = d.id AND c.status = 'proposed') AS proposed
-     FROM discovery d WHERE d.account_id = $1 ORDER BY d.created_at DESC`, [accountId])
+       (SELECT count(*)::int FROM candidate c WHERE c.discovery_id = d.id AND c.status = 'proposed') AS proposed,
+       r.total AS recordings, r.heard, r.live AS recording_now, r.busy AS transcribing, r.ms AS recorded_ms
+     FROM discovery d
+     CROSS JOIN LATERAL (
+       SELECT count(*)::int AS total,
+              count(*) FILTER (WHERE state NOT IN ('failed', 'expired'))::int AS heard,
+              count(*) FILTER (WHERE state = 'recording')::int AS live,
+              count(*) FILTER (WHERE state IN ('queued', 'transcribing'))::int AS busy,
+              coalesce(sum(duration_ms), 0)::float AS ms,
+              min(created_at) AS first_at
+       FROM recording WHERE discovery_id = d.id) r
+     WHERE d.account_id = $1 ORDER BY happens_at DESC, d.created_at DESC`, [accountId])
   return { spaces: rows }
+}
+
+const PROPOSALS_SHOWN = 50
+const PROPOSALS_READ = 200
+
+/**
+ * Lines proposed from calls that wait for a decision, newest first, with the call each came from. A line whose source was
+ * withdrawn is left out (its words are gone); one whose passage changed is marked stale, as on the call page.
+ */
+export async function listProposals (pool, accountId, projectId) {
+  const { rows } = await pool.query(
+    `SELECT c.id, c.kind, c.body, c.citations, c.created_at, d.id AS discovery_id, d.title AS call, d.project_id
+     FROM candidate c JOIN discovery d ON d.id = c.discovery_id
+     WHERE d.account_id = $1 AND c.status = 'proposed' AND c.work_item_id IS NULL AND ($2::text IS NULL OR d.project_id = $2)
+     ORDER BY c.created_at DESC, c.seq DESC LIMIT ${PROPOSALS_READ}`, [accountId, projectId || null])
+  const ids = [...new Set(rows.flatMap(row => (row.citations ?? []).map(c => c.passageId)).filter(Boolean))]
+  const { rows: found } = ids.length
+    ? await pool.query(
+      `SELECT p.id, p.body, p.speaker, s.revoked_at IS NOT NULL AS revoked
+       FROM passage p JOIN source s ON s.id = p.source_id JOIN discovery d ON d.id = s.discovery_id
+       WHERE p.id = ANY($1) AND d.account_id = $2`, [ids, accountId])
+    : { rows: [] }
+  const passages = new Map(found.map(p => [p.id, p]))
+  const judged = rows.map(row => judge({ ...row, citations: row.citations ?? [] }, passages))
+    .filter(row => !row.citations.some(c => c.revoked))
+  return {
+    total: judged.length,
+    proposals: judged.slice(0, PROPOSALS_SHOWN).map(({ citations, ...row }) => ({
+      ...row, quote: row.stale ? '' : citations[0]?.quote ?? '', speaker: row.stale ? '' : citations[0]?.speaker ?? ''
+    }))
+  }
 }
 
 /** A citation is stale once the passage no longer reads as it did, or its source was withdrawn. */
@@ -81,6 +189,7 @@ export async function detail (pool, accountId, spaceId) {
   const byId = new Map(passages.rows.map(p => [p.id, p]))
   return {
     ...found,
+    happens_at: found.starts_at ?? recordings.rows[0]?.created_at ?? found.created_at,
     sources: sources.rows.map(s => ({ ...s, passages: passages.rows.filter(p => p.source_id === s.id) })),
     recordings: recordings.rows,
     candidates: candidates.rows.map(c => judge(c, byId)),
@@ -258,8 +367,9 @@ async function accountOf (db, deviceId) {
 }
 
 export async function deviceSpaces (pool, deviceId) {
-  const { spaces } = await listSpaces(pool, await accountOf(pool, deviceId))
-  return { spaces: spaces.map(({ id, title, retention_hours: hours }) => ({ id, title, retentionHours: hours })) }
+  const { rows } = await pool.query(
+    'SELECT id, title, retention_hours FROM discovery WHERE account_id = $1 ORDER BY created_at DESC', [await accountOf(pool, deviceId)])
+  return { spaces: rows.map(({ id, title, retention_hours: hours }) => ({ id, title, retentionHours: hours })) }
 }
 
 /** The state of a recording as its computer last saw it. The deadline is set once. */

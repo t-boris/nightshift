@@ -1,7 +1,7 @@
 ---
 type: feature
 id: f73-reuse-comparison-and-adoption-modes
-title: P2.31 · F73 Reuse comparison and adoption modes
+title: P2.50 · F73 Look for earlier work before building
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-29
@@ -20,17 +20,25 @@ understanding:
   Acceptance Criteria: known
 schema: 1
 ui_change: yes
-priority: medium
-updated: 2026-12-29
+priority: low
+updated: 2026-12-30
 ---
 
-# P2.31 · F73 Reuse comparison and adoption modes
+# P2.50 · F73 Look for earlier work before building
 
 ## Idea
 
-**Delivery**  P2.31 · Further development
+**Delivery**  P2.50 · Team platform · Stage 6 · Shared capacity and people outside
 
-**Requires**  [F72](../f72-versioned-packages-and-provenance/overview.md) · [F28](../f28-rate-snapshots-and-api-equivalent/overview.md)
+**Requires**  [F72](../f72-versioned-packages-and-provenance/overview.md) · [F54](../f54-local-planning-complexity-and-risk-estimates/overview.md)
+
+**Build at this stage**  Before something new is built: a workflow step "look for earlier work" searches the team's repositories, work items and skills for something to reuse and returns candidates with their source, how they would have to be changed, and an estimate against building anew from the project's history.
+
+**Pass this stage**  Ask for a feature that an earlier work item already delivered in another repository of the project: the step finds it with its pull request and proposes to adapt it; the estimate shows both ways with the number of items it rests on.
+
+**Later**  Copy, reference or managed dependency as ways of adopting, advisories when a reused piece has a defect, transfer between languages.
+
+The full specification below was written before the product existed and spans multiple releases. Where it speaks of teams, roles or libraries in other words than the stage above, the stage above holds. Leave later criteria open when the stage passes.
 
 [Ordered backlog and stage checks](../../backlog.md)
 

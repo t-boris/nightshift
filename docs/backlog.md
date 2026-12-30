@@ -2,15 +2,15 @@
 
 [Open the interactive plan](gallery.html) · [Docker and production](deployment.md) · [Executor protocol](executor-protocol.md) · [Протокол на русском](executor-protocol.ru.md) · [Full product qualification](first-release.md)
 
-**P0 is built. Continue with P1.01 and finish each stage before starting the next.** MarkView titles carry the planned order. For example, P0.10 is the tenth MVP step and F25 is its stable feature ID. Sort by title ascending to follow the sequence within each priority. Dependencies are the minimum for the specified stage. Independent steps can run in parallel.
+**P0 and P1 are built. Continue with stage 1 of P2 and finish each stage before starting the next.** MarkView titles carry the planned order. For example, P0.10 is the tenth MVP step and F25 is its stable feature ID. Sort by title ascending to follow the sequence within each priority. Dependencies are the minimum for the specified stage. Independent steps can run in parallel.
 
 | MarkView priority | Work | Evidence needed to move on |
 | --- | --- | --- |
 | [P0 · Critical](#p0--local-mvp) | 11 features for one local developer | An actual Codex edit and test from the local browser, recoverable after reconnect |
 | [P1 · High](#p1--personal-platform) | 33 features in four stages for one person with several agents | Sign in, connect agents, turn a conversation into requirements, run an editable workflow and see what it cost, locally or on Vercel |
-| [P2 · Medium](#p2--further-development) | 32 follow-ups and 2 parked commercial concepts | Qualify each expansion separately under its full requirements |
+| [P2 · by stage](#p2--team-platform) | 51 features (32 from the original backlog, F79 to F97 added) in six stages for a team of three on Macs, Windows and Linux, and 2 parked commercial concepts | Three people take GitHub issues to merged pull requests on their own computers, checked on three systems, and each sees what the others did |
 
-The stage-specific scope and passing check appear first on every P0 and P1 card. A card can have later requirements, for example a personal worktree grows into delegated guest isolation. Track the remaining requirements separately from the milestone result. A stage pass never approves an untested requirement. The design gallery, readiness endpoint and Codex handshake are starting infrastructure. They do not pass the MVP exercise.
+The stage-specific scope and passing check appear first on every card. A card can have later requirements, for example a personal worktree grows into delegated guest isolation. Track the remaining requirements separately from the milestone result. A stage pass never approves an untested requirement. The design gallery, readiness endpoint and Codex handshake are starting infrastructure. They do not pass the MVP exercise.
 
 ## P0 · Local MVP
 
@@ -50,7 +50,7 @@ flowchart LR
 
 ## P1 · Personal platform
 
-One person, several agents, any device. Sign in with an account and keep the menu app running on each computer. Connect the installed agents, describe work by voice or text, route it through a workflow you can edit, watch each agent and see what it cost. Run the service locally or on Vercel with Neon. Teams, shared capacity and public registration stay in P2.
+One person, several agents, any device. Sign in with an account and keep the menu app running on each computer. Connect the installed agents, describe work by voice or text, route it through a workflow you can edit, watch each agent and see what it cost. Run the service locally or on Vercel with Neon. Teams, shared capacity and public registration are P2.
 
 Build in four stages. Each stage ends with a check the owner runs, and the owner can develop NightShift inside NightShift after the first one. Keep candidate builds in a separate Compose project, volume and port so an experiment cannot replace its own running coordinator.
 
@@ -132,71 +132,123 @@ Microphone, uploaded recordings and Zoom or Meet capture, transcribed on the own
 | P1.32 | [F43 Meetings, screen sharing and external capture](features/f43-meetings-screen-sharing-and-external-capture/overview.md) | Capture a Zoom or Google Meet conversation on the owner's Mac: system audio plus microphone, after an explicit start and a consent reminder. Show a capture indicator and a stop action. Feed the result into transcription and erasure. | F44, F46 | [Diagram](atlas/figures/13.en.svg) · [Preview](features/f43-meetings-screen-sharing-and-external-capture/preview/index.html) |
 | P1.33 | [F42 Local AI analysis of conversations](features/f42-local-ai-analysis-of-conversations/overview.md) | On request, have a local agent read a transcript and propose requirements, open questions, decisions and contradictions, each citing its passage. The owner accepts, edits or rejects each one before it becomes part of a work item. | F44, F16, F27 | [Diagram](atlas/figures/12.en.svg) · [Preview](features/f42-local-ai-analysis-of-conversations/preview/index.html) |
 
-## P2 · Further development
+## P2 · Team platform
 
-Follow the order below after the personal platform works. Extend the P0 and P1 cards as each related capability arrives. Gate shared access on membership, explicit authorization and isolation. Keep [the full F17 exercise](first-release.md) for product qualification across both deployment modes.
+Three people develop large software together. Each brings several computers: Macs, a Windows machine, a Linux machine, a Windows server. GitHub is used for everything: issues, pull requests, reviews, checks and releases. Each person keeps their own computers, agents and subscriptions; the project, its rules and its work are shared.
 
-### Teams and shared execution
+Build in six stages. F05 to F78 come from the original backlog: each now has a first stage on top of what is built, a title that says what that stage is, and the rest of its text as its later scope. F79 to F97 were added on 2026-12-30 from the review of the wave and from what P0 and P1 left open. Priority follows the stage: stage 1 critical, stages 2 and 3 high, stages 4 and 5 medium, stage 6 and the parked cards low.
 
-| Order | MarkView feature | Product references | Requires | Visuals |
+```mermaid
+flowchart LR
+  A["Stage 1 · Every computer"] --> B["Stage 2 · Three people, one project"]
+  B --> C["Stage 3 · GitHub is the backbone"]
+  A --> D["Stage 4 · Rules and quality"]
+  C --> D
+  D --> E["Stage 5 · Knowledge and reuse"]
+  C --> F["Stage 6 · Shared capacity and people outside"]
+```
+
+### Team acceptance
+
+1. **Stage 1.** Paste one line on an empty Windows server and an empty Linux machine. Run the same fix on a Mac, on Windows and on Linux with a workflow whose steps name different models and a skill. Let one agent reach its plan limit: its task waits for the reset, the next runs on a fallback, and a notification arrives with the site closed. Update all three computers from the site.
+2. **Stage 2.** Three accounts share one project and each clones its repository on two computers. Each person runs a task on "any of my computers that fits". One hands a half-done task to a teammate, who finishes it. Everyone opens the project in the morning and reads what the others did; nobody can launch on another person's computer or read their costs.
+3. **Stage 3.** Take a GitHub issue: it is assigned to you. Run it through a workflow: a pull request opens under your name, the checks pass on macOS, Windows and Linux, a teammate requests a change on GitHub, the agent repairs it, the teammate merges. The item is done, the issue is closed, and a tagged release lists it with its trace.
+4. **Stage 4.** Add a required rule through a pull request and see every member's agents held to it. Start a high-risk item: it needs a review step and a second person. Put a new workflow version on trial for two runs, compare it with the old one and go back.
+5. **Stage 5.** Commit a skill to the repository and watch a teammate's agent on Windows use it. Read an old repository within a limit and ask a manager a question it answers from the brief. Record a call and follow the transcript from a phone while it runs.
+6. **Stage 6.** A teammate offers a Windows server to the project and your change is checked there in a clone that is gone afterwards. A fourth person is admitted by vote. A client approves a work item through a link that then expires.
+
+### Stage 1 · Every computer
+
+Macs, Windows and Linux machines all take work, are set up with one line, update themselves and tell their owner what happened. Agents get a model, a mode and skills on every task, and a reached plan limit no longer ends a night.
+
+| Order | MarkView feature | Scope at this stage | Requires | Visuals |
 | --- | --- | --- | --- | --- |
-| P2.01 | [F05 Projects, invitations and overlapping teams](features/f05-projects-invitations-and-overlapping-teams/overview.md) | NS-03A | F04, F35 | [Diagram](atlas/figures/04.en.svg) · [Preview](features/f05-projects-invitations-and-overlapping-teams/preview/index.html) |
-| P2.02 | [F06 Permission templates and resource boundaries](features/f06-permission-templates-and-resource-boundaries/overview.md) | NS-03B | F05, F12 | [Diagram](atlas/figures/28.en.svg) · [Preview](features/f06-permission-templates-and-resource-boundaries/preview/index.html) |
-| P2.03 | [F07 Team admission and voting](features/f07-team-admission-and-voting/overview.md) | NS-03C | F06 | [Diagram](atlas/figures/04.en.svg) · [Preview](features/f07-team-admission-and-voting/preview/index.html) |
-| P2.04 | [F41 Team channels, threads and searchable history](features/f41-team-channels-threads-and-searchable-history/overview.md) | NS-10A, NS-10G | F35, F07, F18 | [Diagram](atlas/figures/12.en.svg) · [Preview](features/f41-team-channels-threads-and-searchable-history/preview/index.html) |
-| P2.05 | [F20 Delegation and execution isolation](features/f20-delegation-and-execution-isolation/overview.md) | NS-18B, NS-18E | F19, F16, F58 | [Diagram](atlas/figures/28.en.svg) · [Preview](features/f20-delegation-and-execution-isolation/preview/index.html) |
+| P2.01 | [F79 NightShift on Windows and Linux](features/nightshift-on-windows-and-linux/overview.md) | Run the executor as a background service on Windows and Linux: pairing from a terminal, agents in worktrees, tests in a sandbox of the system. | F11, F12, F58, F25 | — |
+| P2.02 | [F80 Set up a new computer with one command](features/set-up-a-new-computer-with-one-command/overview.md) | One pasted line installs a self-contained NightShift, pairs it and starts it with the computer. Name, working folder, slots and hours are set on the site. | F11, F12 | — |
+| P2.03 | [F81 A signed app and executors that update themselves](features/a-signed-app-and-executors-that-update-themselves/overview.md) | Sign and notarize the Mac app. Show each executor's version against the service and update a computer from the site without interrupting work. | — | — |
+| P2.04 | [F17 Adapter contract and capability matrix](features/f17-adapter-sdk-and-conformance-lab/overview.md) | Write the adapter interface down and make each adapter declare what it supports: speaking while it works, questions, skills, resume, choice of model, modes, token counters per model. The check proves each declared item with a real run on that computer and system and stores the result per item; each attempt records the version of the agent and of the adapter. | F16, F26 | [Diagram](atlas/figures/08.en.svg) · [Preview](features/f17-adapter-sdk-and-conformance-lab/preview/index.html) |
+| P2.05 | [F82 Model, mode and skills for every task and workflow step](features/model-mode-and-skills-for-every-task-and/overview.md) | Let an ordinary task and each workflow step name a model, a permission mode and skills, and record what was really used. | F53 | — |
+| P2.06 | [F83 Know and respect the limits of each subscription](features/know-and-respect-the-limits-of-each-subscription/overview.md) | Tie a subscription to its person, agent and computers. Recognise a reached plan limit, wait for the reset or use the fallback agent, never switch to paid use. | F30, F29, F21 | — |
+| P2.07 | [F84 Tell me when work finishes, fails or gets stuck](features/tell-me-when-work-finishes-fails-or-gets/overview.md) | Notify each person, as chosen per project, when work finishes, fails, is stopped by a limit or waits on an offline computer. Check for stuck work on a schedule. | F77 | — |
+| P2.08 | [F85 NightShift is tested on GitHub and released with one command](features/nightshift-is-tested-on-github-and-released-with/overview.md) | Run NightShift's own tests on GitHub for three systems on every pull request. Release with one command that can go back. Back up on a schedule. | F03, F10, F65 | — |
+| P2.09 | [F78 Qualification on real computers and agents](features/f78-end-to-end-f17-release-qualification/overview.md) | One repeatable run, kept in the repository, drives a disposable account and repository through the checks of the platform with a real browser and the real Claude Code and Codex, chosen explicitly: the four P1 stage checks, a manager answering a worker, a limit stopping a run. It writes an evidence folder (revision, schema, system, agent versions, each step with its attempts, usage and price, and what was not checked) and ticks the acceptance criteria of the cards it proves. | F17, F65, F77, F79, F85 | [Diagram](atlas/figures/24.en.svg) |
 
-### Portfolio and templates
+### Stage 2 · Three people, one project
 
-| Order | MarkView feature | Product references | Requires | Visuals |
+A project is shared by its members. Each person keeps their own computers, agents, subscriptions and costs; the repository is one thing wherever it is cloned, and work can move between computers and people.
+
+| Order | MarkView feature | Scope at this stage | Requires | Visuals |
 | --- | --- | --- | --- | --- |
-| P2.06 | [F32 Personal inbox and portfolio](features/f32-personal-inbox-and-portfolio/overview.md) | NS-01A, NS-01B | F05, F09, F27 | [Diagram](atlas/figures/04.en.svg) · [Preview](features/f32-personal-inbox-and-portfolio/preview/index.html) |
-| P2.07 | [F33 Activity tabs and project selection](features/f33-activity-tabs-and-project-selection/overview.md) | NS-02A, NS-02B | F32 | [Diagram](atlas/figures/04.en.svg) · [Preview](features/f33-activity-tabs-and-project-selection/preview/index.html) |
-| P2.08 | [F34 Versioned project templates](features/f34-versioned-project-templates/overview.md) | NS-04A | F06 | [Diagram](atlas/figures/04.en.svg) · [Preview](features/f34-versioned-project-templates/preview/index.html) |
+| P2.10 | [F86 One place for access checks, and who did what](features/one-place-for-access-checks-and-who-did/overview.md) | Send every route through one access function and keep who caused each answer, approval, note and setting. Nothing visible changes. | F04 | — |
+| P2.11 | [F87 Keep secrets out of stored agent output, and choose how long it is kept](features/keep-secrets-out-of-stored-agent-output-and/overview.md) | Remove secrets on the computer before output is sent. Delete stored output after the time a project sets; keep results, evidence and costs. | — | — |
+| P2.12 | [F88 A second confirmation before the site commands a computer](features/a-second-confirmation-before-the-site-commands-a/overview.md) | Offer a second sign-in factor and ask for a recent confirmation before an action that commands a computer. | F04 | — |
+| P2.13 | [F89 One repository on many computers](features/one-repository-on-many-computers/overview.md) | Know a repository by its Git address, list its clones, and send a task to a named computer or to any of the starter's computers that fits its labels. | F36, F21, F19 | — |
+| P2.14 | [F05 Share a project with people](features/f05-projects-invitations-and-overlapping-teams/overview.md) | Share a project with people. The owner creates a one-time link in the project's settings; a person who opens it signs in (GitHub sign-in creates the account when needed) and becomes a member once the owner admits them. | F04, F35, F86, F89 | [Diagram](atlas/figures/04.en.svg) · [Preview](features/f05-projects-invitations-and-overlapping-teams/preview/index.html) |
+| P2.15 | [F06 What a member may do](features/f06-permission-templates-and-resource-boundaries/overview.md) | Each member of a project gets fixed switches: operate (stop and pause runs of the project), sessions (read other members' agent output), costs, settings. Three presets are offered: owner, member, reviewer. | F05, F12, F86, F87 | [Diagram](atlas/figures/28.en.svg) · [Preview](features/f06-permission-templates-and-resource-boundaries/preview/index.html) |
+| P2.16 | [F90 Each member's own project manager](features/each-member-s-own-project-manager/overview.md) | In a shared project each member runs their own manager, which answers only that member's workers and is counted to that member. | F05 | — |
+| P2.17 | [F91 Hand work to another computer or to a teammate](features/hand-work-to-another-computer-or-to-a/overview.md) | Push a checkpoint to GitHub with a hand-over note and continue the task on another computer or with a teammate. | F59, F05 | — |
+| P2.18 | [F33 Addresses and tabs for every screen](features/f33-activity-tabs-and-project-selection/overview.md) | Every screen gets an address: view, project, section and opened item are in the URL, so reload, Back and Forward, a second window and a link sent to a teammate each open the same place, for those who may see it. The tab strip holds work items, workflow runs, discovery spaces and agent terminals as well as tasks. | F55 | [Diagram](atlas/figures/04.en.svg) · [Preview](features/f33-activity-tabs-and-project-selection/preview/index.html) |
+| P2.19 | [F32 Catch-up since the last visit](features/f32-personal-inbox-and-portfolio/overview.md) | The "All projects" page becomes the catch-up. Each card says what finished, failed and waits since this person last opened the project, and by whom, with the last activity and this month's spend, counted by the service per project. | F33, F05, F09, F27, F84 | [Diagram](atlas/figures/04.en.svg) · [Preview](features/f32-personal-inbox-and-portfolio/preview/index.html) |
 
-### Integrations, adapters and routing
+### Stage 3 · GitHub is the backbone
 
-| Order | MarkView feature | Product references | Requires | Visuals |
+Issues are the list of work, a pull request is the delivery, the issue thread is the discussion and a tag is the release. Everything goes through each member's own `gh` sign-in on their computer.
+
+| Order | MarkView feature | Scope at this stage | Requires | Visuals |
 | --- | --- | --- | --- | --- |
-| P2.09 | [F38 GitHub and Jira synchronization](features/f38-github-and-jira-synchronization/overview.md) | NS-07B | F36 | [Diagram](atlas/figures/14.en.svg) · [Preview](features/f38-github-and-jira-synchronization/preview/index.html) |
-| P2.10 | [F40 Research and feasibility workflows](features/f40-research-and-feasibility-workflows/overview.md) | NS-09B | F39, F29 | [Diagram](atlas/figures/14.en.svg) · [Preview](features/f40-research-and-feasibility-workflows/preview/index.html) |
-| P2.11 | [F17 Adapter SDK and conformance lab](features/f17-adapter-sdk-and-conformance-lab/overview.md) | NS-06C | F16 | [Diagram](atlas/figures/08.en.svg) · [Preview](features/f17-adapter-sdk-and-conformance-lab/preview/index.html) |
-| P2.12 | [F22 Manual, rule and AI priority policies](features/f22-manual-rule-and-ai-priority-policies/overview.md) | NS-19C | F21, F16 | [Diagram](atlas/figures/10.en.svg) · [Preview](features/f22-manual-rule-and-ai-priority-policies/preview/index.html) |
-| P2.13 | [F23 Optional idle capacity lending](features/f23-optional-idle-capacity-lending/overview.md) | NS-18C | F21, F20 | [Diagram](atlas/figures/18.en.svg) · [Preview](features/f23-optional-idle-capacity-lending/preview/index.html) |
-| P2.14 | [F24 Subscription partitions and expiring surplus](features/f24-subscription-partitions-and-expiring-surplus/overview.md) | NS-19D, NS-19E, NS-19F | F21 | [Diagram](atlas/figures/18.en.svg) · [Preview](features/f24-subscription-partitions-and-expiring-surplus/preview/index.html) |
+| P2.20 | [F38 GitHub issues and work items](features/f38-github-and-jira-synchronization/overview.md) | GitHub issues are the team's list of work. For a repository on GitHub a member picks open issues, or pastes an address, and each becomes a work item with title, description, checklist lines as criteria, labels and the link; importing again opens the same item. | F36, F35, F64, F89 | [Diagram](atlas/figures/14.en.svg) · [Preview](features/f38-github-and-jira-synchronization/preview/index.html) |
+| P2.21 | [F92 A change is delivered as a pull request](features/a-change-is-delivered-as-a-pull-request/overview.md) | Push the branch and open a pull request through the member's own `gh`. Show reviews and checks, send review comments back to the agent, finish the item when it is merged on GitHub. | F61, F64, F59, F53, F38 | — |
+| P2.22 | [F41 Discussion in the GitHub thread, with the manager](features/f41-team-channels-threads-and-searchable-history/overview.md) | The discussion of a work item is the thread of its GitHub issue and pull request, shown on the item and written from it under the member's own name, so the team keeps one conversation. Writing `@manager` hands the message to that member's project manager, and its answer is posted to the thread, marked as the manager's. | F38, F35, F18, F90, F92 | [Diagram](atlas/figures/12.en.svg) · [Preview](features/f41-team-channels-threads-and-searchable-history/preview/index.html) |
+| P2.23 | [F93 Checks on Mac, Windows and Linux before review](features/checks-on-mac-windows-and-linux-before-review/overview.md) | Run a project's check on the exact revision on a computer of each system it names and show one result per system. | F62 | — |
+| P2.24 | [F20 Rules for delivery actions](features/f20-delegation-and-execution-isolation/overview.md) | Rules for delivery actions per project. For pushing a branch, opening a pull request, merging, publishing a decision to Git and restarting CI, the project says allow, ask each time or forbid, and may ask for a person other than the one who started the work. | F61, F59, F06, F92 | [Diagram](atlas/figures/28.en.svg) · [Preview](features/f20-delegation-and-execution-isolation/preview/index.html) |
+| P2.25 | [F66 Releases, trace and findings](features/f66-release-trace-and-feedback-classification/overview.md) | A release is a tag or GitHub release of a repository. The computer lists the commits since the previous one and the service matches them to merged pull requests and work items. | F65, F35, F27, F38, F92 | [Diagram](atlas/figures/24.en.svg) · [Preview](features/f66-release-trace-and-feedback-classification/preview/index.html) |
 
-### Design, planning and advanced quality controls
+### Stage 4 · Rules and quality of the work
 
-| Order | MarkView feature | Product references | Requires | Visuals |
+The team agrees on rules, defaults and reviews once, and every member's agents follow them. Runs can be compared, and a workflow version can be tried and taken back.
+
+| Order | MarkView feature | Scope at this stage | Requires | Visuals |
 | --- | --- | --- | --- | --- |
-| P2.15 | [F49 X-Ray component map and source navigation](features/f49-x-ray-component-map-and-source-navigation/overview.md) | NS-12A | F36, F16, F35 | [Diagram](atlas/figures/14.en.svg) · [Preview](features/f49-x-ray-component-map-and-source-navigation/preview/index.html) |
-| P2.16 | [F50 Existing repository onboarding and comparison](features/f50-existing-repository-onboarding-and-comparison/overview.md) | NS-12B, NS-12C | F49, F29 | [Diagram](atlas/figures/14.en.svg) · [Preview](features/f50-existing-repository-onboarding-and-comparison/preview/index.html) |
-| P2.17 | [F51 UI Studio and approved Preview criteria](features/f51-ui-studio-and-approved-preview-criteria/overview.md) | NS-13A, NS-13B | F35, F49, F62 | [Diagram](atlas/figures/14.en.svg) · [Preview](features/f51-ui-studio-and-approved-preview-criteria/preview/index.html) |
-| P2.18 | [F54 Local planning, complexity and risk estimates](features/f54-local-planning-complexity-and-risk-estimates/overview.md) | NS-15A, NS-15C | F52, F29, F16, F55 | [Diagram](atlas/figures/07.en.svg) · [Preview](features/f54-local-planning-complexity-and-risk-estimates/preview/index.html) |
-| P2.19 | [F56 Purpose-specific Supervisor](features/f56-purpose-specific-supervisor/overview.md) | NS-16A | F55, F27 | [Diagram](atlas/figures/15.en.svg) · [Preview](features/f56-purpose-specific-supervisor/preview/index.html) |
-| P2.20 | [F57 Compliance rule enforcement](features/f57-compliance-rule-enforcement/overview.md) | NS-16B | F52, F06 | [Diagram](atlas/figures/07.en.svg) · [Preview](features/f57-compliance-rule-enforcement/preview/index.html) |
-| P2.21 | [F66 Release trace and feedback classification](features/f66-release-trace-and-feedback-classification/overview.md) | NS-30A, NS-30B | F65, F35, F27 | [Diagram](atlas/figures/24.en.svg) · [Preview](features/f66-release-trace-and-feedback-classification/preview/index.html) |
+| P2.26 | [F57 Project rules](features/f57-compliance-rule-enforcement/overview.md) | Project rules that every member's agents follow. They live in a file in the repository, so they are versioned, reviewed in a pull request and the same for everyone; the site shows them. | F52, F62, F82 | [Diagram](atlas/figures/07.en.svg) · [Preview](features/f57-compliance-rule-enforcement/preview/index.html) |
+| P2.27 | [F34 Project defaults and templates](features/f34-versioned-project-templates/overview.md) | A project gets defaults that every member's work starts from: the workflow its items run through, and the agent, model, mode, test command per system and skills offered when a task starts. Workflows can belong to a project, so the team edits and uses one process. | F53, F57, F82 | [Diagram](atlas/figures/04.en.svg) · [Preview](features/f34-versioned-project-templates/preview/index.html) |
+| P2.28 | [F94 Always allow for one project](features/always-allow-for-one-project/overview.md) | Let an "always allow" rule apply to one project on one computer instead of the whole computer. | — | — |
+| P2.29 | [F54 Complexity, risk and forecast](features/f54-local-planning-complexity-and-risk-estimates/overview.md) | A work item carries complexity and risk (low, medium, high), each with its source (rule, agent, person), reason and history. Rules give a first value with no computer online. | F52, F29, F60, F53, F92 | [Diagram](atlas/figures/07.en.svg) · [Preview](features/f54-local-planning-complexity-and-risk-estimates/preview/index.html) |
+| P2.30 | [F56 A reviewer with a purpose](features/f56-purpose-specific-supervisor/overview.md) | No new role. A workflow review step gets a purpose (free text or a review skill such as "access checks"), a model and a level. | F53, F54, F82, F92 | [Diagram](atlas/figures/15.en.svg) · [Preview](features/f56-purpose-specific-supervisor/preview/index.html) |
+| P2.31 | [F51 Approved previews and screenshots](features/f51-ui-studio-and-approved-preview-criteria/overview.md) | A work item can name a preview: an HTML file in its repository. A member opens it on the site and approves it; the approval is bound to the content of the file. | F35, F62, F92 | [Diagram](atlas/figures/14.en.svg) · [Preview](features/f51-ui-studio-and-approved-preview-criteria/preview/index.html) |
+| P2.32 | [F69 Workflow version in use, trial and return](features/f69-staged-adoption-and-reversal/overview.md) | A workflow has a chosen "version in use" instead of "always the newest". Publishing can switch at once or wait. | F53 | [Diagram](atlas/figures/19.en.svg) · [Preview](features/f69-staged-adoption-and-reversal/preview/index.html) |
+| P2.33 | [F67 Compare runs](features/f67-measured-improvement-suggestions/overview.md) | A Compare view on Usage. Choose a selection (project, workflow, version, step, agent, model, person, computer or system, period) and see the sample size, the share accepted (pull request merged), repairs per run, median and total cost, and median elapsed and waiting time, with unknown readings counted apart. | F27, F53, F69 | [Diagram](atlas/figures/19.en.svg) · [Preview](features/f67-measured-improvement-suggestions/preview/index.html) |
+| P2.34 | [F68 Try a workflow version on past work](features/f68-experiment-authority-design-and-budgets/overview.md) | Try a version on past work: pick up to N finished runs and a draft or an older version of a workflow. Each is run again from its recorded base commit on a branch that can never be merged and opens no pull request, under a limit set for this trial. | F67, F29 | [Diagram](atlas/figures/19.en.svg) · [Preview](features/f68-experiment-authority-design-and-budgets/preview/index.html) |
+| P2.35 | [F22 A queue you can see and steer](features/f22-manual-rule-and-ai-priority-policies/overview.md) | The queue is visible and can be steered: per computer, in order, each row with its priority, where that came from (a person, a rule) and why it waits. A waiting task can be raised, lowered or given a start time from its row; each change is kept with time and source. | F21 | [Diagram](atlas/figures/10.en.svg) · [Preview](features/f22-manual-rule-and-ai-priority-policies/preview/index.html) |
+| P2.36 | [F95 Search and export what agents did](features/search-and-export-what-agents-did/overview.md) | Search instructions, messages, agent output, questions and notes by project, person, computer, agent and time. Export a selection with its output. | F09 | — |
 
-### Meetings and collaboration
+### Stage 5 · Knowledge and reuse
 
-| Order | MarkView feature | Product references | Requires | Visuals |
+Skills, repository briefs, research, live transcripts and a project map: what one person or one agent learned becomes available to the others.
+
+| Order | MarkView feature | Scope at this stage | Requires | Visuals |
 | --- | --- | --- | --- | --- |
-| P2.22 | [F45 Live transcription and concurrent assistance](features/f45-live-transcription-and-concurrent-assistance/overview.md) | NS-10D | F43, F42 | [Diagram](atlas/figures/13.en.svg) · [Preview](features/f45-live-transcription-and-concurrent-assistance/preview/index.html) |
-| P2.23 | [F47 Presenter mode and controlled co-editing](features/f47-presenter-mode-and-controlled-co-editing/overview.md) | NS-11A | F41, F18 | [Diagram](atlas/figures/12.en.svg) · [Preview](features/f47-presenter-mode-and-controlled-co-editing/preview/index.html) |
-| P2.24 | [F48 Client portal and expiring review links](features/f48-client-portal-and-expiring-review-links/overview.md) | NS-11B | F35, F06 | [Diagram](atlas/figures/28.en.svg) · [Preview](features/f48-client-portal-and-expiring-review-links/preview/index.html) |
+| P2.37 | [F70 Skills from the repository and a personal library](features/f70-personal-libraries-and-sharing-review/overview.md) | Skills come from three places. Skills committed in the project's repository are offered to every member's agents working there, on any computer. | F16, F82 | [Diagram](atlas/figures/20.en.svg) · [Preview](features/f70-personal-libraries-and-sharing-review/preview/index.html) |
+| P2.38 | [F72 Skill versions and origin](features/f72-versioned-packages-and-provenance/overview.md) | Every library skill has numbered versions with a content hash; a repository skill is known by its commit. A launch records name, version or commit, hash and source of each skill, and the task shows what really ran. | F70 | [Diagram](atlas/figures/20.en.svg) · [Preview](features/f72-versioned-packages-and-provenance/preview/index.html) |
+| P2.39 | [F50 Read this repository](features/f50-existing-repository-onboarding-and-comparison/overview.md) | "Read this repository": for a repository of a project the computer measures three depths for free with Git (the current state, plus 90 days of history, all history), and the site shows a token and cost range for each from the project's own priced history. Nothing runs until one is chosen. | F36, F29 | [Diagram](atlas/figures/14.en.svg) · [Preview](features/f50-existing-repository-onboarding-and-comparison/preview/index.html) |
+| P2.40 | [F40 Research questions in discovery](features/f40-research-and-feasibility-workflows/overview.md) | A research question in a discovery space: a member writes the question with its options and chooses a repository, an agent, a computer and a limit. It runs as an investigation that gets the question and the space's cited passages. | F39, F29, F42 | [Diagram](atlas/figures/14.en.svg) · [Preview](features/f40-research-and-feasibility-workflows/preview/index.html) |
+| P2.41 | [F45 Live transcript during a call](features/f45-live-transcription-and-concurrent-assistance/overview.md) | While a call is recorded on a Mac, the computer transcribes it in segments of about half a minute and sends the passages to the discovery space of the project, where every member sees the transcript grow, with its delay. On a press one agent reads what was said so far against the space's proposals and returns contradictions and open questions with their passages. | F43, F42 | [Diagram](atlas/figures/13.en.svg) · [Preview](features/f45-live-transcription-and-concurrent-assistance/preview/index.html) |
+| P2.42 | [F49 Project map checked against the code](features/f49-x-ray-component-map-and-source-navigation/overview.md) | "Map this project" starts one investigation in the project folder with a NightShift skill. The agent returns components and connections; each connection carries repository, revision, path, line and how it was seen. | F36, F35, F50, F82 | [Diagram](atlas/figures/14.en.svg) · [Preview](features/f49-x-ray-component-map-and-source-navigation/preview/index.html) |
 
-### Improvement, reuse and full qualification
+### Stage 6 · Shared capacity and people outside
 
-| Order | MarkView feature | Product references | Requires | Visuals |
+A computer offered to teammates, votes, links for people outside and the remaining team features. Each needs the stages before it.
+
+| Order | MarkView feature | Scope at this stage | Requires | Visuals |
 | --- | --- | --- | --- | --- |
-| P2.25 | [F67 Measured improvement suggestions](features/f67-measured-improvement-suggestions/overview.md) | NS-25A, NS-25D | F27, F55 | [Diagram](atlas/figures/19.en.svg) · [Preview](features/f67-measured-improvement-suggestions/preview/index.html) |
-| P2.26 | [F68 Experiment authority, design and budgets](features/f68-experiment-authority-design-and-budgets/overview.md) | NS-25C, NS-25E, NS-25F | F67, F29 | [Diagram](atlas/figures/19.en.svg) · [Preview](features/f68-experiment-authority-design-and-budgets/preview/index.html) |
-| P2.27 | [F69 Staged adoption and reversal](features/f69-staged-adoption-and-reversal/overview.md) | NS-25B | F68 | [Diagram](atlas/figures/19.en.svg) · [Preview](features/f69-staged-adoption-and-reversal/preview/index.html) |
-| P2.28 | [F70 Personal libraries and sharing review](features/f70-personal-libraries-and-sharing-review/overview.md) | NS-26A, NS-26B | F35, F16 | [Diagram](atlas/figures/20.en.svg) · [Preview](features/f70-personal-libraries-and-sharing-review/preview/index.html) |
-| P2.29 | [F71 Exclusive project export controls](features/f71-exclusive-project-export-controls/overview.md) | NS-26C, NS-26D | F70 | [Diagram](atlas/figures/20.en.svg) · [Preview](features/f71-exclusive-project-export-controls/preview/index.html) |
-| P2.30 | [F72 Versioned packages and provenance](features/f72-versioned-packages-and-provenance/overview.md) | NS-27A, NS-27B | F71 | [Diagram](atlas/figures/20.en.svg) · [Preview](features/f72-versioned-packages-and-provenance/preview/index.html) |
-| P2.31 | [F73 Reuse comparison and adoption modes](features/f73-reuse-comparison-and-adoption-modes/overview.md) | NS-28A, NS-28B | F72, F28 | [Diagram](atlas/figures/20.en.svg) · [Preview](features/f73-reuse-comparison-and-adoption-modes/preview/index.html) |
-| P2.32 | [F78 End-to-end F17 release qualification](features/f78-end-to-end-f17-release-qualification/overview.md) | Engineering | F66, F37, F42, F45, F46, F76, F77, F10, F41, F61, F64, F03, F07, F17, F12, F25, F51, F54, F56, F59, F62, F63, F65, F28, F29, F30, F31, F19, F20, F21, F39, F43, F44 | [Diagram](atlas/figures/24.en.svg) |
+| P2.43 | [F96 An agent sees only what its task needs](features/an-agent-sees-only-what-its-task-needs/overview.md) | Start a worker with only its task's environment and limit its reads to its worktree, tools and project folders on all three systems. | F58, F25 | — |
+| P2.44 | [F23 Offer a computer to the project](features/f23-optional-idle-capacity-lending/overview.md) | Offer a computer to a project for checks. Its owner switches the offer on per project, with slots and hours. | F19, F06, F20, F79, F93 | [Diagram](atlas/figures/18.en.svg) · [Preview](features/f23-optional-idle-capacity-lending/preview/index.html) |
+| P2.45 | [F24 Subscriptions of a shared project](features/f24-subscription-partitions-and-expiring-surplus/overview.md) | The project page shows the subscriptions its members bring: per person which plans, what is known of the current window, when it resets, and how the month's price splits over the project's work. A member may mark a part of a plan as available to the project. | F30, F23, F83 | [Diagram](atlas/figures/18.en.svg) · [Preview](features/f24-subscription-partitions-and-expiring-surplus/preview/index.html) |
+| P2.46 | [F07 Admission by vote](features/f07-team-admission-and-voting/overview.md) | A project can require that a new person is admitted by its members, not by the owner alone: all agree, a majority, or the owner decides (the default). The request waits in each member's inbox with a notification. | F06 | [Diagram](atlas/figures/04.en.svg) · [Preview](features/f07-team-admission-and-voting/preview/index.html) |
+| P2.47 | [F48 Review links for people outside](features/f48-client-portal-and-expiring-review-links/overview.md) | A member creates a review link for one thing: the approved requirements of a discovery space, or one work item with its criteria. It is a long random address with an expiry and a revoke button. | F35, F06 | [Diagram](atlas/figures/28.en.svg) · [Preview](features/f48-client-portal-and-expiring-review-links/preview/index.html) |
+| P2.48 | [F47 Follow one screen together](features/f47-presenter-mode-and-controlled-co-editing/overview.md) | Follow one screen together: a member shares a view of the site (a work item, a run, an agent's terminal) with the members of the project as a link. The others see it move as the presenter moves, read only, and can leave comments tied to what is shown. | F41, F18 | [Diagram](atlas/figures/12.en.svg) · [Preview](features/f47-presenter-mode-and-controlled-co-editing/preview/index.html) |
+| P2.49 | [F71 Nothing leaves this project](features/f71-exclusive-project-export-controls/overview.md) | A project setting "nothing leaves this project". While it is on, nothing from its folders or agents can be added to a personal skill library, comparisons and suggestions for other projects leave its runs out, and an export leaves it out unless it is asked for by name. | F70 | [Diagram](atlas/figures/20.en.svg) · [Preview](features/f71-exclusive-project-export-controls/preview/index.html) |
+| P2.50 | [F73 Look for earlier work before building](features/f73-reuse-comparison-and-adoption-modes/overview.md) | Before something new is built: a workflow step "look for earlier work" searches the team's repositories, work items and skills for something to reuse and returns candidates with their source, how they would have to be changed, and an estimate against building anew from the project's history. | F72, F54 | [Diagram](atlas/figures/20.en.svg) · [Preview](features/f73-reuse-comparison-and-adoption-modes/preview/index.html) |
+| P2.51 | [F97 Open registration and password recovery by email](features/open-registration-and-password-recovery-by-email/overview.md) | Let the operator open registration with a confirmed e-mail address and reset a forgotten password by link. | F04, F05 | — |
 
 ### Parked commercial concepts
 
@@ -204,8 +256,8 @@ F74 and F75 are reference material only. Keep sales and paid plans disabled unle
 
 | Order | MarkView feature | Product references | Requires | Visuals |
 | --- | --- | --- | --- | --- |
-| P2.33 | [F74 Deferred commercial offer comparison](features/f74-deferred-commercial-offer-comparison/overview.md) | NS-29A, NS-29B, NS-29C | F73 | [Diagram](atlas/figures/20.en.svg) · [Preview](features/f74-deferred-commercial-offer-comparison/preview/index.html) |
-| P2.34 | [F75 Deferred entitlement history](features/f75-deferred-entitlement-history/overview.md) | NS-29D, NS-29E | F74 | [Diagram](atlas/figures/20.en.svg) · [Preview](features/f75-deferred-entitlement-history/preview/index.html) |
+| P2.52 | [F74 Deferred commercial offer comparison](features/f74-deferred-commercial-offer-comparison/overview.md) | NS-29A, NS-29B, NS-29C | F73 | [Diagram](atlas/figures/20.en.svg) · [Preview](features/f74-deferred-commercial-offer-comparison/preview/index.html) |
+| P2.53 | [F75 Deferred entitlement history](features/f75-deferred-entitlement-history/overview.md) | NS-29D, NS-29E | F74 | [Diagram](atlas/figures/20.en.svg) · [Preview](features/f75-deferred-entitlement-history/preview/index.html) |
 
 ## Coverage
 

@@ -1,7 +1,7 @@
 ---
 type: feature
 id: f23-optional-idle-capacity-lending
-title: P2.13 · F23 Optional idle capacity lending
+title: P2.44 · F23 Offer a computer to the project
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-29
@@ -20,17 +20,27 @@ understanding:
   Acceptance Criteria: known
 schema: 1
 ui_change: yes
-priority: medium
-updated: 2026-12-29
+priority: low
+updated: 2026-12-30
 ---
 
-# P2.13 · F23 Optional idle capacity lending
+# P2.44 · F23 Offer a computer to the project
 
 ## Idea
 
-**Delivery**  P2.13 · Further development
+**Delivery**  P2.44 · Team platform · Stage 6 · Shared capacity and people outside
 
-**Requires**  [F21](../f21-priority-queue-and-member-rotation/overview.md) · [F20](../f20-delegation-and-execution-isolation/overview.md)
+**Requires**  [F19](../f19-machine-offers-and-owner-controls/overview.md) · [F06](../f06-permission-templates-and-resource-boundaries/overview.md) · [F20](../f20-delegation-and-execution-isolation/overview.md)
+
+**Also needs**  [F79 NightShift on Windows and Linux](../nightshift-on-windows-and-linux/overview.md) · [F93 Checks on Mac, Windows and Linux before review](../checks-on-mac-windows-and-linux-before-review/overview.md)
+
+**Build at this stage**  Offer a computer to a project for checks. Its owner switches the offer on per project, with slots and hours. Then the checks of the project's members (no agents, no subscription) may run there in the sandbox, in a disposable clone fetched from GitHub that is removed and verified afterwards. The owner sees every run, whose it was and what it used, can stop it or withdraw the offer, and the owner's own work always goes first.
+
+**Pass this stage**  A teammate offers their Windows server to the project. Your change made on a Mac gets its Windows check there: the result names that computer and its owner, who sees the run in their list. The disposable clone is gone afterwards. The owner starts a task of their own: it goes first. The offer is withdrawn: the next check says that no Windows computer is available.
+
+**Later**  Agent runs on a teammate's computer and subscription, giving capacity back when its owner needs it, shares in percent.
+
+The full specification below was written before the product existed and spans multiple releases. Where it speaks of teams, roles or libraries in other words than the stage above, the stage above holds. Leave later criteria open when the stage passes.
 
 [Ordered backlog and stage checks](../../backlog.md)
 

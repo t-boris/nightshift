@@ -1,7 +1,7 @@
 ---
 type: feature
 id: f72-versioned-packages-and-provenance
-title: P2.30 · F72 Versioned packages and provenance
+title: P2.38 · F72 Skill versions and origin
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-29
@@ -21,16 +21,24 @@ understanding:
 schema: 1
 ui_change: yes
 priority: medium
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
-# P2.30 · F72 Versioned packages and provenance
+# P2.38 · F72 Skill versions and origin
 
 ## Idea
 
-**Delivery**  P2.30 · Further development
+**Delivery**  P2.38 · Team platform · Stage 5 · Knowledge and reuse
 
-**Requires**  [F71](../f71-exclusive-project-export-controls/overview.md)
+**Requires**  [F70](../f70-personal-libraries-and-sharing-review/overview.md)
+
+**Build at this stage**  Every library skill has numbered versions with a content hash; a repository skill is known by its commit. A launch records name, version or commit, hash and source of each skill, and the task shows what really ran. Two skills with one name and different content are shown as two, with their sources. A project or a launch default either follows the newest version or stays on a chosen one, and the skill shows where an older version is still in use.
+
+**Pass this stage**  Edit a library skill twice and launch with v1 and with v3: each card names its version, and "start again" on the first uses v1. Change the same-named skill locally on one computer: the form shows both with their sources. Open a task from last week: its skill versions can still be opened.
+
+**Later**  Bundles of skills with a workflow, dependencies between them, reuse compared with building anew (F73).
+
+The full specification below was written before the product existed and spans multiple releases. Where it speaks of teams, roles or libraries in other words than the stage above, the stage above holds. Leave later criteria open when the stage passes.
 
 [Ordered backlog and stage checks](../../backlog.md)
 

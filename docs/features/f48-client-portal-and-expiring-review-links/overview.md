@@ -1,7 +1,7 @@
 ---
 type: feature
 id: f48-client-portal-and-expiring-review-links
-title: P2.24 · F48 Client portal and expiring review links
+title: P2.47 · F48 Review links for people outside
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-29
@@ -20,17 +20,25 @@ understanding:
   Acceptance Criteria: known
 schema: 1
 ui_change: yes
-priority: medium
-updated: 2026-12-29
+priority: low
+updated: 2026-12-30
 ---
 
-# P2.24 · F48 Client portal and expiring review links
+# P2.47 · F48 Review links for people outside
 
 ## Idea
 
-**Delivery**  P2.24 · Further development
+**Delivery**  P2.47 · Team platform · Stage 6 · Shared capacity and people outside
 
 **Requires**  [F35](../f35-work-items-and-evidence-links/overview.md) · [F06](../f06-permission-templates-and-resource-boundaries/overview.md)
+
+**Build at this stage**  A member creates a review link for one thing: the approved requirements of a discovery space, or one work item with its criteria. It is a long random address with an expiry and a revoke button. It opens, without sign-in, a page with exactly that frozen content: no costs, no agent output, no passages unless ticked. The visitor types a name and records "approve" or "request changes" with a comment. The answer is kept against the content shown, appears on the item with a notification, and is refused when the content changed since.
+
+**Pass this stage**  Create a link for a work item, open it in a private window and approve. Edit a criterion and approve from the old tab: refused, "this changed". Revoke the link: the page shows nothing. Let another expire: the same. No cost and no agent output is in the page's responses.
+
+**Later**  A portal with several items, sign-in for clients, links to previews (F51).
+
+The full specification below was written before the product existed and spans multiple releases. Where it speaks of teams, roles or libraries in other words than the stage above, the stage above holds. Leave later criteria open when the stage passes.
 
 [Ordered backlog and stage checks](../../backlog.md)
 

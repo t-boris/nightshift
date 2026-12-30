@@ -1,7 +1,7 @@
 ---
 type: feature
 id: f70-personal-libraries-and-sharing-review
-title: P2.28 · F70 Personal libraries and sharing review
+title: P2.37 · F70 Skills from the repository and a personal library
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-29
@@ -21,16 +21,26 @@ understanding:
 schema: 1
 ui_change: yes
 priority: medium
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
-# P2.28 · F70 Personal libraries and sharing review
+# P2.37 · F70 Skills from the repository and a personal library
 
 ## Idea
 
-**Delivery**  P2.28 · Further development
+**Delivery**  P2.37 · Team platform · Stage 5 · Knowledge and reuse
 
-**Requires**  [F35](../f35-work-items-and-evidence-links/overview.md) · [F16](../f16-managed-agent-cli-and-local-mcp-integration/overview.md)
+**Requires**  [F16](../f16-managed-agent-cli-and-local-mcp-integration/overview.md)
+
+**Also needs**  [F82 Model, mode and skills for every task and workflow step](../model-mode-and-skills-for-every-task-and/overview.md)
+
+**Build at this stage**  Skills come from three places. Skills committed in the project's repository are offered to every member's agents working there, on any computer. A personal library on the site holds a person's own skills and delivers them to all their computers: a skill is added by taking one that exists on a computer or by writing it on the site. NightShift's own skills are delivered the same way, so a new one needs no new app. Each skill shows where it came from and which agents ran with it.
+
+**Pass this stage**  Commit a skill to the repository: a teammate's agent on Windows is offered it without any setup. Take a skill that exists only on the laptop into the library and launch an agent with it on the Linux machine: it uses it. Edit it on the site and launch again: the new text. A folder with a binary or an oversized file is refused with the reason.
+
+**Later**  Suggestions of new skills from repeated instructions, sharing a personal skill with the team through a pull request, review of rights.
+
+The full specification below was written before the product existed and spans multiple releases. Where it speaks of teams, roles or libraries in other words than the stage above, the stage above holds. Leave later criteria open when the stage passes.
 
 [Ordered backlog and stage checks](../../backlog.md)
 

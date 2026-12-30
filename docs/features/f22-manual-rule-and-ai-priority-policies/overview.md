@@ -1,7 +1,7 @@
 ---
 type: feature
 id: f22-manual-rule-and-ai-priority-policies
-title: P2.12 · F22 Manual, rule and AI priority policies
+title: P2.35 · F22 A queue you can see and steer
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-29
@@ -21,16 +21,24 @@ understanding:
 schema: 1
 ui_change: yes
 priority: medium
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
-# P2.12 · F22 Manual, rule and AI priority policies
+# P2.35 · F22 A queue you can see and steer
 
 ## Idea
 
-**Delivery**  P2.12 · Further development
+**Delivery**  P2.35 · Team platform · Stage 4 · Rules and quality of the work
 
-**Requires**  [F21](../f21-priority-queue-and-member-rotation/overview.md) · [F16](../f16-managed-agent-cli-and-local-mcp-integration/overview.md)
+**Requires**  [F21](../f21-priority-queue-and-member-rotation/overview.md)
+
+**Build at this stage**  The queue is visible and can be steered: per computer, in order, each row with its priority, where that came from (a person, a rule) and why it waits. A waiting task can be raised, lowered or given a start time from its row; each change is kept with time and source. Two rules can be switched on per project: the repair of a bug starts as high, and a follow-up to a running conversation goes before new work. A choice made by hand always wins.
+
+**Pass this stage**  With one slot busy queue A1, A2 and then a bug repair B1: with the rule on, the list shows B1, A1, A2, and B1 says "rule: bug repair". Lower B1 by hand: A1, A2, B1, marked "set by you". Give A2 a start time tonight: it waits with that reason and starts then.
+
+**Later**  Priority proposed by the manager, deadlines and "blocked by" on work items.
+
+The full specification below was written before the product existed and spans multiple releases. Where it speaks of teams, roles or libraries in other words than the stage above, the stage above holds. Leave later criteria open when the stage passes.
 
 [Ordered backlog and stage checks](../../backlog.md)
 

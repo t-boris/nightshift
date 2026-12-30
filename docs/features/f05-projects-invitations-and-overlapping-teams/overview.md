@@ -1,7 +1,7 @@
 ---
 type: feature
 id: f05-projects-invitations-and-overlapping-teams
-title: P2.01 · F05 Projects, invitations and overlapping teams
+title: P2.14 · F05 Share a project with people
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-29
@@ -20,17 +20,27 @@ understanding:
   Acceptance Criteria: known
 schema: 1
 ui_change: yes
-priority: medium
-updated: 2026-12-29
+priority: high
+updated: 2026-12-30
 ---
 
-# P2.01 · F05 Projects, invitations and overlapping teams
+# P2.14 · F05 Share a project with people
 
 ## Idea
 
-**Delivery**  P2.01 · Further development
+**Delivery**  P2.14 · Team platform · Stage 2 · Three people, one project
 
 **Requires**  [F04](../f04-free-registration-and-account-sessions/overview.md) · [F35](../f35-work-items-and-evidence-links/overview.md)
+
+**Also needs**  [F86 One place for access checks, and who did what](../one-place-for-access-checks-and-who-did/overview.md) · [F89 One repository on many computers](../one-repository-on-many-computers/overview.md)
+
+**Build at this stage**  Share a project with people. The owner creates a one-time link in the project's settings; a person who opens it signs in (GitHub sign-in creates the account when needed) and becomes a member once the owner admits them. A member sees the project in the header menu with its overview, repositories, work items and who works on what, attaches clones on their own computers and runs work only there. Each person's computers, agents, terminals, questions, subscriptions and costs stay their own; the project shows spend per member to its owner. Removing a member ends their access at the next request.
+
+**Pass this stage**  With three accounts and two projects, invite two people to one project. Each sees that project and not the other, clones its repository on their own computer and runs a task there. The owner sees the task and its result under the member's name and cannot launch anything on the member's computer. Remove a member: after a reload the project is gone for them and a direct request answers "not found".
+
+**Later**  Teams as named groups, several teams per project, overlapping membership, admission by vote (F07).
+
+The full specification below was written before the product existed and spans multiple releases. Where it speaks of teams, roles or libraries in other words than the stage above, the stage above holds. Leave later criteria open when the stage passes.
 
 [Ordered backlog and stage checks](../../backlog.md)
 

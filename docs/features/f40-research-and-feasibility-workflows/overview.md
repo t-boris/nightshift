@@ -1,7 +1,7 @@
 ---
 type: feature
 id: f40-research-and-feasibility-workflows
-title: P2.10 · F40 Research and feasibility workflows
+title: P2.40 · F40 Research questions in discovery
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-29
@@ -21,16 +21,24 @@ understanding:
 schema: 1
 ui_change: yes
 priority: medium
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
-# P2.10 · F40 Research and feasibility workflows
+# P2.40 · F40 Research questions in discovery
 
 ## Idea
 
-**Delivery**  P2.10 · Further development
+**Delivery**  P2.40 · Team platform · Stage 5 · Knowledge and reuse
 
-**Requires**  [F39](../f39-discovery-before-a-project-exists/overview.md) · [F29](../f29-budget-limits-and-atomic-reservations/overview.md)
+**Requires**  [F39](../f39-discovery-before-a-project-exists/overview.md) · [F29](../f29-budget-limits-and-atomic-reservations/overview.md) · [F42](../f42-local-ai-analysis-of-conversations/overview.md)
+
+**Build at this stage**  A research question in a discovery space: a member writes the question with its options and chooses a repository, an agent, a computer and a limit. It runs as an investigation that gets the question and the space's cited passages. The answer returns into the space as a source: a recommendation, evidence for and against each option citing passages and places in the code, and lines marked "not established". Findings become proposals that a person approves. A stopped study keeps what it returned and its cost. Readings of transcripts are held against limits like any step.
+
+**Pass this stage**  In a space with two notes that disagree, ask "build new or adapt the existing" with a limit of 1 USD: both options, citations, and what could not be established. Withdraw a note: the recommendation is marked out of date. Stop a second study midway: its text and cost stay. With a limit of 0.01 USD it is refused, naming the limit.
+
+**Later**  Research in several steps in the workflow editor, studies without a repository, promoting into a new project.
+
+The full specification below was written before the product existed and spans multiple releases. Where it speaks of teams, roles or libraries in other words than the stage above, the stage above holds. Leave later criteria open when the stage passes.
 
 [Ordered backlog and stage checks](../../backlog.md)
 

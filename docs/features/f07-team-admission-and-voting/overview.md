@@ -1,7 +1,7 @@
 ---
 type: feature
 id: f07-team-admission-and-voting
-title: P2.03 · F07 Team admission and voting
+title: P2.46 · F07 Admission by vote
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-29
@@ -20,17 +20,25 @@ understanding:
   Acceptance Criteria: known
 schema: 1
 ui_change: yes
-priority: medium
-updated: 2026-12-29
+priority: low
+updated: 2026-12-30
 ---
 
-# P2.03 · F07 Team admission and voting
+# P2.46 · F07 Admission by vote
 
 ## Idea
 
-**Delivery**  P2.03 · Further development
+**Delivery**  P2.46 · Team platform · Stage 6 · Shared capacity and people outside
 
 **Requires**  [F06](../f06-permission-templates-and-resource-boundaries/overview.md)
+
+**Build at this stage**  A project can require that a new person is admitted by its members, not by the owner alone: all agree, a majority, or the owner decides (the default). The request waits in each member's inbox with a notification. A member removed while a vote runs asks for a fresh decision.
+
+**Pass this stage**  Three members invite a fourth with "all agree": two agree and the fourth sees nothing; the third agrees and access appears. Repeat with one refusal: no access, and the request is closed with the result.
+
+**Later**  Votes on rules and limits, teams with shared capacity.
+
+The full specification below was written before the product existed and spans multiple releases. Where it speaks of teams, roles or libraries in other words than the stage above, the stage above holds. Leave later criteria open when the stage passes.
 
 [Ordered backlog and stage checks](../../backlog.md)
 

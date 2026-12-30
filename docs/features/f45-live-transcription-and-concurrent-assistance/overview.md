@@ -1,7 +1,7 @@
 ---
 type: feature
 id: f45-live-transcription-and-concurrent-assistance
-title: P2.22 · F45 Live transcription and concurrent assistance
+title: P2.41 · F45 Live transcript during a call
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-29
@@ -21,16 +21,24 @@ understanding:
 schema: 1
 ui_change: yes
 priority: medium
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
-# P2.22 · F45 Live transcription and concurrent assistance
+# P2.41 · F45 Live transcript during a call
 
 ## Idea
 
-**Delivery**  P2.22 · Further development
+**Delivery**  P2.41 · Team platform · Stage 5 · Knowledge and reuse
 
 **Requires**  [F43](../f43-meetings-screen-sharing-and-external-capture/overview.md) · [F42](../f42-local-ai-analysis-of-conversations/overview.md)
+
+**Build at this stage**  While a call is recorded on a Mac, the computer transcribes it in segments of about half a minute and sends the passages to the discovery space of the project, where every member sees the transcript grow, with its delay. On a press one agent reads what was said so far against the space's proposals and returns contradictions and open questions with their passages. A segment that could not be transcribed stays a marked gap with its time. Sound never leaves the computer.
+
+**Pass this stage**  Record a call of three minutes and state two rules that cannot both hold: passages appear within about a minute, and "read so far" before the end returns the contradiction with both passages. A teammate sees the same on a phone. Stop the executor for 30 seconds: a marked gap, no invented text. After the stop the recording is erased and verified as today.
+
+**Later**  Readings on a timer, several assistants, speakers by name, calls inside NightShift, capture on Windows and Linux.
+
+The full specification below was written before the product existed and spans multiple releases. Where it speaks of teams, roles or libraries in other words than the stage above, the stage above holds. Leave later criteria open when the stage passes.
 
 [Ordered backlog and stage checks](../../backlog.md)
 

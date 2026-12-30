@@ -1,7 +1,7 @@
 ---
 type: feature
 id: f38-github-and-jira-synchronization
-title: P2.09 · F38 GitHub and Jira synchronization
+title: P2.20 · F38 GitHub issues and work items
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-29
@@ -20,17 +20,27 @@ understanding:
   Acceptance Criteria: known
 schema: 1
 ui_change: yes
-priority: medium
-updated: 2026-12-29
+priority: high
+updated: 2026-12-30
 ---
 
-# P2.09 · F38 GitHub and Jira synchronization
+# P2.20 · F38 GitHub issues and work items
 
 ## Idea
 
-**Delivery**  P2.09 · Further development
+**Delivery**  P2.20 · Team platform · Stage 3 · GitHub is the backbone
 
-**Requires**  [F36](../f36-project-repository-and-multi-repository-map/overview.md)
+**Requires**  [F36](../f36-project-repository-and-multi-repository-map/overview.md) · [F35](../f35-work-items-and-evidence-links/overview.md) · [F64](../f64-test-selection-and-ci-permissions/overview.md)
+
+**Also needs**  [F89 One repository on many computers](../one-repository-on-many-computers/overview.md)
+
+**Build at this stage**  GitHub issues are the team's list of work. For a repository on GitHub a member picks open issues, or pastes an address, and each becomes a work item with title, description, checklist lines as criteria, labels and the link; importing again opens the same item. Taking an item assigns the issue to that member on GitHub, so two people's agents do not start the same work. A work item created in NightShift can be filed as an issue. Refresh shows both versions of a changed field before anything is replaced. Everything goes through the member's own `gh` on their computer, with a grant given there to write.
+
+**Pass this stage**  Import an issue: one work item with a link back; import it again: the same item. Take it: the issue shows you as assignee, and a teammate who tries to take it is told who has it. Change the title on GitHub and locally, then refresh: both are shown. With every computer off the import waits and runs once later. File a local item as an issue with the connection cut midway: exactly one issue exists.
+
+**Later**  Milestones and GitHub Projects, a GitHub App so that changes arrive with every computer off, other trackers.
+
+The full specification below was written before the product existed and spans multiple releases. Where it speaks of teams, roles or libraries in other words than the stage above, the stage above holds. Leave later criteria open when the stage passes.
 
 [Ordered backlog and stage checks](../../backlog.md)
 
