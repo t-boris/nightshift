@@ -314,3 +314,28 @@ person's computer", my own assumption, where the owner wanted the opposite.
   `visibilityState === 'visible'`, then take the shot. Save the window's position and size before narrowing it and
   restore them while MarkView is still in front; verify the restored numbers. The window does not go below 900 px
   (page 659 px): say the reached width, never "phone".
+
+## The window helper acts on the front window: put nightshift in front before saving or narrowing it (2026-12-30)
+
+- Pattern: in F86 `window.sh save` and `narrow 900` acted on "window 1" of MarkView, which was another project's
+  window at that moment. That window was narrowed and its geometry saved in place of the nightshift one. Each `narrow`
+  also leaves a 15-minute restore timer behind.
+- Rules: before `save`, read the name of window 1 and go on only if it is "nightshift — MarkView". After the pass,
+  restore, compare the sizes of every MarkView window with the ones noted at the start, and stop the restore timers of
+  your own `narrow` calls.
+
+## A function that callers use inside their transaction must not open its own (2026-12-30)
+
+- Pattern: F86 made `projects.create` atomic by wrapping it in `transaction(pool, …)`. `discovery.startProject` called
+  it with the client of its own transaction, so a pool-level transaction ran inside a client and the request answered 503.
+- Rule: split such a function into `insertX(db, …)` (does the work on the client it is given) and `x(pool, …)`
+  (opens the transaction and calls `insertX`), as `insertTask`/`submitTask` already do. Callers inside a transaction
+  use `insertX`. Before wrapping a function in a transaction, grep for its callers.
+
+## Check that a start which is refused also ends (2026-12-30)
+
+- Pattern: F86 made the service refuse to start with a route that declares no access. The test saw the refusal, but the
+  channel had already started its timers, so the test process never ended and the suite would hang instead of failing.
+  Found only by adding such a route by hand during the acceptance.
+- Rule: a check that refuses to start must run before anything that keeps the process alive (timers, sockets, servers),
+  and its test must assert that the process ends by itself, not only that the error was raised.

@@ -1216,3 +1216,66 @@ Limits of this environment (not product errors):
   not proven by the stand.
 - Cases moved by agreement: a member of the same project (F05), a removed member (F07), a guest on a lent computer
   (F23), several projects at once (F33 Later).
+
+## P2.01 · F86 · Access decided in one place and who did each change (2026-12-30)
+
+Branch `feat/one-place-for-access-checks-and-who-did`, code at `149b0b5` (`122ff9e` the implementation, `149b0b5` the
+start-order fix found in the acceptance). Evidence outside the repository in `~/nightshift-p2-stage1/evidence/F86/`.
+Supervisor decisions of this step: migration 028 with author columns and an `activity` table is approved; the author
+is decided by the server, old rows get no author; a change and its history are written atomically; no secrets in the
+details; `GET /api/activity` only for the acceptance, with the object's own access checked first; no audit screen.
+
+### What was built
+
+- [x] `server/access.mjs`: one decision `check(db, who, action, kind, ids)` for 24 kinds of things. A foreign id and a
+  missing id get the same 404 body (`Unknown <word>`); a pairing request is a capability while it is open.
+- [x] `server/router.mjs`: every route is a row `route(method, path, access, handler)` that names the kind of each id in
+  the path, the query and the body, or says why it touches only the caller's own data. `table()` refuses an undeclared
+  route, so the service does not start with one. Ids in the path are checked before the body is read, ids in the body
+  before the handler. `requireSession` is called in one place only (`signedInRequest`).
+- [x] 108 routes of a person and the 4 MCP routes of a computer in two tables (`evidence/F86/149b0b52b5f4/access-table.md`
+  lists each one with what it reaches).
+- [x] Migration `028_who_did_it.sql` (additive): the account of an answer, a call notice answer, a review, a gate
+  decision, a note and its decision, a work item move, a source and a proposal; the `activity` table with the actor
+  (`person` with an account, `computer` with a device) for limits, priority, cancel, revoke, budgets, projects and their
+  settings, repositories moved between projects, workflows, discovery spaces and decisions. Each is written in the
+  transaction of the change.
+- [x] `GET /api/activity?subject=…&id=…`: the history of one object after the object's own access check.
+- [x] `149b0b5`: the channel and the HTTP server start only after both tables are accepted, so a refused start ends.
+
+Behaviour that changed on purpose (all were refusals already, now the one "not found"): `GET /api/tasks/:id/output` of
+another account 200 with an empty list → 404; `POST /api/tasks/:id/priority`, `/review`, `/api/computers/:id/voice`,
+`/api/discoveries/:id/notes`, `POST /api/tasks` and `/api/items` with a foreign repository 400 → 404;
+`POST /api/computers/:id/concierge` 409 → 404; a foreign `?project=` on proposals and workflows, a foreign manager project
+and a foreign `deviceId` of a project → 404 instead of an empty list or 400; MCP `nightshift_submit_task` with a foreign
+repository "does not permit" → "Unknown repository". Six existing tests were changed to expect the stricter answer.
+
+### Acceptance item → test → live run
+
+| Item | Automatic test (red first, then green) | Live run |
+| --- | --- | --- |
+| REQ-001.1 every signed-in route with another account's ids → "not found" | `test/access.test.mjs` "every route of a person answers not found …": all 119 probes (each id of each route with the other account's id while the other ids are the caller's own, and with a missing id) give 404 with the same body, the database fingerprint does not change, every kind is covered; "the lists of a person show nothing of another account"; "a computer reaches only its own folders …" for the 4 MCP tools; red: `red/access-without-checks.txt` 81 of 119 probes wrong with the checks taken out | stand smoke 59/59 on `122ff9e` and on `149b0b5`: 90 requests of `b` and `c` with the ids of `a` all 404, MCP submit with a foreign repository "not found"; base revision `62df3b8` had 8 non-404 refusals |
+| REQ-001.2 a route added without the check fails that test | "every route declares what it reaches …" (each kind of missing declaration named), "a route added to the service without a declaration stops it from starting, and the start ends" (the real service loaded with one undeclared route), "a session is turned into an account in one place only" (a route written by hand outside the table); red: `red/route-without-declaration-122ff9e.txt`, `red/refused-start-keeps-process-122ff9e.txt`, `red/route-by-hand-outside-router.txt` | — (the service refuses to start; shown by the tests) |
+| REQ-001.3 the history of an answer, a review, a limit and a project setting shows the account | `test/authorship.test.mjs` 7 tests: answer, "Always allow" rule with no person, review, note, its answer, item moves, gate, limits from the site and from `nightshift limits`, budget, project and its settings, 404 for another account's history, atomicity (a history that cannot be written stops the change: 503, nothing changed), no secrets in details; red: `red/authorship-before-implementation.txt` 0 of 7 | browser on `122ff9e` as `a`: question answered and command allowed (`answered_account` of Stand A), review approved (`reviewer_account`), limit of L1 from the site (person, Stand A) and from the computer (computer, Stand L1), Alpha settings (person, Stand A); `browser/README.md`, PNG 01–05 |
+| REQ-001.4 nothing the owner sees changes, the suite passes | `npm test` 258/258 on `149b0b5` (257/257 on `122ff9e`) | browser at 659 px in Classic Dark and Light, reload in the middle, link of m1 cut and restored with a question waiting, no console messages, no new screen; short check on `149b0b5`: live update through the moved channel, link of m2 cut and restored |
+| Pass | the three tests above | smoke and browser runs above |
+
+Revocation kept: `test/access.test.mjs` "a revoked computer stops on the refusal of its transport …" (another account
+gets "Unknown computer" and the computer stays online; after the owner revokes: the executor stops with its message,
+`pairing.json` says revoked, `nightshift mcp` refuses, the credential gets 403, nothing changes); stand smoke section 9.
+
+### Boundaries
+
+- No audit screen (supervisor). Expenses and subscriptions are not in `activity`; the device protocol routes other than
+  MCP stay checked by the device id of the credential, as before.
+- Members, roles and guests are not there yet: the cases of a member of the same project (F05), a removed member (F07)
+  and a guest on a lent computer (F23) are for those cards.
+- Found on the way, not part of F86: BUG-015 (BusyBox `ps` on the Linux executor).
+
+### Review
+
+- npm test 258/258 on `149b0b5`; stand smoke 59/59 on `122ff9e` and `149b0b5`; full browser pass on `122ff9e`, short
+  check on `149b0b5`. Red runs kept for every new test.
+- The acceptance found one defect of this card: a refused start kept the process alive. Fixed in `149b0b5` with a test
+  that was red before the fix.
+- The independent review and the security review of the diff are the next Cockpit steps; the PR stays open until then.
