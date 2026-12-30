@@ -160,3 +160,18 @@ on the old code and passes on the new (here: a scripted device holds the socket,
 frame is expected). Until then the card stays open and the claim is "suspected". Read both ends of a message exchange: when
 the receiver "does not do X", check that the sender ever tells it to. A change notice that is skipped when the new state is
 empty is a bug of the same kind in every channel; ask "what is sent when the last item goes?".
+
+## A change notice that is sent when the service sees a change is not enough: the receiver must also look by itself
+
+The voice test failed again after the "empty list" fix (BUG-009), only in a full run, and only when the machine was busy.
+A debug line on both ends showed the real order: the service looks at its sessions every 100 ms and nudges only for a
+change it saw. A session opened and discarded between two looks is never seen, but the computer, nudged late for an
+unrelated change, looked in between and created the folder for it. Nobody ever told it to forget that folder. A restart
+or a reconnect had the same hole: the computer does not look when it connects.
+
+Rules: a notice from the sender is an optimisation, never the only way a receiver learns a state. The receiver keeps its
+own duty: look once after every connection, and keep looking while it holds anything that someone else may withdraw.
+To catch a timing bug, add a debug line at both ends and keep the run that fails: the cause was visible in one failing
+log and invisible in thirty passing ones. Do not narrow the run with a name filter: the other tests are part of the
+condition (the same file with only four tests never failed). Number of passes proves little; a drop from 3 of 12 to 0 of
+30 on the same load, together with a log that shows the mechanism, does.
