@@ -2,7 +2,7 @@
 type: bug
 id: BUG-006
 title: Answering a request can deadlock with the project manager's tick
-status: in-progress
+status: done
 severity: medium
 reporter: Boris Tsekinovsky
 created: 2026-12-30
