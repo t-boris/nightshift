@@ -6,6 +6,7 @@ import { readFile } from 'node:fs/promises'
 import { isLoopbackHost, CHANNEL_PATH } from '../shared/protocol.mjs'
 import { rejectUpgrade } from '../shared/websocket.mjs'
 import * as computers from './computers.mjs'
+import * as voice from './voice.mjs'
 import * as accounts from './accounts.mjs'
 import * as delivery from './delivery.mjs'
 import * as discovery from './discovery.mjs'
@@ -45,6 +46,7 @@ const COCKPIT = {
   '/projects.js': ['web/projects.js', 'text/javascript; charset=utf-8'],
   '/inbox.js': ['web/inbox.js', 'text/javascript; charset=utf-8'],
   '/computers.js': ['web/computers.js', 'text/javascript; charset=utf-8'],
+  '/voice.js': ['web/voice.js', 'text/javascript; charset=utf-8'],
   '/sw.js': ['web/sw.js', 'text/javascript; charset=utf-8'],
   ...Object.fromEntries(['appearance', 'themes', 'icons', 'backdrops/host', 'backdrops/signal', 'backdrops/dev',
     'backdrops/nature', 'backdrops/science'].map(name => [`/${name}.js`, [`web/${name}.js`, 'text/javascript; charset=utf-8']])),
@@ -322,6 +324,14 @@ export async function createApp ({
         await reportStats(pool, deviceId, body)
         return json(response, 200, {})
       }
+      if (path === '/api/executor/voice' && method === 'GET') return json(response, 200, await voice.pending(pool, deviceId))
+      const spoken = path.match(/^\/api\/executor\/voice\/([\w-]+)(\/chunks|\/taken)?$/)
+      if (spoken && !spoken[2] && method === 'PUT') return json(response, 200, await voice.finish(pool, deviceId, spoken[1], body))
+      if (spoken?.[2] === '/chunks' && method === 'GET') {
+        return json(response, 200, await voice.chunks(pool, deviceId, spoken[1],
+          new URL(request.url, 'http://localhost').searchParams.get('from')))
+      }
+      if (spoken?.[2] === '/taken' && method === 'POST') return json(response, 200, await voice.acknowledge(pool, deviceId, spoken[1], body))
       // The local MCP server of an IDE acts for the owner of this computer, on its own folders only (F16).
       if (path.startsWith('/api/executor/tasks') || path === '/api/executor/workspace') {
         return deviceTasks(request, response, { path, method, deviceId, body })
@@ -590,6 +600,18 @@ export async function createApp ({
       return json(response, 201, await computers.talk(pool, account, match[1],
         request.headers['idempotency-key'], await readBody(request)))
     }
+    if ((match = path.match(/^\/api\/computers\/([\w-]+)\/voice$/)) && method === 'POST') {
+      return json(response, 201, await voice.open(pool, account, match[1], await readBody(request)))
+    }
+    if ((match = path.match(/^\/api\/voice\/([\w-]+)\/chunks\/(\d+)$/)) && method === 'PUT') {
+      await voice.addChunk(pool, account, match[1], Number(match[2]), await readBytes(request, voice.CHUNK_LIMIT))
+      return json(response, 200, {})
+    }
+    if ((match = path.match(/^\/api\/voice\/([\w-]+)\/end$/)) && method === 'POST') {
+      return json(response, 200, await voice.end(pool, account, match[1], await readBody(request)))
+    }
+    if ((match = path.match(/^\/api\/voice\/([\w-]+)$/)) && method === 'GET') return json(response, 200, await voice.status(pool, account, match[1]))
+    if ((match = path.match(/^\/api\/voice\/([\w-]+)$/)) && method === 'DELETE') return json(response, 200, await voice.discard(pool, account, match[1]))
     if ((match = path.match(/^\/api\/computers\/([\w-]+)\/report$/)) && method === 'POST') {
       return json(response, 201, await computers.report(pool, account, match[1], request.headers['idempotency-key']))
     }
@@ -631,6 +653,18 @@ export async function createApp ({
       await pool.end()
     }
   }
+}
+
+/** Raw bytes, for a piece of recorded sound. */
+async function readBytes (request, limit) {
+  const chunks = []
+  let size = 0
+  for await (const chunk of request) {
+    size += chunk.length
+    if (size > limit) throw new HttpError(413, 'Request body is too large')
+    chunks.push(chunk)
+  }
+  return Buffer.concat(chunks)
 }
 
 async function readBody (request, limit = BODY_LIMIT) {

@@ -250,6 +250,13 @@ strong.code { font: 600 1.3rem var(--mono); letter-spacing: .15em; color: var(--
 .ib.stop { color: var(--red); }
 .ib.mic { color: var(--cyan); }
 .ib.on { background: var(--bg-active); color: var(--blue); }
+.ib.mic.on { color: var(--red); border-color: var(--red); animation: listening 1.4s ease-in-out infinite; }
+.ib.busy svg { animation: turning 1s linear infinite; }
+.ib:disabled { opacity: 0.45; cursor: not-allowed; }
+.mic { display: inline-flex; align-items: center; gap: 4px; }
+.mic-time { min-width: 34px; text-align: right; font-variant-numeric: tabular-nums; color: var(--red); font-size: 12px; }
+@keyframes listening { 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--red) 25%, transparent); } }
+@keyframes turning { to { transform: rotate(360deg); } }
 .pill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 99px; background: color-mix(in srgb, var(--text) 10%, transparent); font-size: 11px; font-weight: 400; white-space: nowrap; }
 .dot.ok { background: var(--green); }
 .dot.busy { background: var(--blue); }
@@ -280,8 +287,8 @@ strong.code { font: 600 1.3rem var(--mono); letter-spacing: .15em; color: var(--
 .card .meta .bad { color: var(--red); }
 .card pre { height: 4.8em; margin: 0; padding: 7px 9px; overflow: hidden; border: 0; border-radius: 8px; background: #111; color: #9a9a9a; font: 11.5px/1.4 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .card .row { display: flex; align-items: center; gap: 6px; }
-.say { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; margin: 0; }
-.say input { flex: 1; min-width: 0; margin: 0; }
+.say { display: flex; flex: 1; align-items: flex-end; gap: 6px; min-width: 0; margin: 0; }
+.say textarea { flex: 1; min-width: 0; margin: 0; min-height: 30px; resize: none; overflow-y: auto; line-height: 1.4; }
 .card.add { align-items: center; justify-content: center; min-height: 10rem; border-style: dashed; background: transparent; color: var(--dim); cursor: pointer; }
 .card.add .ib { width: 40px; height: 40px; }
 .panel { margin: 0 0 14px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg-banner); display: grid; gap: 8px; }

@@ -326,11 +326,13 @@ skills from `--plugin-dir` without loading anyone's settings (our permission set
   - [x] Computer strip: statistics tiles, icon toolbar (launch, report, pause, stop all, settings), concierge comment
         (the concierge is asked for a short comment on the measurements; the answer is stored as the note)
   - [x] No text buttons left in the view; every icon has a title and an accessible name
-- [ ] B. Voice: a microphone icon at every message field, no limit on how long one phrase is. The browser records
+- [x] B. Voice: a microphone icon at every message field, no limit on how long one phrase is. The browser records
       compressed audio (Opus) and sends it in small pieces while the owner is still speaking; the service holds the
       pieces only until the chosen computer has fetched them (and drops anything older than an hour); the computer
       joins them, converts with ffmpeg, transcribes with the local whisper model and returns the text into the
       field. The audio is erased on the computer and on the service as soon as the text is back.
+      Verified with real Chrome (real MediaRecorder), the real whisper model and Russian and English speech: a
+      60-second phrase became text 3 seconds after the stop.
 - [ ] C. Skills: each agent reports the skills it has (Codex `skills/list`, Claude Code from its skill folders);
       NightShift's own skills (for example `computer-check`) live in this repository and are installed on the
       computer; the launch form offers both; Claude Code gets the chosen set through `--plugin-dir`, Codex through

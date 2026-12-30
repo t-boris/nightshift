@@ -4,7 +4,7 @@ import { execFile, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { chmodSync, closeSync, copyFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { extname, join, resolve } from 'node:path'
+import { basename, extname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { readJson, writeJson } from './state.mjs'
 
@@ -195,11 +195,40 @@ function erase (home, record) {
   })
 }
 
+const onPath = binary => binary.includes('/')
+  ? existsSync(binary)
+  : (process.env.PATH ?? '').split(':').some(directory => directory && existsSync(join(directory, binary)))
+
+/** Whether this computer can turn speech into text, and if not, what is missing. */
+export function speechReadiness (home) {
+  const model = modelPath(home)
+  if (!model || !existsSync(model)) return { ready: false, why: 'no speech model is set (record model download)' }
+  if (!onPath(ffmpeg())) return { ready: false, why: 'ffmpeg is not installed' }
+  if (!onPath(whisper())) return { ready: false, why: 'whisper-cli is not installed' }
+  return { ready: true }
+}
+
+/** Speech in one sound file as passages of text. Converted copies are written to `work`, which the caller erases. */
+export async function speech (home, source, work, signal) {
+  const model = modelPath(home)
+  if (!model || !existsSync(model)) throw new Error('No speech model is set. Run: record model <path to a ggml model>')
+  const vad = process.env.NIGHTSHIFT_WHISPER_VAD || settings(home).vad
+  const name = basename(source)
+  const wave = join(work, `${name}.16k.wav`)
+  await run(ffmpeg(), ['-v', 'error', '-y', '-i', source, '-vn', '-ar', '16000', '-ac', '1', '-c:a', 'pcm_s16le', wave], { signal })
+  const prefix = join(work, `${name}.out`)
+  await run(whisper(), ['-m', model, '-l', 'auto', '-oj', '-of', prefix, '-np',
+    ...(vad ? ['--vad', '--vad-model', vad] : []), '-f', wave], { signal })
+  const found = JSON.parse(readFileSync(`${prefix}.json`, 'utf8')).transcription ?? []
+  return found.map(s => ({ startMs: s.offsets?.from ?? null, endMs: s.offsets?.to ?? null, text: s.text.trim() }))
+    // Markers such as [BLANK_AUDIO] are not speech.
+    .filter(s => s.text && !/^[[(].*[\])]$/.test(s.text))
+}
+
 async function transcribe (home, record, signal) {
   const model = modelPath(home)
   if (!model || !existsSync(model)) throw new Error('No speech model is set. Run: record model <path to a ggml model>')
   const media = mediaDirectory(home, record.id)
-  const vad = process.env.NIGHTSHIFT_WHISPER_VAD || settings(home).vad
   const tracks = TRACKS[record.origin] ?? readdirSync(media).filter(n => n.startsWith('input.')).map(n => [n, ''])
   const segments = []
   const silent = []
@@ -211,15 +240,7 @@ async function transcribe (home, record, signal) {
       continue
     }
     // The converted copy stays inside the directory that is erased.
-    const wave = join(media, `${name}.16k.wav`)
-    await run(ffmpeg(), ['-v', 'error', '-y', '-i', source, '-vn', '-ar', '16000', '-ac', '1', '-c:a', 'pcm_s16le', wave], { signal })
-    const prefix = join(media, `${name}.out`)
-    await run(whisper(), ['-m', model, '-l', 'auto', '-oj', '-of', prefix, '-np',
-      ...(vad ? ['--vad', '--vad-model', vad] : []), '-f', wave], { signal })
-    const found = JSON.parse(readFileSync(`${prefix}.json`, 'utf8')).transcription ?? []
-    const heard = found.map(s => ({ startMs: s.offsets?.from ?? null, endMs: s.offsets?.to ?? null, speaker, text: s.text.trim() }))
-      // Markers such as [BLANK_AUDIO] are not speech.
-      .filter(s => s.text && !/^[[(].*[\])]$/.test(s.text))
+    const heard = (await speech(home, source, media, signal)).map(s => ({ ...s, speaker }))
     if (!heard.length) silent.push(speaker)
     durationMs = Math.max(durationMs, ...heard.map(s => s.endMs ?? 0))
     segments.push(...heard)
