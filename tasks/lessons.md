@@ -107,3 +107,11 @@ The first version of project managers kept network requests and new roots away f
 it. Rules: when a rule says "never X", test it with the exact request shapes every adapter produces, not with values
 made up for the test; read the command itself; and do the cross-computer work of a feature (telling the manager,
 applying its decision) outside the ingest transaction, in an order of locks that ingest also uses.
+
+## A stage is finished when it has run with the real agents, not with the fake ones
+
+Stage 4 was released, tests green, and the plan still said "not checked with real agents". The owner asked to finish the
+stage before testing. Running it took one script and about a minute of real Claude Code, and it showed what the fakes
+cannot: Claude Code allows read-only commands itself, asks a question before a download, and a manager reads a file in
+its folder to answer. Rule: when a feature depends on how an agent behaves, run it once with the real agent before
+calling it done and before handing it to the owner; a fake proves the plumbing only.
