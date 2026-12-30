@@ -370,7 +370,7 @@ export async function removeRepository (pool, deviceId, repositoryId) {
 export async function overview (pool, accountId) {
   const [devices, repositories, tasks, active, concierges, conversations] = await Promise.all([
     // Presence comes from the database, so the answer is the same whichever instance holds the connection.
-    pool.query(`SELECT id, name, platform, created_at, revoked_at, last_seen_at, transport, agents, concierge_settings, allow_rules,
+    pool.query(`SELECT id, name, platform, created_at, revoked_at, last_seen_at, transport, agents, concierge_settings, allow_rules, stats, note,
                   accepting_work AS accepting, slots, hours_from, hours_to, hours_zone, allowed_agents, paused,
                   (SELECT count(*)::int FROM attempt a WHERE a.device_id = device.id AND a.state = 'open') AS load, (revoked_at IS NULL AND coalesce(connected_until > now(), false)) AS online
                 FROM device WHERE account_id = $1 ORDER BY created_at DESC`, [accountId]),
@@ -404,10 +404,20 @@ export async function overview (pool, accountId) {
     pool.query(`SELECT r.device_id FROM repository r JOIN device d ON d.id = r.device_id
                 WHERE d.account_id = $1 AND r.kind = 'concierge' AND r.removed_at IS NULL AND d.revoked_at IS NULL`, [accountId]),
     pool.query(`SELECT t.id, t.number, t.instruction, t.status, t.status_reason, t.mode, t.agent, r.name AS repository,
-                  t.repository_id, r.device_id,
-                  (SELECT count(*)::int FROM approval a JOIN attempt p ON p.id = a.attempt_id
-                   WHERE p.task_id = t.id AND a.status = 'pending') AS pending_approvals
+                  t.repository_id, r.device_id, t.created_at, t.updated_at,
+                  t.data->>'model' AS model, t.data->>'permission' AS permission, (t.data @> '{"note": true}') AS note,
+                  a.created_at AS started_at, a.finished_at, a.result->>'summary' AS result,
+                  (SELECT count(*)::int FROM event e WHERE e.device_id = a.device_id AND e.attempt_id = a.id
+                     AND e.kind = 'progress' AND e.seq <= d.events_through) AS steps,
+                  (SELECT coalesce(jsonb_agg(l.text ORDER BY l.seq), '[]'::jsonb) FROM (
+                     SELECT e.seq, e.body->'data'->>'text' AS text FROM event e
+                     WHERE e.device_id = a.device_id AND e.attempt_id = a.id AND e.kind = 'progress'
+                       AND e.seq <= d.events_through AND e.body->'data' ? 'text'
+                     ORDER BY e.seq DESC LIMIT 3) l) AS tail,
+                  (SELECT count(*)::int FROM approval a2 JOIN attempt p ON p.id = a2.attempt_id
+                   WHERE p.task_id = t.id AND a2.status = 'pending') AS pending_approvals
                 FROM task t JOIN repository r ON r.id = t.repository_id JOIN device d ON d.id = r.device_id
+                LEFT JOIN attempt a ON a.task_id = t.id AND a.generation = t.generation
                 WHERE t.account_id = $1 AND t.mode <> 'decision' AND d.revoked_at IS NULL
                 ORDER BY (t.status IN ('assigned','running','cancelling','waiting')) DESC, t.updated_at DESC LIMIT 60`, [accountId])
   ])

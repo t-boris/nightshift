@@ -21,3 +21,21 @@ export async function reportAgents (pool, deviceId, input) {
   }))
   await pool.query('UPDATE device SET agents = $2 WHERE id = $1', [deviceId, JSON.stringify(agents)])
 }
+
+const count = (value, max) => Number.isFinite(value) && value >= 0 && value <= max ? Math.round(value) : null
+
+/** What a computer measures about itself. Only numbers and short names are kept. */
+export async function reportStats (pool, deviceId, input) {
+  const stats = {
+    cpu: count(input?.cpu, 1000),
+    memory: { total: count(input?.memory?.total, 2 ** 50), free: count(input?.memory?.free, 2 ** 50) },
+    disk: { total: count(input?.disk?.total, 2 ** 60), free: count(input?.disk?.free, 2 ** 60) },
+    uptime: count(input?.uptime, 2 ** 32),
+    cores: count(input?.cores, 4096),
+    node: short(input?.node, 30),
+    platform: short(input?.platform, 40),
+    version: short(input?.version, 30),
+    at: new Date().toISOString()
+  }
+  await pool.query('UPDATE device SET stats = $2 WHERE id = $1', [deviceId, JSON.stringify(stats)])
+}

@@ -303,7 +303,7 @@ Later: a way to analyse the collected work (export with output, search). The dat
 
 - [x] Fix (BUG-001): long commands had no "Always allow" button (PR #31, revision bab3a84)
 
-## Mission control for computers (owner request, 2026-12-29/30) — plan, waiting for the owner's look at the mockup
+## Mission control for computers (owner request, 2026-12-29/30) — mockup approved; A delivered
 
 Owner: the Computers view must read like a mission control. Icons, not text buttons. Choose a computer and see all of
 its agents at once, plus statistics of the computer with a comment from the concierge. Launch, stop, restart, speak
@@ -316,19 +316,21 @@ Mockup: /private/tmp/claude-501/s/130145915488/scratchpad/mockup.html
 Verified on this Mac: Codex app-server answers `skills/list` (name, description, path); Claude Code loads a set of
 skills from `--plugin-dir` without loading anyone's settings (our permission settings stay in force).
 
-- [ ] A. Control centre on the site
-  - [ ] Executor measures the computer (load, memory, free disk, uptime, versions) and reports it about every 30 s;
+- [x] A. Control centre on the site
+  - [x] Executor measures the computer (load, memory, free disk, uptime, versions) and reports it about every 30 s;
         migration 017 `device.stats` and `device.note`
-  - [ ] Several agents per computer: "+" launches one (role, agent, model, mode, first message); model and mode are
+  - [x] Several agents per computer: "+" launches one (role, agent, model, mode, first message); model and mode are
         kept on the task and override the computer's defaults, which become the defaults of the launch form
-  - [ ] Agent cards: state (working, idle, exited, failed, needs you, needs update), running time, steps, what it
+  - [x] Agent cards: state (working, idle, exited, failed, needs you, needs update), running time, steps, what it
         returned, last lines of output; icons to say, open the terminal, stop, start again
-  - [ ] Computer strip: statistics tiles, icon toolbar (launch, report, pause, stop all, settings), concierge comment
+  - [x] Computer strip: statistics tiles, icon toolbar (launch, report, pause, stop all, settings), concierge comment
         (the concierge is asked for a short comment on the measurements; the answer is stored as the note)
-  - [ ] No text buttons left in the view; every icon has a title and an accessible name
-- [ ] B. Voice: a microphone icon at every message field. The browser records up to 30 s as 16 kHz mono WAV, the
-      service relays it to the chosen computer, the computer transcribes with the local whisper model and returns the
-      text into the field. Audio is not kept on the service after delivery.
+  - [x] No text buttons left in the view; every icon has a title and an accessible name
+- [ ] B. Voice: a microphone icon at every message field, no limit on how long one phrase is. The browser records
+      compressed audio (Opus) and sends it in small pieces while the owner is still speaking; the service holds the
+      pieces only until the chosen computer has fetched them (and drops anything older than an hour); the computer
+      joins them, converts with ffmpeg, transcribes with the local whisper model and returns the text into the
+      field. The audio is erased on the computer and on the service as soon as the text is back.
 - [ ] C. Skills: each agent reports the skills it has (Codex `skills/list`, Claude Code from its skill folders);
       NightShift's own skills (for example `computer-check`) live in this repository and are installed on the
       computer; the launch form offers both; Claude Code gets the chosen set through `--plugin-dir`, Codex through

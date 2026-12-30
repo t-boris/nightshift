@@ -15,7 +15,7 @@ import * as budgets from './budget.mjs'
 import { addRate, listRates } from './pricing.mjs'
 import { applyPrices, checkPrices } from './price-sources.mjs'
 import * as subscriptions from './subscriptions.mjs'
-import { reportAgents } from './agents.mjs'
+import { reportAgents, reportStats } from './agents.mjs'
 import * as auth from './auth.mjs'
 import { createChannel } from './channel.mjs'
 import { createPool, loadMigrations, migrate, schemaIsCurrent } from './db.mjs'
@@ -318,6 +318,10 @@ export async function createApp ({
         channel.tick()
         return json(response, 200, {})
       }
+      if (path === '/api/executor/stats' && method === 'PUT') {
+        await reportStats(pool, deviceId, body)
+        return json(response, 200, {})
+      }
       // The local MCP server of an IDE acts for the owner of this computer, on its own folders only (F16).
       if (path.startsWith('/api/executor/tasks') || path === '/api/executor/workspace') {
         return deviceTasks(request, response, { path, method, deviceId, body })
@@ -585,6 +589,9 @@ export async function createApp ({
     if ((match = path.match(/^\/api\/computers\/([\w-]+)\/concierge$/)) && method === 'POST') {
       return json(response, 201, await computers.talk(pool, account, match[1],
         request.headers['idempotency-key'], await readBody(request)))
+    }
+    if ((match = path.match(/^\/api\/computers\/([\w-]+)\/report$/)) && method === 'POST') {
+      return json(response, 201, await computers.report(pool, account, match[1], request.headers['idempotency-key']))
     }
     if ((match = path.match(/^\/api\/tasks\/([\w-]+)\/follow-ups$/)) && method === 'POST') {
       const result = await tasks.followUp(pool, account, match[1], request.headers['idempotency-key'],

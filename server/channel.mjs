@@ -44,11 +44,12 @@ async function dispatchOne (pool, deviceId, leaseSeconds) {
       op: 'start', attempt: attemptId, generation, task: task.id, number: Number(task.number),
       repository: task.repository_id, testCommand: task.test_command, baseRef: task.base_ref, agent,
       maxSeconds: secondsAllowed(task) ?? undefined,
-      ...next,
-      // How the owner wants this agent to work as concierge. The computer still decides about full access.
+      // How the owner wants a concierge to work, unless the launch of this one said otherwise.
+      // The computer still decides about full access.
       ...(next.mode === 'concierge'
         ? { model: device.concierge_settings.models?.[agent], permission: device.concierge_settings.modes?.[agent] ?? 'ask' }
-        : {})
+        : {}),
+      ...next
     })
     return true
   })
@@ -284,6 +285,12 @@ async function applyEvent (db, deviceId, event) {
       await account(db, attempt, data)
       // A requested stop that lost the race with completion is reported truthfully.
       await setTask(db, attempt.task_id, status, data.reason ?? null)
+      // The answer to a request for a comment on the computer becomes its note.
+      if (status === 'succeeded' && typeof data.summary === 'string' && data.summary.trim()) {
+        await db.query(`UPDATE device SET note = jsonb_build_object('text', left($2::text, 1200), 'at', now())
+          WHERE id = $1 AND EXISTS (SELECT 1 FROM task WHERE id = $3 AND data @> '{"note": true}')`,
+        [deviceId, data.summary.trim(), attempt.task_id])
+      }
       return true
     }
     default:

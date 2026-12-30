@@ -12,6 +12,7 @@ before(async () => {
   await service.signIn()
   executor = new Executor()
   executor.env.NIGHTSHIFT_CLAUDE_BIN = join(root, 'test/fake-claude.mjs')
+  executor.env.NIGHTSHIFT_STATS_MS = '300'
   repository = fixtureRepository()
   const { body: { code } } = await service.call('/api/pairing-codes', { method: 'POST' })
   await executor.cli('pair', service.url, code)
@@ -179,6 +180,49 @@ test('the mode chosen for Claude Code reaches it', async () => {
   }
   assert.equal((await executor.cli('concierge', 'full-access', 'claude', 'off')).code, 0)
   assert.equal(await modeOf('concierge-claude-forbidden'), 'default')
+})
+
+test('a computer reports what it measures', async () => {
+  await until(async () => (await service.overview()).devices[0].stats.at, 'the measurements', 30000)
+  const { stats: s } = (await service.overview()).devices[0]
+  assert.ok(s.cores > 0 && s.memory.total > s.memory.free && s.disk.total > 0 && s.uptime > 0, JSON.stringify(s))
+  assert.ok(Number.isInteger(s.cpu))
+})
+
+test('several agents run at once, each with the model and mode it was launched with', async () => {
+  assert.equal((await executor.cli('concierge', 'full-access', 'claude', 'off')).code, 0)
+  const modeOf = async id => JSON.stringify((await ended(id)).events).match(/Permission mode: (\w+)\. Model: ([\w-]+)/)?.slice(1)
+  const [one, two] = await Promise.all([
+    talk('launch-1', { text: 'mode', agent: 'claude', model: 'haiku', permission: 'auto', fresh: true }),
+    talk('launch-2', { text: 'mode', agent: 'claude', model: 'opus', permission: 'ask', fresh: true })
+  ])
+  assert.notEqual(one.body.id, two.body.id)
+  assert.deepEqual(await modeOf(one.body.id), ['auto', 'haiku'])
+  assert.deepEqual(await modeOf(two.body.id), ['default', 'opus'])
+  // A conversation is continued by its id and keeps what it was launched with.
+  const again = await talk('launch-1-again', { text: 'mode', task: one.body.id })
+  assert.equal(again.body.id, one.body.id)
+  await until(async () => (await service.task(one.body.id)).attempts.length === 2 && ['succeeded'].includes((await service.task(one.body.id)).status), 'the second turn', 30000)
+  const last = (await service.task(one.body.id)).events.filter(e => /Permission mode/.test(JSON.stringify(e))).at(-1)
+  assert.match(JSON.stringify(last), /auto\. Model: haiku/)
+  assert.equal((await talk('launch-unknown', { text: 'mode', task: 'tsk_nothing' })).status, 404)
+  assert.equal((await talk('launch-bad-model', { text: 'mode', model: 'a b' })).status, 400)
+  assert.equal((await talk('launch-bad-mode', { text: 'mode', permission: 'anything' })).status, 400)
+  const listed = (await service.overview()).conversations.find(c => c.id === one.body.id)
+  assert.equal(listed.model, 'haiku')
+  assert.equal(listed.permission, 'auto')
+  assert.ok(listed.steps >= 0 && Array.isArray(listed.tail))
+})
+
+test('the concierge comments on the measurements and the comment is kept', async () => {
+  await service.call(`/api/devices/${deviceId}/limits`, { method: 'PATCH', body: { concierge: { agent: 'claude' } } })
+  const asked = await service.call(`/api/computers/${deviceId}/report`, { method: 'POST', headers: { 'idempotency-key': 'report-1' } })
+  assert.equal(asked.status, 201, JSON.stringify(asked.body))
+  const device = await until(async () => (await service.overview()).devices[0].note && (await service.overview()).devices[0], 'the comment', 30000)
+  assert.equal(device.note.text, 'All is well. Nothing needs attention.')
+  // The request itself is not one of the owner's agents.
+  assert.equal((await service.overview()).conversations.find(c => c.id === asked.body.id).note, true)
+  assert.equal((await service.call('/api/computers/dev_nothing/report', { method: 'POST', headers: { 'idempotency-key': 'report-2' } })).status, 404)
 })
 
 test('rules can be removed from the site but not invented there', async () => {
