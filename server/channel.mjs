@@ -10,6 +10,7 @@ import { price } from './pricing.mjs'
 import { lockDevice, nextEligible } from './scheduler.mjs'
 import { advanceRuns } from './workflow.mjs'
 import { appendCommand } from './tasks.mjs'
+import { conciergeMode } from './agents.mjs'
 
 const PING_MS = 10000
 // A device counts as connected for this long after its last sign of life.
@@ -47,7 +48,7 @@ async function dispatchOne (pool, deviceId, leaseSeconds) {
       // How the owner wants a concierge to work, unless the launch of this one said otherwise.
       // The computer still decides about full access.
       ...(next.mode === 'concierge'
-        ? { model: device.concierge_settings.models?.[agent], permission: device.concierge_settings.modes?.[agent] ?? 'ask' }
+        ? { model: device.concierge_settings.models?.[agent], permission: conciergeMode(device.concierge_settings, device.agents, agent) }
         : {}),
       ...next
     })

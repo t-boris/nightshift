@@ -271,10 +271,26 @@ A recording and every converted copy stay in one directory under the NightShift 
   runs or ran, steps, what it returned, its last lines of output, and a field to say something to it;
 - icons for the computer: launch an agent (`+`), comment, pause, stop all, defaults and permissions.
 
-Launching asks for the agent, its model, its mode and the first message; several agents can run on one computer, each
-as launched. The expand icon opens an agent as a terminal (commands, their output, its answers, your messages). A message
-to a working agent reaches it during the run (Codex and Claude Code; agents connected over ACP cannot be spoken to
-while they work).
+Launching asks for the agent, its model, its mode, its skills and the first message; several agents can run on one
+computer, each as launched. The expand icon opens an agent as a terminal on the whole screen (commands, their output,
+its answers, your messages); the icon at its top right, or Escape, goes back to all the agents. A message to a working
+agent reaches it during the run (Codex and Claude Code; agents connected over ACP cannot be spoken to while they work).
+
+**Mode.** A concierge looks after the whole computer, so where you have allowed full access for that agent on the
+computer itself (NightShift app → This computer, or `npm run executor -- concierge full-access <agent> on`), a concierge
+you have not set up otherwise works with full access and does not ask. Everywhere else it asks. What you choose in the
+launch form or under defaults and permissions wins; the card shows the mode the agent really works in.
+
+**Skills.** A skill is a folder with a `SKILL.md` that teaches an agent a capability. NightShift ships some (`skills/`:
+`computer-check`, `computer-cleanup`; they are part of the Mac app), and Claude Code and Codex have their own on the
+computer. The launch form shows ours as chips and the agent's own behind a search field; the ones you tick are handed
+to the agent when it starts and stay with the conversation. Claude Code gets a folder with exactly those skills and the
+Skill tool; Codex is told them by name and finds ours in `.agents/skills` of its working folder. The list of skills of a
+computer is fetched when you open the launch form, and is cached on the computer for five minutes.
+
+**Deleting.** An agent that is not working has a delete icon on its card, and the computer has one for all stopped
+agents (failed, stopped, interrupted), which asks to be pressed twice. Nothing is deleted automatically. Deleting takes
+the agent off the list; its log and costs stay.
 
 **Speaking.** Every message field has a microphone. Press it, talk, press it again: the text appears in the field to read
 and send. A phrase can be as long as you like. The browser sends the sound in pieces of about three seconds while you

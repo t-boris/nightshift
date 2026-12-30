@@ -4,6 +4,7 @@ import { transaction } from './db.mjs'
 import { HttpError } from './errors.mjs'
 import { assessRisk } from './risk.mjs'
 import { PRIORITIES } from './scheduler.mjs'
+import { conciergeMode } from './agents.mjs'
 
 const text = (value, name, max) => {
   if (typeof value !== 'string' || !value.trim()) throw new HttpError(400, `${name} is required`)
@@ -405,7 +406,7 @@ export async function overview (pool, accountId) {
                 WHERE d.account_id = $1 AND r.kind = 'concierge' AND r.removed_at IS NULL AND d.revoked_at IS NULL`, [accountId]),
     pool.query(`SELECT t.id, t.number, t.instruction, t.status, t.status_reason, t.mode, t.agent, r.name AS repository,
                   t.repository_id, r.device_id, t.created_at, t.updated_at,
-                  t.data->>'model' AS model, t.data->>'permission' AS permission, (t.data @> '{"note": true}') AS note,
+                  t.data->>'model' AS model, t.data->>'permission' AS permission, coalesce(t.data->'skills', '[]'::jsonb) AS skills, (t.data @> '{"note": true}') AS note,
                   a.created_at AS started_at, a.finished_at, a.result->>'summary' AS result,
                   (SELECT count(*)::int FROM event e WHERE e.device_id = a.device_id AND e.attempt_id = a.id
                      AND e.kind = 'progress' AND e.seq <= d.events_through) AS steps,
@@ -418,13 +419,25 @@ export async function overview (pool, accountId) {
                    WHERE p.task_id = t.id AND a2.status = 'pending') AS pending_approvals
                 FROM task t JOIN repository r ON r.id = t.repository_id JOIN device d ON d.id = r.device_id
                 LEFT JOIN attempt a ON a.task_id = t.id AND a.generation = t.generation
-                WHERE t.account_id = $1 AND t.mode <> 'decision' AND d.revoked_at IS NULL
+                WHERE t.account_id = $1 AND t.mode <> 'decision' AND d.revoked_at IS NULL AND NOT (t.data @> '{"dismissed": true}')
                 ORDER BY (t.status IN ('assigned','running','cancelling','waiting')) DESC, t.updated_at DESC LIMIT 60`, [accountId])
   ])
   const desks = new Set(concierges.rows.map(c => c.device_id))
   return {
-    devices: devices.rows.map(d => ({ ...d, concierge: desks.has(d.id) })),
-    repositories: repositories.rows, tasks: tasks.rows, active: active.rows, conversations: conversations.rows
+    // The lists of skills are long; they are fetched when a launch is being prepared, not with every look.
+    devices: devices.rows.map(d => ({
+      ...d, concierge: desks.has(d.id),
+      agents: (d.agents ?? []).map(({ skills, ...agent }) => ({ ...agent, skillCount: skills?.length ?? 0 }))
+    })),
+    repositories: repositories.rows, tasks: tasks.rows, active: active.rows,
+    // `permission` is what the launch asked for. A conversation launched without asking works as the computer's
+    // settings say, and `works_as` is what it really does.
+    conversations: conversations.rows.map(c => {
+      if (c.mode !== 'concierge') return c
+      const device = devices.rows.find(d => d.id === c.device_id)
+      const agent = c.agent ?? device?.concierge_settings?.agent
+      return { ...c, works_as: c.permission ?? (agent && device ? conciergeMode(device.concierge_settings, device.agents, agent) : null) }
+    })
   }
 }
 

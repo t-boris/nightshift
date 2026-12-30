@@ -333,10 +333,15 @@ skills from `--plugin-dir` without loading anyone's settings (our permission set
       field. The audio is erased on the computer and on the service as soon as the text is back.
       Verified with real Chrome (real MediaRecorder), the real whisper model and Russian and English speech: a
       60-second phrase became text 3 seconds after the stop.
-- [ ] C. Skills: each agent reports the skills it has (Codex `skills/list`, Claude Code from its skill folders);
-      NightShift's own skills (for example `computer-check`) live in this repository and are installed on the
-      computer; the launch form offers both; Claude Code gets the chosen set through `--plugin-dir`, Codex through
-      skill input items (to be verified with a real run)
+- [x] C. Skills: each agent reports the skills it has (Codex `skills/list`, Claude Code from its skill folders and
+      plugins); NightShift's own (`skills/computer-check`, `skills/computer-cleanup`) are part of the Mac app; the
+      launch form offers ours as chips and the agent's own behind a search; Claude Code gets the chosen set through
+      `--plugin-dir` and the Skill tool, Codex through skill input items and `.agents/skills` of its working folder.
+      Verified with the real Claude Code and the real Codex: both used the skill chosen at launch
+- [x] Fixes asked for while testing: icons in message fields crooked (BUG-002, a wrapper shared a class with its
+      button); an agent opens on the whole screen, Escape goes back (BUG-003); a concierge works with full access where
+      the computer allows it and its card shows the mode it really has (BUG-004); delete a stopped agent or all stopped
+      agents (log and costs stay)
 - [ ] D. The same control centre in the menu app (Working now page)
 - [ ] Project manager appears in the role list when stage 4 delivers it (it does not exist yet)
 - [ ] Then continue: stage 3 (parked on branch feat/project-folders, unfinished), 4, 5

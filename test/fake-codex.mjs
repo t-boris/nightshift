@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Stand-in for `codex app-server`. Behaviour is selected by a word in the task instruction.
-import { appendFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readdirSync, writeFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { join } from 'node:path'
@@ -21,7 +21,13 @@ const threadId = 'thread-fake'
 const complete = (turnId, status) => notify('turn/completed', { threadId, turn: { id: turnId, status, error: null } })
 const fix = () => writeFileSync(join(cwd, 'sum.mjs'), 'export const sum = (a, b) => a + b\n')
 
-function turn (turnId, text) {
+function turn (turnId, text, skills = []) {
+  // What the turn was told to use, and what is lent in the working folder.
+  if (text.startsWith('skills')) {
+    const lent = existsSync(join(cwd, '.agents/skills')) ? readdirSync(join(cwd, '.agents/skills')).join(',') : 'none'
+    notify('item/completed', { threadId, item: { id: 'k1', type: 'agentMessage', text: `Codex skills: ${skills.map(s => s.name).join(',') || 'none'}. Lent: ${lent}` } })
+    return complete(turnId, 'completed')
+  }
   if (process.env.NIGHTSHIFT_FAKE_LOG) appendFileSync(process.env.NIGHTSHIFT_FAKE_LOG, `${turnId}\n`)
   if (text.startsWith('slow')) {
     writeFileSync(join(cwd, 'partial.txt'), 'work in progress\n')
@@ -79,6 +85,9 @@ createInterface({ input: process.stdin }).on('line', line => {
     return
   }
   if (method === 'initialize') send({ id, result: {} })
+  else if (method === 'skills/list') send({ id, result: { data: [{ cwd: params.cwds?.[0], errors: [], skills: [
+    { name: 'fake:docs', description: 'Read documents', path: '/nowhere/docs/SKILL.md', enabled: true, scope: 'user' },
+    { name: 'fake:off', description: 'Switched off', path: '/nowhere/off/SKILL.md', enabled: false, scope: 'user' }] }] } })
   else if (method === 'model/list') send({ id, result: { data: [{ id: 'gpt-5.4', isDefault: true }, { id: 'gpt-5.4-mini' }] } })
   else if (method === 'thread/start' || method === 'thread/resume') { cwd = params.cwd; send({ id, result: { thread: { id: threadId }, model: 'gpt-5.4' } }) }
   else if (method === 'turn/start') {
@@ -86,7 +95,8 @@ createInterface({ input: process.stdin }).on('line', line => {
     send({ id, result: { turn: { id: turnId } } })
     const full = params.input[0].text
     // The concierge is introduced before what was asked of it.
-    setTimeout(() => turn(turnId, full.startsWith('You are the concierge') ? full.split('\n\n').at(-1) : full), 20)
+    const skills = params.input.filter(i => i.type === 'skill')
+    setTimeout(() => turn(turnId, full.startsWith('You are the concierge') ? full.split('\n\n').at(-1) : full, skills), 20)
   } else if (method === 'turn/steer') {
     send({ id, result: {} })
     steered?.(params.input[0].text)

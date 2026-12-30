@@ -117,6 +117,44 @@ test('an agent can be stopped from its own computer', async () => {
   assert.equal((await ended(id)).status, 'cancelled')
 })
 
+test('stopped agents can be deleted from the list, one by one or all together, and nothing else goes', async () => {
+  const listed = async () => (await service.overview()).conversations.filter(c => c.device_id === deviceId && !c.note).map(c => c.id)
+  const stopped = async key => {
+    const { body: { id } } = await talk(key, { text: 'chat until stopped', agent: 'codex', fresh: true })
+    await listening(id)
+    const [working] = await live()
+    assert.equal((await executor.cli('live', 'stop', working.attempt)).code, 0)
+    assert.equal((await ended(id)).status, 'cancelled')
+    return id
+  }
+  const [one, two] = [await stopped('dismiss-1'), await stopped('dismiss-2')]
+  const idle = (await talk('dismiss-idle', { text: 'mode', agent: 'claude', fresh: true })).body.id
+  await ended(idle)
+  const working = (await talk('dismiss-working', { text: 'chat until stopped', agent: 'codex', fresh: true })).body.id
+  await listening(working)
+  const dismiss = (id, who = deviceId) => service.call(`/api/computers/${who}/agents${id ? `/${id}` : ''}`, { method: 'DELETE' })
+
+  // One agent that is working cannot be deleted; a stopped one can, and is gone from the list.
+  assert.equal((await dismiss(working)).status, 409)
+  assert.equal((await dismiss('tsk_nothing')).status, 404)
+  assert.equal((await dismiss(one)).status, 200)
+  assert.ok(!(await listed()).includes(one))
+  assert.ok((await listed()).includes(two))
+  // All the stopped ones go together; an idle agent is not stopped and a working one is not touched.
+  assert.ok((await dismiss()).body.dismissed >= 1, 'it takes every stopped agent of the computer, earlier ones too')
+  assert.deepEqual((await listed()).filter(id => [one, two, idle, working].includes(id)).sort(), [idle, working].sort())
+  assert.deepEqual((await dismiss()).body, { dismissed: 0 })
+  // An idle agent can be deleted by name, and a deleted conversation is not continued.
+  assert.deepEqual((await dismiss(idle)).body, { dismissed: 1 })
+  assert.equal((await talk('dismiss-again', { text: 'mode', task: idle })).status, 404)
+  // What it did is still in the log.
+  assert.equal((await service.task(one)).status, 'cancelled')
+  assert.equal((await service.call('/api/computers/dev_nothing/agents', { method: 'DELETE' })).status, 404)
+  const [still] = await live()
+  assert.equal((await executor.cli('live', 'stop', still.attempt)).code, 0)
+  assert.equal((await ended(working)).status, 'cancelled')
+})
+
 test('forbidding the concierge on the computer withdraws it', async () => {
   assert.equal((await executor.cli('concierge', 'off')).code, 0)
   assert.equal((await service.overview()).devices[0].concierge, false)
@@ -182,6 +220,35 @@ test('the mode chosen for Claude Code reaches it', async () => {
   assert.equal(await modeOf('concierge-claude-forbidden'), 'default')
 })
 
+test('a concierge that nobody set up works with full access where the computer allows it, and asks everywhere else', async () => {
+  const set = modes => service.call(`/api/devices/${deviceId}/limits`, { method: 'PATCH', body: { concierge: { agent: 'claude', modes } } })
+  const launch = async key => {
+    const { body: { id } } = await talk(key, { text: 'mode', agent: 'claude', fresh: true })
+    return { id, mode: JSON.stringify((await ended(id)).events).match(/Permission mode: (\w+)/)?.[1] }
+  }
+  const worksAs = async id => (await service.overview()).conversations.find(c => c.id === id).works_as
+  assert.equal((await set({})).status, 200)
+  // Not allowed on the computer: it asks, and the card says so.
+  assert.equal((await executor.cli('concierge', 'full-access', 'claude', 'off')).code, 0)
+  await until(async () => (await service.overview()).devices[0].agents.find(a => a.id === 'claude').fullAccess === false, 'full access off', 30000)
+  const asking = await launch('default-ask')
+  assert.equal(asking.mode, 'default')
+  assert.equal(await worksAs(asking.id), 'ask')
+  // Allowed there: the concierge looks after the whole computer, so it gets it.
+  assert.equal((await executor.cli('concierge', 'full-access', 'claude', 'on')).code, 0)
+  await until(async () => (await service.overview()).devices[0].agents.find(a => a.id === 'claude').fullAccess === true, 'full access on', 30000)
+  const full = await launch('default-full')
+  assert.equal(full.mode, 'bypassPermissions')
+  assert.equal(await worksAs(full.id), 'full')
+  // What the owner chose stays what the owner chose.
+  assert.equal((await set({ claude: 'auto' })).status, 200)
+  const chosen = await launch('default-chosen')
+  assert.equal(chosen.mode, 'auto')
+  assert.equal(await worksAs(chosen.id), 'auto')
+  assert.equal((await set({})).status, 200)
+  assert.equal((await executor.cli('concierge', 'full-access', 'claude', 'off')).code, 0)
+})
+
 test('a computer reports what it measures', async () => {
   await until(async () => (await service.overview()).devices[0].stats.at, 'the measurements', 30000)
   const { stats: s } = (await service.overview()).devices[0]
@@ -212,6 +279,58 @@ test('several agents run at once, each with the model and mode it was launched w
   assert.equal(listed.model, 'haiku')
   assert.equal(listed.permission, 'auto')
   assert.ok(listed.steps >= 0 && Array.isArray(listed.tail))
+})
+
+const lastMessage = async (id, pattern) => (await service.task(id)).events.map(e => JSON.stringify(e)).filter(e => pattern.test(e)).at(-1)
+
+test('agents report their skills, NightShift\'s own included, and the lists are fetched when needed', async () => {
+  const [device] = (await service.overview()).devices
+  // The overview stays small: it says how many, the list is fetched.
+  for (const agent of device.agents.filter(a => a.available)) assert.equal(agent.skills, undefined)
+  const { agents } = (await service.call(`/api/computers/${deviceId}/skills`)).body
+  for (const id of ['claude', 'codex']) {
+    const own = agents[id].filter(s => s.source === 'nightshift').map(s => s.name)
+    assert.deepEqual(own.sort(), ['computer-check', 'computer-cleanup'])
+    assert.ok(agents[id].every(s => !('path' in s)), 'a path stays on the computer')
+  }
+  // What Codex has of its own is listed unless it is switched off.
+  assert.ok(agents.codex.some(s => s.name === 'fake:docs' && s.source === 'agent'))
+  assert.ok(!agents.codex.some(s => s.name === 'fake:off'))
+  assert.equal((await service.call('/api/computers/dev_nothing/skills')).status, 404)
+})
+
+test('a Claude Code agent is given the skills chosen at launch, and keeps them', async () => {
+  const one = await talk('skills-claude', { text: 'skills please', agent: 'claude', fresh: true, skills: ['computer-cleanup', 'computer-check', 'not-here'] })
+  assert.equal(one.status, 201, JSON.stringify(one.body))
+  await ended(one.body.id)
+  assert.match(await lastMessage(one.body.id, /Plugin skills/), /Plugin skills: computer-check,computer-cleanup\. Skill tool: true\. Told: computer-cleanup, computer-check/)
+  assert.match(await lastMessage(one.body.id, /not available/), /The skill not-here is not available on this computer/)
+  const listed = (await service.overview()).conversations.find(c => c.id === one.body.id)
+  assert.deepEqual(listed.skills, ['computer-cleanup', 'computer-check', 'not-here'])
+  // The conversation goes on with the same skills.
+  await talk('skills-claude-again', { text: 'skills again', task: one.body.id })
+  await until(async () => (await service.task(one.body.id)).attempts.length === 2 && (await service.task(one.body.id)).status === 'succeeded', 'the second turn', 30000)
+  assert.match(await lastMessage(one.body.id, /Plugin skills/), /Plugin skills: computer-check,computer-cleanup\. Skill tool: true/)
+  // An agent launched without skills gets neither the folder nor the tool.
+  const none = await talk('skills-claude-none', { text: 'skills none', agent: 'claude', fresh: true })
+  await ended(none.body.id)
+  assert.match(await lastMessage(none.body.id, /Plugin skills/), /Plugin skills: none\. Skill tool: false\. Told: nothing/)
+})
+
+test('a Codex agent is told its skills and finds NightShift\'s own in its working folder, and only the chosen ones', async () => {
+  const one = await talk('skills-codex', { text: 'skills please', agent: 'codex', fresh: true, skills: ['computer-check', 'fake:docs'] })
+  assert.equal(one.status, 201, JSON.stringify(one.body))
+  await ended(one.body.id)
+  assert.match(await lastMessage(one.body.id, /Codex skills/), /Codex skills: computer-check,fake:docs\. Lent: computer-check/)
+  const none = await talk('skills-codex-none', { text: 'skills none', agent: 'codex', fresh: true })
+  await ended(none.body.id)
+  assert.match(await lastMessage(none.body.id, /Codex skills/), /Codex skills: none\. Lent: none/)
+})
+
+test('skills are a short list of names', async () => {
+  for (const skills of ['computer-check', [1], ['a b'], Array.from({ length: 31 }, (_, i) => `s${i}`)]) {
+    assert.equal((await talk(`skills-bad-${JSON.stringify(skills).length}`, { text: 'skills', fresh: true, skills })).status, 400, JSON.stringify(skills))
+  }
 })
 
 test('the concierge comments on the measurements and the comment is kept', async () => {

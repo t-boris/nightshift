@@ -22,7 +22,7 @@ const PERMISSIONS = {
   full: { approvalPolicy: 'never', sandbox: 'danger-full-access' }
 }
 
-export function createSession ({ cwd, resume, model: chosen, permission = 'ask', hooks }) {
+export function createSession ({ cwd, resume, model: chosen, permission = 'ask', skills = [], hooks }) {
   let codex
   let threadId
   let turnId
@@ -149,7 +149,9 @@ export function createSession ({ cwd, resume, model: chosen, permission = 'ask',
       if (cancelled) return { status: 'interrupted', session: threadId, usage: null, summary }
       const { turn } = await codex.request('turn/start', {
         threadId,
-        input: [{ type: 'text', text: prompt, text_elements: [] }],
+        input: [{ type: 'text', text: prompt, text_elements: [] },
+          // The skills the owner chose are named in the turn, so that Codex uses them.
+          ...skills.map(({ name, path }) => ({ type: 'skill', name, path }))],
         ...(process.env.NIGHTSHIFT_CODEX_EFFORT ? { effort: process.env.NIGHTSHIFT_CODEX_EFFORT } : {}),
         ...(chosen || process.env.NIGHTSHIFT_CODEX_MODEL ? { model: chosen || process.env.NIGHTSHIFT_CODEX_MODEL } : {})
       })

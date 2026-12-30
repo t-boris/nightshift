@@ -61,3 +61,32 @@ passed. Only a run with the real agent showed it.
 The Computers view was built as a list with text buttons ("Start concierge", "Write to concierge") and the owner could
 not tell what it did. For anything the owner watches and steers: show everything at once (computers, their agents,
 numbers), use icons with titles, and draw a mockup for the owner before building.
+
+## A wrapper must not share the name of the thing it wraps
+
+The wrapper around the microphone button was called `mic`, the button itself `ib mic`. One stylesheet rule hit both, and
+the icons in every message field sat crooked. The test passed because it only checked that recording worked.
+
+- Give a wrapper its own name (`voice`), never the name of its child.
+- For a new icon button, measure in a real browser that the icon sits at the same offset in its square as every other one.
+
+## A role that looks after the whole machine is not sandboxed to a folder
+
+The concierge ran in Auto, which keeps Codex inside its working folder, so it asked about `ps` and `du` all day and the
+card said "ask" although it worked in Auto. The owner had already switched full access on at the computer itself.
+
+- Choose the default of a role from what it is for: a concierge looks after the computer, so it gets full access where
+  the owner allowed it there, and asks everywhere else.
+- A card shows what the agent really does, never a fallback word that may be wrong.
+- "Start again" asks for what the launch asked for, not for what the list happened to show.
+
+## "Open it" means the whole screen
+
+The agent's terminal opened in a narrow drawer beside the cards, and the owner said "open it on the whole screen
+already". What the owner opens to read or talk to takes the whole screen, with an icon and Escape to go back. Speaking
+from a card must not move the owner away from the overview.
+
+## Deleting is the owner's call, and it hides rather than erases
+
+Stopped agents piled up on the list. The owner did not want them removed automatically, only a way to delete one or all
+of the stopped ones. Log and costs stay (they are the valuable part), so deleting takes the conversation off the list.

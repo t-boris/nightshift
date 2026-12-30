@@ -151,13 +151,13 @@ export function microphone (computer, key) {
   const voice = computer.stats?.voice
   const mine = current?.key === key
   if (mine && current.state === 'recording') {
-    return el('span', { class: 'mic' },
+    return el('span', { class: 'voice' },
       el('span', { class: 'mic-time', 'data-mic-time': '' }, clock(Date.now() - current.startedAt)),
       button('Stop and write it down', 'mic', stop, 'mic on'),
       button('Throw this recording away', 'x', discard))
   }
   if (mine) {
-    return el('span', { class: 'mic' },
+    return el('span', { class: 'voice' },
       button(current.state === 'starting' ? 'Starting the microphone' : 'The computer is writing it down', 'loader', null, 'mic busy', true),
       button('Throw this recording away', 'x', discard))
   }
@@ -165,6 +165,6 @@ export function microphone (computer, key) {
     : !computer.online ? 'This computer is offline, so it cannot listen'
       : voice?.ready === false ? `This computer cannot turn speech into text: ${voice.why || 'no speech model'}`
         : current ? 'Another recording is in progress' : null
-  return el('span', { class: 'mic' },
+  return el('span', { class: 'voice' },
     button(why ?? 'Speak: this computer writes down what you say', 'mic', () => start(computer, key), 'mic', Boolean(why)))
 }

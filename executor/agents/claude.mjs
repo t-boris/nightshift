@@ -36,7 +36,7 @@ const usageOf = result => result?.usage && {
 // How much Claude Code may do without the owner. Its questions reach the owner in every mode.
 const PERMISSIONS = { ask: 'default', auto: 'auto', full: 'bypassPermissions' }
 
-export function createSession ({ cwd, resume, model, permission = 'ask', hooks }) {
+export function createSession ({ cwd, resume, model, permission = 'ask', plugin, hooks }) {
   let child
   let session = resume ?? null
   let summary = ''
@@ -139,7 +139,9 @@ export function createSession ({ cwd, resume, model, permission = 'ask', hooks }
           '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
           '--permission-prompt-tool', 'stdio', '--permission-mode', PERMISSIONS[permission] ?? 'default',
           // No settings file may pre-approve actions, and no MCP server is inherited.
-          '--setting-sources', '', '--strict-mcp-config', '--tools', TOOLS,
+          '--setting-sources', '', '--strict-mcp-config', '--tools', plugin ? `${TOOLS},Skill` : TOOLS,
+          // The skills the owner chose, and only those.
+          ...(plugin ? ['--plugin-dir', plugin] : []),
           ...(resume ? ['--resume', resume] : []),
           // Each message is echoed when the agent takes it up, so that none is left behind.
           '--replay-user-messages',
