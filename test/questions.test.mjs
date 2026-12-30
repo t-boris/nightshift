@@ -94,3 +94,25 @@ test('the push is signed with the published key and carries no text', async () =
   assert.equal(JSON.parse(Buffer.from(payload, 'base64url')).aud, process.env.NIGHTSHIFT_PUSH_TEST_ORIGIN)
   assert.equal(pushes[0].headers['content-length'], '0')
 })
+
+test('a workflow gate that opens by itself is pushed once, and not again when nothing new waits', async () => {
+  const post = (path, body = {}, key) => service.call(`/api/${path}`, { method: 'POST', body, headers: { 'idempotency-key': key } })
+  const { body: workflow } = await post('workflows', { name: 'Gate only', definition: { steps: [{ id: 'ship', kind: 'approval' }] } }, 'gate-workflow')
+  const published = await post(`workflows/${workflow.id}/publish`, {}, 'gate-publish')
+  assert.equal(published.status, 200, JSON.stringify(published.body))
+  const { body: item } = await post('items', { repositoryId, title: 'Gate item', criteria: [{ body: 'x' }] }, 'gate-item')
+  await post(`items/${item.id}/state`, { state: 'ready' }, 'gate-ready')
+  const before = pushes.length
+  const { body: run } = await post('runs', { workflowId: workflow.id, workItemId: item.id }, 'gate-run')
+  const waiting = await until(async () => {
+    const detail = (await service.call(`/api/runs/${run.id}`)).body
+    return detail.steps.some(s => s.current && s.step_id === 'ship' && s.status === 'waiting') && detail
+  }, 'the gate to open', 30000)
+  assert.ok(waiting)
+  // No agent asked anything: the gate alone must reach the owner.
+  await until(async () => pushes.length > before, 'the push for the gate')
+  // The ticks that follow do not tell the owner about the same gate again.
+  await new Promise(resolve => setTimeout(resolve, 2500))
+  assert.equal(pushes.length, before + 1)
+  assert.equal((await service.call(`/api/runs/${run.id}/steps/ship`, { method: 'POST', body: { approve: true }, headers: { 'idempotency-key': 'gate-pass' } })).status, 200)
+})
