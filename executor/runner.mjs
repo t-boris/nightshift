@@ -258,8 +258,10 @@ export class Runner {
 
   /** The mode asked for, as far as this computer allows it. Only a concierge is ever given more than "ask". */
   #permission () {
-    const { mode, permission } = this.invocation.command
+    const { mode, permission, manager } = this.invocation.command
     if (mode !== 'concierge' || !permission) return 'ask'
+    // A manager works from what workers write, so it is never given more than auto, whatever the computer allows.
+    if (manager && permission === 'full') return 'auto'
     if (permission === 'full' && !fullAccessOf(this.home).includes(this.#agent)) {
       this.#emit('progress', { type: 'blocked', text: 'Full access is not allowed on this computer for this agent. Asking instead' })
       return 'ask'

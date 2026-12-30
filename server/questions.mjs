@@ -1,13 +1,19 @@
 // Everything that waits for the owner, in one list: agents' requests and questions, and workflow approval gates.
+import { waitSeconds } from './manager.mjs'
+
 export async function open (pool, accountId) {
   const [asked, gates] = await Promise.all([
     pool.query(
-      `SELECT a.id, a.revision, a.kind, a.detail, a.created_at, a.routed_to, a.manager_note, p.agent, k.id AS task_id, k.number AS task_number, k.mode, d.id AS device_id,
+      `SELECT a.id, a.revision, a.kind, a.detail, a.created_at,
+              -- A request that has been with its manager longer than that is the owner's, whether or not it was handed over yet.
+              CASE WHEN a.routed_at > now() - make_interval(secs => $2) THEN a.routed_to END AS routed_to,
+              coalesce(a.manager_note, CASE WHEN a.routed_to IS NOT NULL AND a.routed_at <= now() - make_interval(secs => $2)
+                THEN 'The manager did not answer in time' END) AS manager_note, p.agent, k.id AS task_id, k.number AS task_number, k.mode, d.id AS device_id,
               r.name AS repository, r.project_id, d.name AS computer
        FROM approval a JOIN attempt p ON p.id = a.attempt_id JOIN task k ON k.id = p.task_id
        JOIN repository r ON r.id = k.repository_id JOIN device d ON d.id = p.device_id
        WHERE k.account_id = $1 AND a.status = 'pending' AND p.state = 'open' AND d.revoked_at IS NULL
-       ORDER BY a.created_at`, [accountId]),
+       ORDER BY a.created_at`, [accountId, waitSeconds()]),
     pool.query(
       `SELECT s.run_id, s.step_id, r.number AS run_number, i.title AS item
        FROM run_step s JOIN run r ON r.id = s.run_id JOIN work_item i ON i.id = r.work_item_id

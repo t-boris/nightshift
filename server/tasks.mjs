@@ -387,7 +387,7 @@ export async function overview (pool, accountId) {
     pool.query(`SELECT t.id, t.number, t.instruction, t.status, t.status_reason, t.priority, t.created_at,
                   r.name AS repository, t.repository_id,
                   (SELECT count(*)::int FROM approval a JOIN attempt p ON p.id = a.attempt_id
-                   WHERE p.task_id = t.id AND a.status = 'pending') AS pending_approvals
+                   WHERE p.task_id = t.id AND a.status = 'pending' AND a.routed_to IS NULL) AS pending_approvals
                 FROM task t JOIN repository r ON r.id = t.repository_id
                 WHERE t.account_id = $1 AND t.mode NOT IN ('decision','concierge') ORDER BY t.number DESC LIMIT 100`, [accountId]),
     // What each agent is doing now: its latest confirmed step, last output and open questions.

@@ -326,15 +326,24 @@ risky ones, **Full access** about nothing. Full access works only for an agent a
 concierge and allow its requests one by one.
 
 **Project managers.** A project can have a manager: choose *Project manager* as the role when you launch an agent with the
-`+` icon, then the project, the agent, the model and the mode. It runs on that computer in the folder of the project
+`+` icon, then the project, the agent, the model and the mode (never full access: a manager reads what other agents
+write, so it asks about its own commands; auto is the default). It runs on that computer in the folder of the project
 (`<working folder>/<project>/`, made when needed; the computer needs a working folder), and a project has one live
-manager. When an agent working on a repository of the project asks a question, or asks to run a plain command or change
-files, the request goes to the manager first, in a message that names it. The manager decides by writing lines that
-NightShift reads: `ANSWER [#id] q1: …`, `ACCEPT [#id]`, `DECLINE [#id]: why` or `ESCALATE [#id]: why`. Its decision is
-applied exactly as your own click would be (an `ACCEPT` allows that one request, never a standing rule), and the record
-shows who decided. While the manager has a request you are not counted or notified; it is marked on the agent's card
-(*asked the manager*) and you can still answer it yourself at any time. A request goes to you, with the manager's
-reason and with a notification, when the manager passes it on, finishes its turn without deciding, is stopped or
+manager. Every repository of the project on that computer must allow the manager's agent to see project material.
+
+When an agent working on a repository of the project asks a question, or asks to run a plain command or change files,
+the request goes to the manager first, in a message that names it. *Plain* is read from the request itself, because
+agents do not all say what they need: one command without pipes, redirections, substitutions or lists, that is not a
+program which runs anything (`node`, `bash`, `curl`, `rm`, …) and does not use the network (`git push`, `npm install`,
+…); or changes of files inside the agent's own folder, not in `.git`, `.github` or `.env` files. At most five requests
+wait with a manager at a time.
+
+The manager decides by writing lines that NightShift reads, each at the beginning of a line: `ANSWER [#id] q1: …`,
+`ACCEPT [#id]`, `DECLINE [#id]: why` or `ESCALATE [#id]: why`. Different decisions for one request decide nothing. A
+decision is applied exactly as your own click would be (an `ACCEPT` allows that one request, never a standing rule), and
+the record shows who decided. While the manager has a request you are not counted or notified; the agent's card says
+*asked the manager* and you can still answer it yourself at any time. A request goes to you, with the manager's reason
+and a notification, when the manager passes it on, finishes its turn without deciding, is stopped, paused or
 unreachable, or has not decided in 5 minutes (`NIGHTSHIFT_MANAGER_SECONDS` on the service). Requests that need network
 access or write access outside the agent's folder, and requests of the concierge and of the manager itself, always go
 straight to you.

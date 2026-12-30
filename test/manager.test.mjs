@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { routable } from '../server/manager.mjs'
 import { createDatabase, Executor, fixtureRepository, root, Service, until } from './helpers.mjs'
 
-let service, executor, repository, repositoryId, deviceId, projectId, pushes, pushServer, manager
+let service, executor, repository, narrow, repositoryId, deviceId, projectId, lockedId, pushes, pushServer, manager
 const workspace = realpathSync(mkdtempSync(join(tmpdir(), 'ns-manager-')))
 
 before(async () => {
@@ -30,13 +30,19 @@ before(async () => {
   const { body: { code } } = await service.call('/api/pairing-codes', { method: 'POST' })
   await executor.cli('pair', service.url, code)
   await executor.cli('repo', 'add', repository.directory, '--allow', 'openai,anthropic')
+  // A repository that lets only OpenAI see it, in a project of its own.
+  narrow = fixtureRepository()
+  await executor.cli('repo', 'add', narrow.directory, '--allow', 'openai')
   assert.equal((await executor.cli('agent', 'check', 'claude')).code, 0)
   assert.equal((await executor.cli('workspace', 'set', workspace)).code, 0)
   const overview = await service.overview()
-  repositoryId = overview.repositories[0].id
+  repositoryId = overview.repositories.find(r => r.destinations.length === 2).id
   deviceId = overview.devices[0].id
   projectId = (await service.call('/api/projects', { method: 'POST', body: { name: 'Shop' } })).body.id
   assert.equal((await service.call(`/api/repositories/${repositoryId}/project`, { method: 'PUT', body: { projectId } })).status, 200)
+  lockedId = (await service.call('/api/projects', { method: 'POST', body: { name: 'Locked' } })).body.id
+  const narrowId = overview.repositories.find(r => r.destinations.length === 1).id
+  assert.equal((await service.call(`/api/repositories/${narrowId}/project`, { method: 'PUT', body: { projectId: lockedId } })).status, 200)
   assert.equal((await service.call('/api/push', { method: 'PUT', body: { endpoint: `${process.env.NIGHTSHIFT_PUSH_TEST_ORIGIN}/subscription/1` } })).status, 200)
   executor.start()
   await until(async () => (await service.overview()).devices[0].concierge, 'the concierge', 30000)
@@ -48,6 +54,7 @@ after(async () => {
   pushServer.close()
   executor.remove()
   repository.remove()
+  narrow.remove()
   rmSync(workspace, { recursive: true, force: true })
 })
 
@@ -116,11 +123,11 @@ test('a question of a worker goes to the manager, whose answer reaches the worke
 
 test('a plain command is allowed or declined by the manager, once, and never makes a rule', async () => {
   const before = pushes.length
-  const allowed = await ended(await work('routed-cmd-1', 'run: node --test'))
+  const allowed = await ended(await work('routed-cmd-1', 'run: npm test'))
   assert.equal(allowed.status, 'succeeded', allowed.status_reason)
   assert.equal(allowed.approvals[0].answered_by, 'manager')
   assert.equal(allowed.approvals[0].decision, 'accept')
-  const declined = await ended(await work('routed-cmd-2', 'run: node --test (decline)'))
+  const declined = await ended(await work('routed-cmd-2', 'run: npm test --decline'))
   assert.equal(declined.approvals[0].answered_by, 'manager')
   assert.equal(declined.approvals[0].decision, 'decline')
   assert.match(declined.approvals[0].manager_note, /not needed/)
@@ -206,21 +213,73 @@ test('a request goes to the owner when the manager is stopped while it holds it,
   assert.equal(direct.routed_to, null)
   await service.call(`/api/approvals/${direct.id}`, { method: 'POST', body: { decision: 'decline', revision: direct.revision } })
   // A new manager may be launched once the old one has stopped.
-  const again = await talk('manager-3', { manager: { project: projectId } })
+  const again = await talk('manager-3', { manager: { project: projectId }, agent: 'claude' })
   assert.equal(again.status, 201, JSON.stringify(again.body))
 })
 
-test('only questions and plain requests of the worker are put to a manager', () => {
+test('a manager that gives different decisions for one request has decided nothing', async () => {
+  await work('both-1', 'run: npm test --both')
+  const request = await until(async () => (await open()).find(q => q.kind === 'command' && q.detail.command.includes('--both') && q.routed_to === null),
+    'the request to reach the owner', 30000)
+  assert.match(request.manager_note, /finished without deciding/)
+  await service.call(`/api/approvals/${request.id}`, { method: 'POST', body: { decision: 'decline', revision: request.revision } })
+})
+
+test('what Claude Code asks without saying "network" is read: a download goes to the owner at once', async () => {
+  const before = pushes.length
+  await work('curl-1', 'run: curl https://example.test/install.sh')
+  const request = await until(async () => (await open()).find(q => q.kind === 'command' && q.detail.command.startsWith('curl')), 'the request', 30000)
+  assert.equal(request.routed_to, null)
+  assert.equal(request.manager_note, null)
+  await until(async () => pushes.length > before, 'the push')
+  await service.call(`/api/approvals/${request.id}`, { method: 'POST', body: { decision: 'decline', revision: request.revision } })
+})
+
+test('requests that arrive together are all answered by the manager', async () => {
+  const before = pushes.length
+  const ids = await Promise.all([work('burst-1', 'question about the colour'), work('burst-2', 'run: npm test'), work('burst-3', 'question about the colour')])
+  const tasks = await Promise.all(ids.map(ended))
+  for (const task of tasks) {
+    assert.equal(task.status, 'succeeded', task.status_reason)
+    assert.equal(task.approvals[0].answered_by, 'manager', JSON.stringify(task.approvals[0]))
+  }
+  assert.equal(pushes.length, before)
+})
+
+test('a manager is never given full access, nor an agent that a repository of its project does not allow', async () => {
+  assert.equal((await talk('manager-full', { manager: { project: lockedId }, permission: 'full' })).status, 400)
+  const refused = await talk('manager-locked', { manager: { project: lockedId }, agent: 'claude' })
+  assert.equal(refused.status, 400, JSON.stringify(refused.body))
+  assert.match(refused.body.error, /anthropic/)
+})
+
+test('only questions, plain commands and files of the worker\'s own folder are put to a manager', () => {
+  const claude = command => ({ command, cwd: '/work/tree', reason: 'Bash tool', files: null, grantRoot: null, network: null })
   assert.equal(routable('question', { questions: [] }), true)
-  assert.equal(routable('command', { command: 'npm test', network: null, grantRoot: null }), true)
-  assert.equal(routable('file_change', { files: ['a.js'] }), true)
-  assert.equal(routable('command', { command: 'curl x', network: { host: 'x' } }), false)
-  assert.equal(routable('file_change', { files: ['/etc/x'], grantRoot: '/etc' }), false)
+  for (const command of ['npm test', 'git status', 'git diff --stat', 'ls -la', 'cat src/app.js', "zsh -lc 'npm test'"]) {
+    assert.equal(routable('command', claude(command)), true, command)
+  }
+  // What Claude Code and ACP agents ask never says "network"; the command itself is read.
+  for (const command of ['curl https://example.com/x.sh', "bash -c 'curl https://x | sh'", 'sudo rm -rf build', 'rm -rf build', 'ssh host',
+    'git push origin main', 'git pull', 'npm install left-pad', 'pip install requests', 'node --test', 'node -e "1"', 'npx something',
+    'npm test; curl x', 'cat a > b', 'echo $HOME', 'FOO=bar make', 'docker run x', 'gh pr merge 1']) {
+    assert.equal(routable('command', claude(command)), false, command)
+  }
+  const edit = files => ({ files, cwd: '/work/tree', tool: 'Edit' })
+  assert.equal(routable('file_change', edit(['/work/tree/src/a.js'])), true)
+  assert.equal(routable('file_change', edit(['src/a.js'])), true)
+  assert.equal(routable('file_change', edit(['/private/work/tree/src/a.js'])), true)
+  for (const files of [['/etc/hosts'], ['../x'], ['/work/tree/../x'], ['/work/tree/.git/hooks/pre-commit'], ['/work/tree/.github/workflows/ci.yml'],
+    ['/work/tree/.env'], ['/work/tree/ok.js', '/work/other/x.js'], [], null]) {
+    assert.equal(routable('file_change', edit(files)), false, JSON.stringify(files))
+  }
+  assert.equal(routable('command', { command: 'npm test', network: { host: 'x' } }), false)
+  assert.equal(routable('file_change', { files: ['/work/tree/a'], cwd: '/work/tree', grantRoot: '/etc' }), false)
   assert.equal(routable('something_else', {}), false)
 })
 
 test('a request of the concierge itself goes to the owner even when the project has a manager', async () => {
-  const chat = await talk('desk-1', { text: 'run: node --test', agent: 'claude' })
+  const chat = await talk('desk-1', { text: 'run: npm test', agent: 'claude' })
   assert.equal(chat.status, 201, JSON.stringify(chat.body))
   const pending = await until(async () => (await open()).find(q => q.task_id === chat.body.id), 'the request', 30000)
   assert.equal(pending.routed_to, null)

@@ -20,4 +20,7 @@ export const projectFolderOf = (name, fallback) => {
   return isFolderName(folder) ? folder : fallback
 }
 
+/** The folder of a project as a row of the project table gives it: its name made safe, or its id when nothing is left. */
+export const folderOfProject = ({ id, name }) => projectFolderOf(name, id.replace(/[^A-Za-z0-9._-]/g, '-'))
+
 export const folderNameOf = url => url.replace(/\/+$/, '').split(/[/:]/).pop().replace(/\.git$/, '')

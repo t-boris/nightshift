@@ -137,12 +137,12 @@ function transcript (task, outputs) {
           if (asked?.kind === 'question') {
             add('asks', `? ${asked.detail.questions.map(q => q.question).join('\n? ')}`)
             if (asked.answers) add('mine', `› ${Object.values(asked.answers).join('\n› ')}${BY[asked.answered_by] ?? ''}`)
-            else if (asked.routed_to) add('asks', '— with the project manager')
+            else if (asked.routed_to && asked.status === 'pending') add('asks', '— with the project manager')
           } else if (asked) {
             add('asks', `? Permission to ${asked.kind === 'command' ? `run: ${asked.detail.command}` : 'change files'}` +
               (asked.detail.byRule ? ' — allowed by your rule'
                 : asked.decision ? ` — ${asked.decision === 'accept' ? 'allowed' : 'declined'}${BY[asked.answered_by] ?? ''}`
-                  : asked.routed_to ? ' — with the project manager' : ' — waiting for you'))
+                  : asked.routed_to && asked.status === 'pending' ? ' — with the project manager' : ' — waiting for you'))
           }
         }
       }
@@ -236,6 +236,7 @@ function launchForm (computer, projects) {
     Object.assign(draft, { agent: agent.value, model: null, mode: null })
     draft.skills.clear()
     fill()
+    arrange()
   })
   model.addEventListener('change', () => { draft.model = model.value })
   mode.addEventListener('change', () => { draft.mode = mode.value })
@@ -251,8 +252,13 @@ function launchForm (computer, projects) {
   role.value = draft.role === 'manager' && projects.length ? 'manager' : 'concierge'
   project.value = projects.some(p => p.id === draft.project) ? draft.project : projects[0]?.id ?? ''
   const manager = () => role.value === 'manager'
-  const arrange = () => { projectField.hidden = !manager(); message.hidden = manager(); text.required = !manager() }
-  role.addEventListener('change', () => { draft.role = role.value; arrange() })
+  // A manager reads what workers write: it can be told to ask or to ask about risky things, never to ask nothing.
+  const arrange = () => {
+    projectField.hidden = !manager(); message.hidden = manager(); text.required = !manager()
+    for (const option of mode.options) if (option.value === 'full') option.disabled = manager() || !agents.find(a => a.id === agent.value)?.fullAccess
+    if (manager() && mode.value === 'full') mode.value = 'auto'
+  }
+  role.addEventListener('change', () => { draft.role = role.value; arrange(); draft.mode = mode.value })
   project.addEventListener('change', () => { draft.project = project.value })
   arrange()
   const form = el('form', { class: 'panel launch' },

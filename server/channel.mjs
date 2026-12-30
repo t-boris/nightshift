@@ -9,7 +9,8 @@ import { covered, ruleFor } from './rules.mjs'
 import { price } from './pricing.mjs'
 import { lockDevice, nextEligible } from './scheduler.mjs'
 import { advanceRuns } from './workflow.mjs'
-import { finish as manager_finish, resolve as manager_resolve, route, safely, sweep } from './manager.mjs'
+import { finish as manager_finish, resolve as manager_resolve, route, safely, tickManagers } from './manager.mjs'
+import { folderOfProject } from '../shared/address.mjs'
 import { appendCommand } from './tasks.mjs'
 import { conciergeMode } from './agents.mjs'
 
@@ -36,6 +37,11 @@ async function dispatchOne (pool, deviceId, leaseSeconds) {
     const { task, agent, why } = chosen
     const generation = task.generation + 1
     const next = await continuation(db, task)
+    // A manager works in the folder its project has now, which follows a rename of the project.
+    if (next.manager) {
+      const { rows: [project] } = await db.query('SELECT id, name FROM project WHERE id = $1', [next.manager.project])
+      if (project) next.manager = { ...next.manager, folder: folderOfProject(project) }
+    }
     await db.query(`INSERT INTO attempt (id, task_id, device_id, generation, lease_expires_at, agent, mode, reason)
       VALUES ($1,$2,$3,$4, now() + make_interval(secs => $5), $6, $7, $8)`,
     [attemptId, task.id, deviceId, generation, leaseSeconds, agent, next.mode, why])
@@ -242,7 +248,7 @@ async function applyEvent (db, deviceId, event) {
 
   // What a project manager says is read for its decisions as it says it, and again when its turn ends.
   if (event.kind === 'progress' && attempt.mode === 'concierge' && data.type === 'message') {
-    await safely(db, () => manager_resolve(db, attempt.task_id, data.text))
+    if (typeof data.text === 'string' && data.text.includes('[#')) await safely(db, () => manager_resolve(db, attempt.task_id, data.text))
     return true
   }
 
@@ -403,8 +409,9 @@ export function createChannel ({ pool, leaseSeconds, tickMs = 1000, isReady, web
         if (!isReady()) return
         await expireLeases(pool)
         await dropRevoked()
-        await advanceRuns(pool)
-        await sweep(pool).catch(error => console.error(error.message))
+        // Before the runs, so that a run that cannot advance never keeps a request from the owner.
+        await tickManagers(pool)
+        await advanceRuns(pool).catch(error => console.error(`Workflow runs: ${error.message}`))
         // A gate that a run has just reached waits for the owner without any agent having asked.
         await announce(pool).catch(error => console.error(error.message))
         for (const [deviceId, session] of sessions) {

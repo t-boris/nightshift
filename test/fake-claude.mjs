@@ -24,19 +24,27 @@ let marker = false
 let listening = false
 // What the worker asked, so that the answer is looked up under the same words.
 let asked = 'Which colour?'
-// A manager decides by the words of the request it is told about: (escalate), (silent) or (decline), else it agrees.
+// A manager decides by the words of each request it is told about: (hold), (silent), (escalate), --both, --decline.
 function manage (given) {
-  const id = /\[#(\S+?)\]/.exec(given)?.[1]
-  if (!id) return false
-  const question = given.startsWith('A worker asks for your decision')
-  // (hold) keeps the manager busy with the request, saying nothing that decides it.
-  if (given.includes('(hold)')) { say('Thinking about it'); return 'hold' }
-  if (given.includes('(silent)')) say('I will look into it and come back')
-  else if (given.includes('(escalate)') || given.includes('deploy')) say(`ESCALATE [#${id}]: this is the owner's choice`)
-  else if (question) say(`I know this one.\nANSWER [#${id}] q1: Green, said the manager`)
-  else if (given.includes('(decline)')) say(`DECLINE [#${id}]: not needed for this work`)
-  else say(`ACCEPT [#${id}]`)
-  return true
+  const parts = given.split(/(?=A worker asks for your)/).filter(part => part.startsWith('A worker asks for your'))
+  if (!parts.length) return false
+  const lines = []
+  let held = false
+  for (const part of parts) {
+    const id = /\[#(\S+?)\]/.exec(part)?.[1]
+    if (!id) continue
+    const question = part.startsWith('A worker asks for your decision')
+    // (hold) keeps the manager busy with the request; (silent) answers nothing that decides it.
+    if (part.includes('(hold)')) held = true
+    else if (part.includes('(silent)')) continue
+    else if (part.includes('--both')) lines.push(`ACCEPT [#${id}]`, `DECLINE [#${id}]: or maybe not`)
+    else if (part.includes('(escalate)') || part.includes('deploy')) lines.push(`ESCALATE [#${id}]: this is the owner's choice`)
+    else if (question) lines.push(`ANSWER [#${id}] q1: Green, said the manager`)
+    else if (part.includes('--decline')) lines.push(`DECLINE [#${id}]: not needed for this work`)
+    else lines.push(`ACCEPT [#${id}]`)
+  }
+  say(lines.length ? `I know these.\n${lines.join('\n')}` : held ? 'Thinking about it' : 'I will look into it and come back')
+  return held ? 'hold' : true
 }
 
 createInterface({ input: process.stdin }).on('line', line => {
@@ -69,10 +77,10 @@ createInterface({ input: process.stdin }).on('line', line => {
     const text = introduced ? given.split('\n\n').at(-1) : given
 
     send({ type: 'system', subtype: 'init', session_id: session })
-    // A manager waits for the requests of its workers, in the folder it was started in.
+    // A manager ends its turn at once, as a real one does, and is woken by each request of its workers.
     if (text.startsWith('You are now the manager')) {
-      listening = true
-      return say(`Managing in ${process.cwd()}`)
+      say(`Managing in ${process.cwd()}`)
+      return result('success', 'ok')
     }
     // A request that reaches a manager that is not listening yet: it decides and ends its turn.
     if (text.startsWith('A worker asks for your')) {

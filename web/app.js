@@ -159,7 +159,7 @@ function renderStatus () {
   const paired = overview.devices.filter(d => !d.revoked_at)
   const online = paired.filter(d => d.online).length
   $('status-computers').textContent = paired.length ? `${online} of ${paired.length} computers online` : 'No computer paired'
-  const waiting = overview.active.filter(a => a.approvals.length).length
+  const waiting = overview.active.filter(a => a.approvals.some(p => !p.routed_to)).length
   $('status-agents').hidden = !overview.active.length
   $('status-agents').textContent = waiting
     ? `${waiting} waiting for your decision`
@@ -247,7 +247,8 @@ function agentNote () {
 /** What the agent is doing, from the last step the computer confirmed. */
 function stepLabel (item) {
   if (item.status === 'cancelling') return 'Stopping'
-  if (item.approvals.length) return 'Waiting for your decision'
+  if (item.approvals.some(a => !a.routed_to)) return 'Waiting for your decision'
+  if (item.approvals.length) return 'Asked the project manager'
   return {
     started: 'Preparing the worktree',
     turn_started: `${agentName(item.agent)} is working`,
@@ -270,7 +271,7 @@ function activityCard (item) {
   return el('div', { class: 'activity' },
     el('div', { class: 'activity-head' },
       el('button', { class: 'plain', onclick: () => select(item.id) }, `#${item.number} ${item.instruction.slice(0, 80)}`),
-      el('span', { class: `badge ${item.approvals.length ? 'waiting' : item.status}` }, stepLabel(item))),
+      el('span', { class: `badge ${item.approvals.some(a => !a.routed_to) ? 'waiting' : item.status}` }, stepLabel(item))),
     el('small', {}, `${agentName(item.agent)} on ${item.device} · ${item.repository}${item.branch ? ` · ${item.branch}` : ''} · started ${new Date(item.started_at).toLocaleTimeString()}`),
     outputLine(item.output),
     ...item.approvals.map(a => inbox.card(a, agentName(item.agent), 'now')),

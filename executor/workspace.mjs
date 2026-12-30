@@ -58,6 +58,8 @@ export function projectDirectory (home, folder) {
   if (!path) throw new Error('No working folder is set on this computer. Choose one in the NightShift app')
   if (!isFolderName(folder)) throw new Error('That folder name is not allowed')
   const directory = join(path, folder)
+  // A repository that happens to be named like the project is not its folder.
+  if (existsSync(join(directory, '.git'))) throw new Error(`${folder} is a repository itself, so it cannot be the folder of a project`)
   mkdirSync(directory, { recursive: true })
   return directory
 }
