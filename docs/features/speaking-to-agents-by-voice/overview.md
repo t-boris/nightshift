@@ -2,7 +2,7 @@
 type: feature
 id: speaking-to-agents-by-voice
 title: Speaking to agents by voice
-status: in-progress
+status: done
 owner: Boris Tsekinovsky
 created: 2026-12-30
 provenance: Created by an AI agent through MarkView from Owner request, 2026-12-30
