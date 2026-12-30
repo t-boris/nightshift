@@ -2,7 +2,7 @@
 type: bug
 id: BUG-009
 title: A computer is never told to forget the last voice session that was given up
-status: in-progress
+status: done
 severity: medium
 reporter: Boris Tsekinovsky
 created: 2026-12-30
