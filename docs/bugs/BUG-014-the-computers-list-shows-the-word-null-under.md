@@ -2,7 +2,7 @@
 type: bug
 id: BUG-014
 title: The Computers list shows the word "null" under "Add a computer"
-status: in-progress
+status: done
 severity: low
 reporter: Boris Tsekinovsky
 created: 2026-12-30

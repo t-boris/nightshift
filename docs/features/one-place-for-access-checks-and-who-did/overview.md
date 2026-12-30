@@ -2,7 +2,7 @@
 type: feature
 id: one-place-for-access-checks-and-who-did
 title: P2.01 · F86 One place for access checks, and who did what
-status: in-review
+status: done
 owner: Boris Tsekinovsky
 created: 2026-12-30
 provenance: "Created by an AI agent through MarkView from Second-wave review 2026-12-30: server/app.mjs routes are one chain and each module filters by account_id itself; approval.answered_by holds a role, work_note and work_event have no author"

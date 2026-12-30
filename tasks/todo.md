@@ -1219,7 +1219,7 @@ Limits of this environment (not product errors):
 
 ## P2.01 · F86 · Access decided in one place and who did each change (2026-12-30)
 
-Branch `feat/one-place-for-access-checks-and-who-did`, [PR #78](https://github.com/t-boris/nightshift/pull/78), final code revision `769deeee1629` (`122ff9e` initial implementation, `149b0b5` start-order fix, `d458ab6` independent review & security fixes, `769deee` BUG-014 fix). Evidence outside the repository in `~/nightshift-p2-stage1/evidence/F86/769deeee1629/` (plus red runs in `~/nightshift-p2-stage1/evidence/F86/red/`).
+Branch `feat/one-place-for-access-checks-and-who-did`, [PR #78](https://github.com/t-boris/nightshift/pull/78) **merged into `main`** at `ee9cfd8016cdbbb913fc3f7c6c895c17fe1d87f8`, final code revision `769deeee1629` (`122ff9e` initial implementation, `149b0b5` start-order fix, `d458ab6` independent review & security fixes, `769deee` BUG-014 fix). MarkView statuses `one-place-for-access-checks-and-who-did` and `BUG-014`: `done` (`verified completion`, all REQ-001 acceptance criteria ticked). Evidence outside the repository in `~/nightshift-p2-stage1/evidence/F86/769deeee1629/` (plus red runs in `~/nightshift-p2-stage1/evidence/F86/red/`).
 Supervisor decisions: migration 028 amended in place before merge (verified never applied to any permanent DB, 027→028 upgrade and `62df3b8` compatibility verified); author decided by server, old rows get NULL; change and history written atomically with no secrets; `GET /api/activity` for acceptance with object access check first; no audit screen; foreign `PUT /api/push` returns 404; З4 closed with 404 for foreign executor IDs while keeping 409 for own conflicts; BUG-014 fixed in PR #78 in a separate commit.
 
 ### What was built
