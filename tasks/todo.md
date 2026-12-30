@@ -760,5 +760,5 @@ Decisions (to disclose in the report; none changes the model or a library):
 - [x] Tests: test/library.test.mjs (9), test/calls.test.mjs (3 more), test/discovery.test.mjs (1 more)
 - [x] Web: workflow header, project copies, run panel, import/export, call delete, Settings sections, Computers page, Tasks screen
 - [x] Headless pass (workflows at the top and in a project, calls, Settings sections, Tasks, Computers): no errors
-- [ ] Full suite, MarkView card, PR, release with migration 023
+- [x] Full suite 204 of 204, MarkView card, PR #64 merged, released: production at 6545239, schema 23
 
