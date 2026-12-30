@@ -1,7 +1,7 @@
 ---
 type: feature
 id: f72-versioned-packages-and-provenance
-title: P2.38 · F72 Skill versions and origin
+title: P4.02 · F72 Skill versions and origin
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-29
@@ -20,19 +20,19 @@ understanding:
   Acceptance Criteria: known
 schema: 1
 ui_change: yes
-priority: medium
+priority: low
 updated: 2026-12-30
 ---
 
-# P2.38 · F72 Skill versions and origin
+# P4.02 · F72 Skill versions and origin
 
 ## Idea
 
-**Delivery**  P2.38 · Team platform · Stage 5 · Knowledge and reuse
+**Delivery**  P4.02 · Knowledge, reuse and people outside · Stage 1 · Knowledge and reuse
 
 **Requires**  [F70](../f70-personal-libraries-and-sharing-review/overview.md)
 
-**Build at this stage**  Every library skill has numbered versions with a content hash; a repository skill is known by its commit. A launch records name, version or commit, hash and source of each skill, and the task shows what really ran. Two skills with one name and different content are shown as two, with their sources. A project or a launch default either follows the newest version or stays on a chosen one, and the skill shows where an older version is still in use.
+**Build at this stage**  Every library skill has numbered versions with a content hash; a repository skill is known by its commit. A launch records name, version or commit, hash and source of each skill, and the task shows what really ran. Two skills with one name and different content are shown as two, with their sources, instead of today's silent choice of one. A project or a launch default either follows the newest version or stays on a chosen one, and the skill shows where an older version is still in use.
 
 **Pass this stage**  Edit a library skill twice and launch with v1 and with v3: each card names its version, and "start again" on the first uses v1. Change the same-named skill locally on one computer: the form shows both with their sources. Open a task from last week: its skill versions can still be opened.
 

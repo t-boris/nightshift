@@ -1,7 +1,7 @@
 ---
 type: feature
 id: f32-personal-inbox-and-portfolio
-title: P2.19 · F32 Catch-up since the last visit
+title: P2.20 · F32 Catch-up since the last visit
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-29
@@ -20,23 +20,23 @@ understanding:
   Acceptance Criteria: known
 schema: 1
 ui_change: yes
-priority: high
+priority: critical
 updated: 2026-12-30
 ---
 
-# P2.19 · F32 Catch-up since the last visit
+# P2.20 · F32 Catch-up since the last visit
 
 ## Idea
 
-**Delivery**  P2.19 · Team platform · Stage 2 · Three people, one project
+**Delivery**  P2.20 · Team platform · Stage 2 · People and shared computers
 
 **Requires**  [F33](../f33-activity-tabs-and-project-selection/overview.md) · [F05](../f05-projects-invitations-and-overlapping-teams/overview.md) · [F09](../f09-online-history-and-data-ownership/overview.md) · [F27](../f27-usage-ledger-and-cost-drill-down/overview.md)
 
 **Also needs**  [F84 Tell me when work finishes, fails or gets stuck](../tell-me-when-work-finishes-fails-or-gets/overview.md)
 
-**Build at this stage**  The "All projects" page becomes the catch-up. Each card says what finished, failed and waits since this person last opened the project, and by whom, with the last activity and this month's spend, counted by the service per project. Cards sort by attention, activity, last opened or name and can be searched. A project can be archived: out of the menu, cards and counts, with records and costs kept. The inbox groups items by project, shows requests for one's review, follows the chosen project and lets a workflow gate be approved in place.
+**Build at this stage**  The cards of the Projects list become the catch-up. Each says what finished, failed and waits since this person last opened the project, and by whom, with the last activity and this month's spend, counted by the service per project. Cards sort by attention, activity, last opened or name and can be searched. A project can be archived: out of the list and the counts, with records and costs kept. The inbox groups its items by project, shows requests for one's review and lets a workflow gate be approved in place.
 
-**Pass this stage**  Leave tasks running overnight in two projects, one of them shared; a teammate merges something meanwhile. In the morning on a phone the project with the open question is first and says what finished, what failed and what the teammate did. Answer from the card. Open the project and return: only its marks are gone. Archive the other: it leaves the menu and counts, and its spend stays in Costs.
+**Pass this stage**  Leave tasks running overnight in two projects, one of them shared; a teammate merges something meanwhile. In the morning on a phone the project with the open question is first and says what finished, what failed and what the teammate did. Answer from the card. Open the project and return: only its marks are gone. Archive the other: it leaves the list and the counts, and its spend stays in Usage.
 
 **Later**  Favourites, saved filters, a check with 500 projects.
 

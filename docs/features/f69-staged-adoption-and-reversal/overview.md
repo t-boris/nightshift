@@ -1,7 +1,7 @@
 ---
 type: feature
 id: f69-staged-adoption-and-reversal
-title: P2.32 · F69 Workflow version in use, trial and return
+title: P3.20 · F69 Workflow version in use, trial and return
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-29
@@ -24,15 +24,15 @@ priority: medium
 updated: 2026-12-30
 ---
 
-# P2.32 · F69 Workflow version in use, trial and return
+# P3.20 · F69 Workflow version in use, trial and return
 
 ## Idea
 
-**Delivery**  P2.32 · Team platform · Stage 4 · Rules and quality of the work
+**Delivery**  P3.20 · Product record, calls and communication · Stage 4 · Rules and quality
 
 **Requires**  [F53](../f53-visual-workflow-editor-and-graph-validation/overview.md)
 
-**Build at this stage**  A workflow has a chosen "version in use" instead of "always the newest". Publishing can switch at once or wait. A new version can be put on trial for the next N runs, and any earlier version can be taken into use again or opened as a draft. The version list shows runs, share of success, repairs and median cost of each. Running work never changes version.
+**Build at this stage**  Each workflow of a project has a chosen "version in use" instead of "always the newest". Publish can switch at once or wait; Unpublish still stops new runs. A new version can be put on trial for the next N runs, and any earlier version can be taken into use again or opened as the draft. The version list in the project's Workflows shows the runs, the share of success, the repairs and the median cost of each. Running work never changes version.
 
 **Pass this stage**  Publish v5 without switching: new runs use v4. Put v5 on trial for two runs: the next two use v5, the third v4. Switch to v5, start a run and switch back while it runs: the run finishes on v5 and the next starts on v4.
 

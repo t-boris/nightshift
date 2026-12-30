@@ -1,7 +1,7 @@
 ---
 type: feature
 id: f20-delegation-and-execution-isolation
-title: P2.24 · F20 Rules for delivery actions
+title: P2.25 · F20 Rules for delivery actions
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-29
@@ -24,21 +24,21 @@ priority: high
 updated: 2026-12-30
 ---
 
-# P2.24 · F20 Rules for delivery actions
+# P2.25 · F20 Rules for delivery actions
 
 ## Idea
 
-**Delivery**  P2.24 · Team platform · Stage 3 · GitHub is the backbone
+**Delivery**  P2.25 · Team platform · Stage 3 · From an issue to a merged pull request
 
 **Requires**  [F61](../f61-merge-decisions-and-multi-repository-integration/overview.md) · [F59](../f59-automatic-checkpoints-cancellation-and-handoff/overview.md) · [F06](../f06-permission-templates-and-resource-boundaries/overview.md)
 
 **Also needs**  [F92 A change is delivered as a pull request](../a-change-is-delivered-as-a-pull-request/overview.md)
 
-**Build at this stage**  Rules for delivery actions per project. For pushing a branch, opening a pull request, merging, publishing a decision to Git and restarting CI, the project says allow, ask each time or forbid, and may ask for a person other than the one who started the work. The service checks the rule where the action is queued and names it when it refuses; the computer's own grants still apply on top. Each action records the rule, who decided, the target and the result.
+**Build at this stage**  Rules for delivery actions per project, in a Delivery rules part of the project's Settings. For pushing a branch, opening a pull request, merging, creating a release tag, publishing a decision to Git and restarting CI, the project says allow, ask each time or forbid, and may ask for a person other than the one who started the work. The service checks the rule where the action is queued and names it when it refuses; the computer's own grants still apply on top. Each action records the rule, who decided, the target and the result.
 
 **Pass this stage**  Set merge to forbid and push to ask in project A. A merge on a reviewed task is refused, naming the rule. A push waits in the inbox and proceeds after one answer from a phone. With "another person approves" on, the starter's own approval is refused and a teammate's is accepted. Project B behaves as before.
 
-**Later**  A different rule per workflow, releases as an action, work on a teammate's computer in a disposable clone (F23).
+**Later**  A different rule per workflow, rules per branch.
 
 The full specification below was written before the product existed and spans multiple releases. Where it speaks of teams, roles or libraries in other words than the stage above, the stage above holds. Leave later criteria open when the stage passes.
 

@@ -29,11 +29,12 @@ for(const f of entries) {
   assert(spec.includes('priority: '+f.priority+'\n'),file)
   assert(f.level in plans && Number(f.level)>=lastLevel, f.rank)
   lastLevel=Number(f.level)
-  // P0 and P1 carry one priority each. P2 is ordered together with the cards added later (F79 and up),
+  // P0 and P1 carry one priority each. The remaining cards form the waves P2, P3 and P4, ordered together with the cards added later (F79 and up),
   // so its ranks only rise, and its priority follows the stage.
   if(f.level==='2'){
     assert(['critical','high','medium','low'].includes(f.priority),file)
-    const rank=Number(f.rank.match(/^P2\.(\d\d)$/)[1])
+    const [,wave,number]=f.rank.match(/^P([234])\.(\d\d)$/)
+    const rank=Number(wave)*100+Number(number)
     assert(rank>lastP2,f.rank)
     lastP2=rank
     ranks[2]++
@@ -104,7 +105,7 @@ const taken = new Set(entries.map(f=>f.rank))
 for(const slug of readdirSync('docs/features').filter(n=>!/^f\d+-/.test(n))){
   const file='docs/features/'+slug+'/overview.md'
   if(!existsSync(file))continue
-  const added=read(file).match(/^title: (P2\.\d\d) · (F\d+) /m)
+  const added=read(file).match(/^title: (P[234]\.\d\d) · (F\d+) /m)
   if(!added)continue
   assert(!taken.has(added[1]),file+' repeats '+added[1])
   taken.add(added[1])

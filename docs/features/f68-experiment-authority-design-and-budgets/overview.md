@@ -1,7 +1,7 @@
 ---
 type: feature
 id: f68-experiment-authority-design-and-budgets
-title: P2.34 · F68 Try a workflow version on past work
+title: P4.05 · F68 Try a workflow version on past work
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-29
@@ -20,19 +20,19 @@ understanding:
   Acceptance Criteria: known
 schema: 1
 ui_change: yes
-priority: medium
+priority: low
 updated: 2026-12-30
 ---
 
-# P2.34 · F68 Try a workflow version on past work
+# P4.05 · F68 Try a workflow version on past work
 
 ## Idea
 
-**Delivery**  P2.34 · Team platform · Stage 4 · Rules and quality of the work
+**Delivery**  P4.05 · Knowledge, reuse and people outside · Stage 1 · Knowledge and reuse
 
 **Requires**  [F67](../f67-measured-improvement-suggestions/overview.md) · [F29](../f29-budget-limits-and-atomic-reservations/overview.md)
 
-**Build at this stage**  Try a version on past work: pick up to N finished runs and a draft or an older version of a workflow. Each is run again from its recorded base commit on a branch that can never be merged and opens no pull request, under a limit set for this trial. The result is a table of old against candidate per run: succeeded, repairs, cost, time. The trial stops by itself at its limit and says so.
+**Build at this stage**  Try a version on past work, from the project's Workflows: pick up to N finished runs and a draft or an older version of a workflow. Each is run again from its recorded base commit on a branch that can never be merged and opens no pull request, under a limit set for this trial. The result is a table of old against candidate per run: succeeded, repairs, cost, time. The trial stops by itself at its limit and says so.
 
 **Pass this stage**  Replay three past runs of v4 with a draft v5 under a limit of 2 USD: three runs marked "experiment" on branches named so, merge refused on them, their cost shown under the experiment. With a limit of 0.10 USD the second replay is refused, naming the limit.
 

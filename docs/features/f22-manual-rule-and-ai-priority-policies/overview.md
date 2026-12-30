@@ -1,7 +1,7 @@
 ---
 type: feature
 id: f22-manual-rule-and-ai-priority-policies
-title: P2.35 · F22 A queue you can see and steer
+title: P3.19 · F22 A queue you can see and steer
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-29
@@ -24,15 +24,15 @@ priority: medium
 updated: 2026-12-30
 ---
 
-# P2.35 · F22 A queue you can see and steer
+# P3.19 · F22 A queue you can see and steer
 
 ## Idea
 
-**Delivery**  P2.35 · Team platform · Stage 4 · Rules and quality of the work
+**Delivery**  P3.19 · Product record, calls and communication · Stage 4 · Rules and quality
 
 **Requires**  [F21](../f21-priority-queue-and-member-rotation/overview.md)
 
-**Build at this stage**  The queue is visible and can be steered: per computer, in order, each row with its priority, where that came from (a person, a rule) and why it waits. A waiting task can be raised, lowered or given a start time from its row; each change is kept with time and source. Two rules can be switched on per project: the repair of a bug starts as high, and a follow-up to a running conversation goes before new work. A choice made by hand always wins.
+**Build at this stage**  The queue is visible and can be steered. The Computers page shows each computer's queue in order, and a project's Tasks shows the same rows for the project; each row has its priority, where that came from (a person, a rule) and why it waits. A waiting task can be raised, lowered or given a start time from its row; each change is kept with time and source. Two rules can be switched on per project: the repair of a bug starts as high, and a follow-up to a running conversation goes before new work. A choice made by hand always wins.
 
 **Pass this stage**  With one slot busy queue A1, A2 and then a bug repair B1: with the rule on, the list shows B1, A1, A2, and B1 says "rule: bug repair". Lower B1 by hand: A1, A2, B1, marked "set by you". Give A2 a start time tonight: it waits with that reason and starts then.
 

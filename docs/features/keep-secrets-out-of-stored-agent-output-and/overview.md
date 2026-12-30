@@ -1,7 +1,7 @@
 ---
 type: feature
 id: keep-secrets-out-of-stored-agent-output-and
-title: P2.11 · F87 Keep secrets out of stored agent output, and choose how long it is kept
+title: P2.08 · F87 Keep secrets out of stored agent output, and choose how long it is kept
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-30
@@ -20,14 +20,14 @@ understanding:
   Acceptance Criteria: unknown
 schema: 1
 ui_change: yes
-priority: high
+priority: critical
 ---
 
-# P2.11 · F87 Keep secrets out of stored agent output, and choose how long it is kept
+# P2.08 · F87 Keep secrets out of stored agent output, and choose how long it is kept
 
 ## Idea
 
-**Delivery**  P2.11 · Team platform · Stage 2 · Three people, one project
+**Delivery**  P2.08 · Team platform · Stage 1 · Foundations for sharing
 
 **Requires**  Agent terminals and computer operations (delivered)
 

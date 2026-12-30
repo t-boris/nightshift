@@ -1,7 +1,7 @@
 ---
 type: feature
 id: model-mode-and-skills-for-every-task-and
-title: P2.05 · F82 Model, mode and skills for every task and workflow step
+title: P2.04 · F82 Model, permission mode and skills for every task and workflow step
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-30
@@ -23,17 +23,17 @@ ui_change: yes
 priority: critical
 ---
 
-# P2.05 · F82 Model, mode and skills for every task and workflow step
+# P2.04 · F82 Model, permission mode and skills for every task and workflow step
 
 ## Idea
 
-**Delivery**  P2.05 · Team platform · Stage 1 · Every computer
+**Delivery**  P2.04 · Team platform · Stage 1 · Foundations for sharing
 
 **Requires**  F53 · Skills for agents · Concierge settings, permission modes and Always allow (delivered)
 
-**Problem**  Only agents launched from the Computers view get a model, a permission mode and skills. Ordinary tasks and the steps of a workflow, which do the real development work, always run with the default model, always ask, and can be given no skill. Rules, reviewers with a purpose and the project map all need this first.
+**Problem**  Model, permission mode and skills are chosen only for conversations launched from the Computers page and for a project's manager. Ordinary tasks and the steps of a workflow, which do the real development work, run with the default model, always ask, and can be given no skill. Unattended runs, reviewers with a purpose and rules all need this first.
 
-**Build at this stage**  A task and a workflow step carry a model, a mode (ask or auto; full only where the computer allows it) and a list of skills. The task form and the step editor offer them, with the project's defaults filled in. A step that names a model or a skill its agent does not have on the chosen computer is refused before it starts, with the reason. The attempt records what was really used.
+**Build at this stage**  The New task form and the step editor of a workflow (in the library and in a project's copy) offer a model, a permission mode (ask or auto; full only where the computer allows it) and skills, filled from the project's agent defaults in Settings › General. The service passes them to worker tasks, not only to conversations. A step that names a model or a skill the chosen computer lacks waits with that reason. The attempt records what the agent was really started with. Export and import of a workflow carry these fields in a new version of the file.
 
 **Pass this stage**  Publish a workflow whose plan step uses one model and whose implement step uses another with a skill. Run it with the real Claude Code and the real Codex: each attempt shows the model, mode and skill it ran with, read from what the agent was started with. Name a skill that the computer lacks: the step waits with that reason.
 

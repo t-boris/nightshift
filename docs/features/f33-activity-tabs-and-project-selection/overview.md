@@ -1,7 +1,7 @@
 ---
 type: feature
 id: f33-activity-tabs-and-project-selection
-title: P2.18 · F33 Addresses and tabs for every screen
+title: P2.02 · F33 Addresses and tabs for every screen
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-29
@@ -20,21 +20,21 @@ understanding:
   Acceptance Criteria: known
 schema: 1
 ui_change: yes
-priority: high
+priority: critical
 updated: 2026-12-30
 ---
 
-# P2.18 · F33 Addresses and tabs for every screen
+# P2.02 · F33 Addresses and tabs for every screen
 
 ## Idea
 
-**Delivery**  P2.18 · Team platform · Stage 2 · Three people, one project
+**Delivery**  P2.02 · Team platform · Stage 1 · Foundations for sharing
 
 **Requires**  [F55](../f55-cockpit-operator-questions-and-replanning/overview.md)
 
-**Build at this stage**  Every screen gets an address: view, project, section and opened item are in the URL, so reload, Back and Forward, a second window and a link sent to a teammate each open the same place, for those who may see it. The tab strip holds work items, workflow runs, discovery spaces and agent terminals as well as tasks. Drafts are kept per project. Work items becomes a section of the project page. A notification opens the address of its item.
+**Build at this stage**  The address carries the top-level page or the project, its section (and the tab of Settings) and the opened item, so reload, Back and Forward, a second window and a link sent to a teammate each open the same place, for those who may see it; the browser's storage no longer decides which project is open. The tab strip holds work items, workflow runs, calls and agent conversations as well as tasks. The draft of a new task is kept per project. A notification opens the address of its item.
 
-**Pass this stage**  Open Costs of project A in one window and Tasks of project B in another and reload both: each returns to its own screen. Open a task, a work item and a run as tabs and close the run's tab: the run goes on. Send a work item's link to a teammate: it opens the same item; a person outside the project gets "not found".
+**Pass this stage**  Open Settings › Costs of project A in one window and Tasks of project B in another and reload both: each returns to its own screen. Open a task, a work item and a run as tabs and close the run's tab: the run goes on. Send a work item's link to a teammate: it opens the same item; a person outside the project gets "not found".
 
 **Later**  Choosing several projects at once, one action across projects, saved selections.
 

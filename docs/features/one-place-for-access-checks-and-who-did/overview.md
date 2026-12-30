@@ -1,7 +1,7 @@
 ---
 type: feature
 id: one-place-for-access-checks-and-who-did
-title: P2.10 · F86 One place for access checks, and who did what
+title: P2.01 · F86 One place for access checks, and who did what
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-30
@@ -20,14 +20,14 @@ understanding:
   Acceptance Criteria: unknown
 schema: 1
 ui_change: no
-priority: high
+priority: critical
 ---
 
-# P2.10 · F86 One place for access checks, and who did what
+# P2.01 · F86 One place for access checks, and who did what
 
 ## Idea
 
-**Delivery**  P2.10 · Team platform · Stage 2 · Three people, one project
+**Delivery**  P2.01 · Team platform · Stage 1 · Foundations for sharing
 
 **Requires**  F04 · Projects and working folder (delivered)
 

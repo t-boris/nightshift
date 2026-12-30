@@ -1,7 +1,7 @@
 ---
 type: feature
 id: f06-permission-templates-and-resource-boundaries
-title: P2.15 · F06 What a member may do
+title: P2.11 · F06 What stays with the owner of a computer
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-29
@@ -20,25 +20,25 @@ understanding:
   Acceptance Criteria: known
 schema: 1
 ui_change: yes
-priority: high
+priority: critical
 updated: 2026-12-30
 ---
 
-# P2.15 · F06 What a member may do
+# P2.11 · F06 What stays with the owner of a computer
 
 ## Idea
 
-**Delivery**  P2.15 · Team platform · Stage 2 · Three people, one project
+**Delivery**  P2.11 · Team platform · Stage 2 · People and shared computers
 
 **Requires**  [F05](../f05-projects-invitations-and-overlapping-teams/overview.md) · [F12](../f12-pairing-device-identity-and-revocation/overview.md)
 
-**Also needs**  [F86 One place for access checks, and who did what](../one-place-for-access-checks-and-who-did/overview.md) · [F87 Keep secrets out of stored agent output, and choose how long it is kept](../keep-secrets-out-of-stored-agent-output-and/overview.md)
+**Also needs**  [F86 One place for access checks, and who did what](../one-place-for-access-checks-and-who-did/overview.md)
 
-**Build at this stage**  Each member of a project gets fixed switches: operate (stop and pause runs of the project), sessions (read other members' agent output), costs, settings. Three presets are offered: owner, member, reviewer. The check sits in the one access function, so the page, the local MCP server and a typed request get the same answer. Nobody but its owner can launch on a computer or answer its agents' questions. Every refusal and every change of access is kept with who made it.
+**Build at this stage**  In a project every member may do everything: start, stop and answer any work, change settings, invite. Three things stay outside that, enforced in the one access function, so the page, the local MCP server and a typed request get the same answer. A computer belongs to its owner: only the owner lends it, sets its limits and changes its settings, and the owner may stop anything that runs on it. Full access on a computer is switched on only by its owner; a guest's work runs in ask mode or under the rules the owner made. And every action is kept with who did it: a message to an agent, a stop, an answer, a merge, a changed setting. The project has a page of these actions.
 
-**Pass this stage**  Make the third account a reviewer: it opens a work item and its evidence and is refused agent output, Costs and Settings, also by direct request and through `nightshift mcp`. Grant operate: it can stop a teammate's running task but not answer its question. Remove the grant while a page is open: the next click is refused.
+**Pass this stage**  A teammate changes the default workflow of the project and stops another member's task: both work, and both are in the project's history under the teammate's name. The teammate tries to raise the slots of a computer that is not theirs, and to switch its agent to full access: both are refused, also by direct request and through `nightshift mcp`. The owner stops the teammate's run on their computer: it stops and the teammate is told.
 
-**Later**  Editable permission templates, classes for clients and publication, rules per workflow step.
+**Later**  Roles and presets for larger groups, classes for clients.
 
 The full specification below was written before the product existed and spans multiple releases. Where it speaks of teams, roles or libraries in other words than the stage above, the stage above holds. Leave later criteria open when the stage passes.
 

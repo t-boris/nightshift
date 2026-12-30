@@ -1,7 +1,7 @@
 ---
 type: feature
 id: f34-versioned-project-templates
-title: P2.27 · F34 Project defaults and templates
+title: P2.26 · F34 Project defaults and templates
 status: backlog
 owner: Boris Tsekinovsky
 created: 2026-12-29
@@ -20,25 +20,25 @@ understanding:
   Acceptance Criteria: known
 schema: 1
 ui_change: yes
-priority: medium
+priority: high
 updated: 2026-12-30
 ---
 
-# P2.27 · F34 Project defaults and templates
+# P2.26 · F34 Project defaults and templates
 
 ## Idea
 
-**Delivery**  P2.27 · Team platform · Stage 4 · Rules and quality of the work
+**Delivery**  P2.26 · Team platform · Stage 3 · From an issue to a merged pull request
 
-**Requires**  [F53](../f53-visual-workflow-editor-and-graph-validation/overview.md) · [F57](../f57-compliance-rule-enforcement/overview.md)
+**Requires**  [F53](../f53-visual-workflow-editor-and-graph-validation/overview.md)
 
-**Also needs**  [F82 Model, mode and skills for every task and workflow step](../model-mode-and-skills-for-every-task-and/overview.md)
+**Also needs**  [F82 Model, permission mode and skills for every task and workflow step](../model-mode-and-skills-for-every-task-and/overview.md)
 
-**Build at this stage**  A project gets defaults that every member's work starts from: the workflow its items run through, and the agent, model, mode, test command per system and skills offered when a task starts. Workflows can belong to a project, so the team edits and uses one process. "Save as template" stores the project's settings, rules file and limits as a named, numbered snapshot, and a new project can start from it.
+**Build at this stage**  In Settings › General a project names its default workflow and what a task starts with: agent, model, permission mode, skills and the test command per system. The New task form, the manager and a run started in the project begin from them, and a workflow step may override model, mode and skills. "Save as project template" stores the settings, the project's workflow copies, its rules file and its limits as a named, numbered snapshot; Projects › New project can start from one, and a template can be exported and imported as a file like a workflow.
 
-**Pass this stage**  Set defaults in project A: the task form and the manager form of each member show them, and a work item runs through the default workflow. Save A as a template and create B from it: the same defaults. Change a default while a run is going: the run keeps what it started with.
+**Pass this stage**  Set the defaults in project A: the New task form of each member shows them, and a work item runs through the default workflow. Save A as a project template and create B from it: the same defaults and workflows. Change a default while a run is going: the run keeps what it started with. Export the template and import it into another installation.
 
-**Later**  Applying a newer template to an existing project with a preview, custom item types and statuses.
+**Later**  Applying a newer template to an existing project with a preview, custom kinds of work.
 
 The full specification below was written before the product existed and spans multiple releases. Where it speaks of teams, roles or libraries in other words than the stage above, the stage above holds. Leave later criteria open when the stage passes.
 
