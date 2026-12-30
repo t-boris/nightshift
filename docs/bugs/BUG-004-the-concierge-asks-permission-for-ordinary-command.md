@@ -2,7 +2,7 @@
 type: bug
 id: BUG-004
 title: The concierge asks permission for ordinary commands, and its card shows the wrong mode
-status: in-progress
+status: done
 severity: high
 reporter: Boris Tsekinovsky
 created: 2026-12-30

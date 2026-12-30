@@ -2,7 +2,7 @@
 type: bug
 id: BUG-002
 title: Send, microphone and stop icons look crooked in message fields
-status: in-progress
+status: done
 severity: medium
 reporter: Boris Tsekinovsky
 created: 2026-12-30

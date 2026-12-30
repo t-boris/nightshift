@@ -342,6 +342,9 @@ skills from `--plugin-dir` without loading anyone's settings (our permission set
       button); an agent opens on the whole screen, Escape goes back (BUG-003); a concierge works with full access where
       the computer allows it and its card shows the mode it really has (BUG-004); delete a stopped agent or all stopped
       agents (log and costs stay)
+- [x] Release and production check (PR #38, revision 02bd5bc, schema 18): a real Codex and a real Claude Code, launched
+      on production with the skill chosen, both used it from the rebuilt Mac app; a concierge with no mode chosen ran
+      `ps` with full access and no approval
 - [ ] D. The same control centre in the menu app (Working now page)
 - [ ] Project manager appears in the role list when stage 4 delivers it (it does not exist yet)
 - [ ] Then continue: stage 3 (parked on branch feat/project-folders, unfinished), 4, 5

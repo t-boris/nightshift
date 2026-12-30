@@ -2,7 +2,7 @@
 type: bug
 id: BUG-003
 title: An agent opens in a narrow side drawer instead of the whole screen
-status: in-progress
+status: done
 severity: medium
 reporter: Boris Tsekinovsky
 created: 2026-12-30
