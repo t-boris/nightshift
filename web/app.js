@@ -19,11 +19,14 @@ const TABS = 'nightshift.tabs'
 const MAX_TABS = 8
 const PROJECT = 'nightshift.project'
 const FACET = 'nightshift.facet'
+/** The screens of the site that a project's list has as sections: while a project is chosen they open there. */
+const SECTIONS = { work: 'tasks', discovery: 'discovery', usage: 'costs' }
 
 let selected = location.hash.slice(1) || null
 let overview = null
 let timer = null
-let view = 'work'
+// With a project chosen the page opens in its workspace.
+let view = localStorage.getItem('nightshift.project') ? 'projects' : 'work'
 let pairRequest = null
 // The project whose work is shown, or '' for all of it. Remembered in this browser.
 let project = localStorage.getItem(PROJECT) ?? ''
@@ -68,7 +71,10 @@ function draw (key, data, build) {
   // What the owner is typing survives a redraw.
   const kept = [...document.querySelectorAll('[data-keep]')]
     .map(node => ({ name: node.dataset.keep, value: node.value, focused: node === document.activeElement }))
+  // A control marked `data-focus` that was in focus is in focus again when its redraw is done.
+  const held = document.activeElement?.dataset?.focus
   build()
+  if (held) document.querySelector(`[data-focus="${CSS.escape(held)}"]`)?.focus()
   for (const { name, value, focused } of kept) {
     const node = document.querySelector(`[data-keep="${CSS.escape(name)}"]`)
     if (!node || !value) continue
@@ -116,6 +122,7 @@ function chooseProject (id, next) {
   work.reset()
   flow.reset()
   workspace.reset()
+  discovery.reset()
   refresh()
 }
 
@@ -126,7 +133,17 @@ function setFacet (next) {
   refresh()
 }
 
+/** A screen that the chosen project has as a section is shown as that section. */
+function settle () {
+  if (project && SECTIONS[view]) {
+    facet = SECTIONS[view]
+    localStorage.setItem(FACET, facet)
+    view = 'projects'
+  }
+}
+
 function show (signedIn) {
+  settle()
   const here = screen()
   $('login').hidden = signedIn
   $('app').hidden = !signedIn || here !== 'work'
@@ -151,6 +168,8 @@ function show (signedIn) {
   $('status-bar').hidden = !signedIn
   for (const button of $('views').querySelectorAll('button')) {
     button.setAttribute('aria-current', button.dataset.view === view ? 'page' : 'false')
+    // Tasks, Discovery and Usage are in the list of the chosen project; the top bar does not repeat them.
+    button.hidden = Boolean(project && SECTIONS[button.dataset.view])
   }
 }
 
@@ -870,7 +889,7 @@ function open (next) {
   view = next
   // Each view redraws when it is shown again.
   for (const key of Object.keys(rendered)) if (key.startsWith('ws-')) delete rendered[key]
-  for (const key of ['computer-list', 'computer-agents', 'computer-talk', 'projects', 'item-list', 'item-detail', 'usage', 'detail', 'flow-list', 'flow-detail', 'spending', 'health', 'discovery-list', 'discovery-detail']) delete rendered[key]
+  for (const key of ['computer-list', 'computer-agents', 'computer-talk', 'projects', 'item-list', 'item-detail', 'usage', 'detail', 'flow-list', 'flow-detail', 'spending', 'health', 'discovery-page']) delete rendered[key]
   refresh()
 }
 for (const button of $('views').querySelectorAll('button')) button.addEventListener('click', () => open(button.dataset.view))

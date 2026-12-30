@@ -605,3 +605,39 @@ Needs the owner before the stage that uses it
 - [ ] A domain for the site (stage 1)
 - [ ] Whether members may read each other's agent output by default (stage 2; the cards say no, a switch per member)
 - [ ] A service for sending e-mail (stage 6 only)
+
+## Stage 4d: icons, Calls and Discovery in the project workspace (owner request, 2026-12-30)
+
+Owner: the left list of a project repeats the top bar (Tasks, Discovery, Costs), words are used where icons would do,
+and Discovery looks the same inside and outside a project. Mockups approved (MarkView card
+`calls-and-discovery-in-the-project-workspace`); answers: the section is called **Calls**; planned calls are typed in
+by hand first, Google Calendar later; everything in one release.
+
+Design (no architecture change; one additive migration)
+- Left list: icons, 56 px, count badge, name on hover/focus (CSS from `data-label`, plus `aria-label`), a button at the
+  bottom opens it into words (kept in localStorage). The project is a tile of its colour and first letter. The top bar
+  drops Tasks, Discovery and Usage while a project is chosen; opening one of those views with a project chosen opens the
+  matching section of the project instead.
+- Data: a discovery space stays the unit (it holds recordings, notes, requirement lines). The site calls it a *call*
+  (or a note when it has no recording). Migration 022 adds `starts_at`, `planned_minutes` and `venue` to `discovery`.
+  A call's place on the calendar is `coalesce(starts_at, first recording, created_at)`; planned = start in the future
+  with no recording yet.
+- Server: create takes `startsAt`, `minutes`, `venue`; `PATCH /api/discoveries/:id` changes title, start, length, venue
+  and project (null = no project); `POST /api/discoveries/:id/project` makes a project from an idea and moves it in;
+  the list carries the new fields plus the state of its recordings and the count of lines to review.
+- Site: `web/calendar.js` (day, week, month; pure drawing + navigation), Calls page in a project, Discovery page
+  outside, one call page. The word "space" goes.
+- Not built (said to the owner): reading Google Calendar; erasing a whole call at once (a source can be withdrawn and a
+  recording erased, as before); starting a recording from the site (a computer records: the menu app or the CLI).
+
+Steps (branch `feat/calls-in-projects`)
+- [x] Mockups, questions answered, MarkView card with requirements
+- [x] Migration 022 and server: create/patch/project/list fields, tests
+- [x] `web/calendar.js` and the Calls / Discovery / call pages
+- [x] Icon list and the top bar
+- [x] Real Chrome pass on every screen (empty, one call, many, planned, phone width), console errors read
+- [x] Independent review (code-reviewer agent): 4 major and 11 minor findings; fixed: compact calendar is always a month,
+  withdrawn/changed sources in the proposals list, keyboard focus kept over redraws, no 500-call cap, one aggregate query
+  with indexes, strict ISO start, failed recordings do not count as heard, open panels kept, phone week scrolls sideways
+- [x] Full test suite: 188 tests; two timing-sensitive ones (projects, voice) failed once under load and passed alone twice
+- [ ] PR, release (schema 22), owner test list

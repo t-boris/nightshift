@@ -9,7 +9,7 @@ const $ = id => document.getElementById(id)
 
 export const FACETS = [
   ['overview', 'house', 'Overview'], ['repositories', 'git-branch', 'Repositories'], ['computers', 'monitor', 'Computers'],
-  ['agents', 'bot', 'Agents'], ['tasks', 'list-checks', 'Tasks'], ['discovery', 'messages-square', 'Discovery'],
+  ['agents', 'bot', 'Agents'], ['tasks', 'list-checks', 'Tasks'], ['discovery', 'calendar-days', 'Calls'],
   ['costs', 'wallet', 'Costs'], ['settings', 'sliders-horizontal', 'Settings']
 ]
 /** The sections that are drawn by a screen of the site, and which one. */
@@ -108,25 +108,44 @@ export function renderSwitch () {
 
 // The left list ------------------------------------------------------------------------------------------------
 
+const NAV = 'nightshift.nav-open'
+/** The list is icons until the owner opens it into words; the choice is kept in this browser. */
+let navOpen = localStorage.getItem(NAV) === '1'
+
 function renderNav (project, summary, overview) {
   const { el, draw } = ui
   const counts = {
     repositories: new Set(summary.repositories.map(r => r.name)).size, computers: summary.computers.length,
     agents: summary.working, tasks: overview.tasks.length
   }
-  draw('ws-nav', [project?.id, project?.name, project?.color, project?.folder, counts, ui.facet(), summary.repositories.length], () => {
-    if (!project) return $('project-nav').replaceChildren()
+  draw('ws-nav', [project?.id, project?.name, project?.color, project?.folder, counts, ui.facet(), summary.repositories.length, navOpen], () => {
+    const nav = $('project-nav')
+    if (!project) return nav.replaceChildren()
+    nav.classList.toggle('collapsed', !navOpen)
     const link = ([id, name, label]) => el('a', {
-      href: '#', 'aria-current': String(ui.facet() === id), 'data-facet': id,
+      href: '#', 'aria-current': String(ui.facet() === id), 'data-facet': id, 'data-label': label, 'data-focus': `facet-${id}`,
+      // The name read aloud keeps the count that is only drawn when the list is open.
+      'aria-label': id === 'agents' ? `${label}, ${counts.agents} working` : counts[id] !== undefined ? `${label}, ${counts[id]}` : label,
       onclick: event => { event.preventDefault(); ui.setFacet(id) }
-    }, icon(name, 15), label,
-    counts[id] !== undefined && el('em', { class: id === 'agents' && counts[id] ? 'hot' : '' }, id === 'agents' ? (counts[id] ? `${counts[id]} working` : '') : String(counts[id])))
-    $('project-nav').replaceChildren(
-      el('div', { class: 'title' }, projects.swatch(el('span', { class: 'ws-dot big' }), project.color), project.name),
+    }, icon(name, 17), el('span', { class: 'label' }, label),
+    counts[id] !== undefined && el('em', { class: id === 'agents' && counts[id] ? 'hot' : '' },
+      id === 'agents' ? (counts[id] ? [el('span', { class: 'n' }, String(counts[id])), el('span', { class: 'w' }, 'working')] : null) : String(counts[id])))
+    const letter = projects.swatch(el('span', { class: 'ws-letter', 'aria-hidden': 'true' }, [...project.name][0]?.toUpperCase() ?? '?'), project.color)
+    const label = navOpen ? 'Show icons only' : 'Show names'
+    nav.setAttribute('aria-label', `${project.name}, sections`)
+    nav.replaceChildren(
+      el('div', { class: 'title', title: project.name }, letter, el('span', { class: 'name' }, project.name)),
       el('div', { class: 'sub' }, `folder ${project.folder} · ${counts.computers} ${counts.computers === 1 ? 'computer' : 'computers'} · ${summary.repositories.length} ${summary.repositories.length === 1 ? 'repository' : 'repositories'}`),
       ...FACETS.filter(([id]) => id !== 'settings').map(link),
       el('h4', {}, 'Project'),
-      link(FACETS.find(([id]) => id === 'settings')))
+      el('hr'),
+      link(FACETS.find(([id]) => id === 'settings')),
+      el('span', { class: 'grow' }),
+      el('button', {
+        // One name, and aria-pressed says whether the names are shown.
+        type: 'button', class: 'nav-toggle', 'data-label': label, 'data-focus': 'nav-toggle', 'aria-label': 'Show section names', 'aria-pressed': String(navOpen),
+        onclick: () => { navOpen = !navOpen; localStorage.setItem(NAV, navOpen ? '1' : '0'); ui.refresh() }
+      }, icon(navOpen ? 'panel-left-close' : 'panel-left-open', 17), el('span', { class: 'label' }, label)))
   })
 }
 
@@ -147,7 +166,7 @@ function topBar (project, title, summary) {
           ? startItem('bot', 'Project manager', `${projects.managerState(summary.manager)} — open it`, () => ui.setFacet('agents'))
           : startItem('bot', 'Project manager…', "answers the questions of this project's agents", () => { state.manager = true; ui.setFacet('overview') }),
         startItem('play', 'New task…', 'on a repository of this project', () => { ui.setFacet('tasks'); setTimeout(() => $('instruction')?.focus(), 500) }),
-        startItem('messages-square', 'Discovery conversation…', 'talk it through before building', () => ui.setFacet('discovery')),
+        startItem('calendar-days', 'Call…', 'plan, record or write down a call or a note', () => ui.setFacet('discovery')),
         el('hr'),
         startItem('git-branch', 'Add repository…', 'clone an address or start a new one', () => { state.adding = true; ui.setFacet('repositories') }))))
 }

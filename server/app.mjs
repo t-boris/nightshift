@@ -42,6 +42,7 @@ const COCKPIT = {
   '/spend.js': ['web/spend.js', 'text/javascript; charset=utf-8'],
   '/health.js': ['web/health.js', 'text/javascript; charset=utf-8'],
   '/discovery.js': ['web/discovery.js', 'text/javascript; charset=utf-8'],
+  '/calendar.js': ['web/calendar.js', 'text/javascript; charset=utf-8'],
   '/style.css': ['web/style.css', 'text/css; charset=utf-8'],
   '/projects.js': ['web/projects.js', 'text/javascript; charset=utf-8'],
   '/workspace.js': ['web/workspace.js', 'text/javascript; charset=utf-8'],
@@ -454,9 +455,18 @@ export async function createApp ({
     if ((match = path.match(/^\/api\/discoveries\/([\w-]+)$/)) && method === 'GET') {
       return json(response, 200, await discovery.detail(pool, account, match[1]))
     }
+    if ((match = path.match(/^\/api\/discoveries\/([\w-]+)$/)) && method === 'PATCH') {
+      return json(response, 200, await discovery.updateSpace(pool, account, match[1], await readBody(request)))
+    }
+    if ((match = path.match(/^\/api\/discoveries\/([\w-]+)\/project$/)) && method === 'POST') {
+      return json(response, 201, await discovery.startProject(pool, account, match[1], await readBody(request)))
+    }
     if ((match = path.match(/^\/api\/discoveries\/([\w-]+)\/(notes|candidates|promote)$/)) && method === 'POST') {
       const action = { notes: discovery.addNote, candidates: discovery.addCandidate, promote: discovery.promote }[match[2]]
       return json(response, 201, await action(pool, account, match[1], await readBody(request, EXCHANGE_BODY_LIMIT)))
+    }
+    if (path === '/api/proposals' && method === 'GET') {
+      return json(response, 200, await discovery.listProposals(pool, account, new URL(request.url, 'http://localhost').searchParams.get('project')))
     }
     if ((match = path.match(/^\/api\/candidates\/([\w-]+)$/)) && method === 'PATCH') {
       return json(response, 200, await discovery.decide(pool, account, match[1], await readBody(request)))

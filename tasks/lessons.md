@@ -138,3 +138,26 @@ GitHub for everything. Half of the order turned over.
 - A platform the users already own is a requirement, not a later extension.
 - When the team already uses a tool for something (GitHub for issues, reviews, checks), build on it and read its
   state; do not rebuild it beside it.
+
+## Name things the way the owner says them, and show a place once
+
+The owner's remark on the project workspace: the left list repeated the top bar (Tasks, Discovery, Costs), Discovery
+looked the same inside and outside a project, "space" was a strange word for what is one call, and words were used
+where icons would do.
+
+- When a screen can be reached from two places (top bar and project list), decide which one owns it; the other hides
+  its button or opens the same thing in context. Never ship two doors to one room.
+- A thing inside a project and the same kind of thing outside it answer different questions (what happened in this
+  project / what is not in a project yet). Give them different pages.
+- Use the owner's word for a thing (call, meeting, note), not the data model's word (space). Keep the table name; change
+  the label.
+- A repeated action or section is an icon with a name on hover and focus; words are for the open list.
+
+## A form field is filled with the format its input wants, and a state class carries a prefix
+
+The browser pass found two quiet bugs that no unit test touched. The edit form filled `<input type="time">` with the
+display text ("03:00 PM"), the browser dropped it as invalid, and saving then cleared the call's start time. And the
+calendar state classes `.note` and `.planned` met older global rules of the same name and painted calendar dots with
+the wrong box. Rules: a field gets the machine format (`HH:MM`, `YYYY-MM-DD`), never the display string; a form with
+two linked fields refuses a half-filled pair instead of clearing both; state classes in a new widget are prefixed
+(`is-planned`), and the pass opens the edit form, saves it and checks the record did not change by accident.

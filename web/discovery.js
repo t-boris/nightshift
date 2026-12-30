@@ -1,10 +1,28 @@
-// Discovery spaces: conversations and notes before a project exists, and what the owner makes of them.
+// Calls and notes: what was said, when, and what the owner makes of it. Inside a project they are its Calls on a
+// calendar; outside any project this is Discovery, the door for ideas that have no project yet. The service keeps one
+// kind of thing for both, a discovery space, and the page shows it as a call or a note.
 import { field, form } from './work.js'
+import * as calendar from './calendar.js'
+import { icon } from './icons.js'
+import { swatch } from './projects.js'
 
 let ui
 export function setup (helpers) { ui = helpers }
 
+// The call that is open, the form open over the calendar ('plan', 'note' or 'record') and the day chosen in Discovery.
 let selected = null
+let panel = null
+let chosenDay = null
+const MODE = 'nightshift.calls-mode'
+const cal = {
+  mode: calendar.MODES.includes(localStorage.getItem(MODE)) ? localStorage.getItem(MODE) : matchMedia('(max-width: 800px)').matches ? 'day' : 'week',
+  anchor: calendar.startOfDay(new Date())
+}
+
+/** Nothing of the earlier project stays open. */
+export function reset () { selected = null; panel = null; chosenDay = null }
+/** Open one call, for instance the one that has just been made into a project. */
+export function open (id) { selected = id }
 
 const $ = id => document.getElementById(id)
 const send = (path, body = {}, method = 'POST') => ui.api(path, { method, body })
@@ -137,58 +155,338 @@ function promotion (space) {
     ], values => send(`/api/discoveries/${space.id}/promote`, { ...values, candidates: ready.map(c => c.id) })))
 }
 
-function spaceView (space) {
+// Calls --------------------------------------------------------------------------------------------------------
+
+const VENUES = [['zoom', 'Zoom'], ['meet', 'Google Meet'], ['teams', 'Teams'], ['phone', 'Phone'], ['person', 'In person'], ['other', 'Other']]
+const venueName = venue => VENUES.find(([id]) => id === venue)?.[1] ?? ''
+const venueIcon = space => space.recording_now ? 'circle-dot'
+  : ({ zoom: 'video', meet: 'video', teams: 'video', phone: 'phone-call', person: 'users' })[space.venue] ?? (space.recordings ? 'circle-dot' : 'file-text')
+const isoDay = date => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+const dayName = date => date.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })
+const timeName = date => date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+const hhmm = date => `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
+
+/** live: being recorded now. recorded: has a recording that is not failed or expired. planned: has a start and no recording. note: neither. */
+const stateOf = space => space.recording_now ? 'live' : space.heard ? 'recorded' : space.starts_at ? 'planned' : 'note'
+
+function pillOf (space, now) {
+  if (space.recording_now) return ['wait', 'recording']
+  if (space.transcribing) return ['run', 'transcribing']
+  if (space.proposed) return ['wait', `${space.proposed} to review`]
+  const state = stateOf(space)
+  if (state === 'recorded') return ['ok', 'done']
+  if (state === 'planned') return ['', new Date(space.starts_at) > now ? 'planned' : 'not recorded']
+  return ['', 'note']
+}
+
+const whenOf = space => {
+  const at = new Date(space.happens_at)
+  return stateOf(space) === 'note' ? dayName(at) : `${dayName(at)} ${timeName(at)}`
+}
+
+/** Calls as the calendar takes them. */
+function eventsOf (spaces, now) {
+  const projects = new Map(ui.overview().projects.map(p => [p.id, p]))
+  return spaces.map(space => {
+    const state = stateOf(space)
+    const start = new Date(space.happens_at)
+    const minutes = state === 'live' ? Math.max(Math.round((now - start) / 60000), 15)
+      : state === 'recorded' ? Math.max(Math.round(space.recorded_ms / 60000), 15) : space.planned_minutes
+    return {
+      id: space.id, title: space.title, start, minutes, state, allDay: state === 'note', color: projects.get(space.project_id)?.color ?? '',
+      meta: [venueName(space.venue), { live: 'recording now', planned: 'planned' }[state]].filter(Boolean).join(' · ')
+    }
+  })
+}
+
+const changeCalendar = next => {
+  Object.assign(cal, next)
+  localStorage.setItem(MODE, cal.mode)
+  ui.refresh()
+}
+const openCall = id => { selected = id; ui.refresh() }
+
+const starting = new Set()
+/** Makes a project of an idea and goes to it. A second press while the first is running does nothing. */
+const startProject = space => ui.act(async () => {
+  if (starting.has(space.id)) return
+  starting.add(space.id)
+  try {
+    const { projectId } = await send(`/api/discoveries/${space.id}/project`, {})
+    ui.chooseProject(projectId, 'discovery')
+    open(space.id)
+  } finally { starting.delete(space.id) }
+})
+
+function calendarOf (spaces, now, options = {}) {
+  return calendar.view({
+    el: ui.el, state: cal, events: eventsOf(spaces, now), now, onChange: changeCalendar, onPick: event => openCall(event.id),
+    onDay: date => {
+      if (options.compact) { chosenDay = chosenDay && calendar.sameDay(chosenDay, date) ? null : date; ui.refresh() } else changeCalendar({ mode: 'day', anchor: date })
+    },
+    ...options
+  })
+}
+
+function callRow (space, now, { project = false } = {}) {
+  const { el } = ui
+  const [kind, text] = pillOf(space, now)
+  const owner = ui.overview().projects.find(p => p.id === space.project_id)
+  // The row answers a click anywhere; the title is the real control, for the keyboard and for screen readers.
+  return el('li', { class: 'link', onclick: () => openCall(space.id) },
+    project && owner ? swatch(el('span', { class: 'ws-dot' }), owner.color) : icon(venueIcon(space), 16),
+    el('div', { class: 'g' }, el('b', {}, el('button', { type: 'button', class: 'row-title', 'data-focus': `call-${space.id}`,
+      onclick: event => { event.stopPropagation(); openCall(space.id) } }, space.title)),
+    el('small', {}, [project && owner ? owner.name : null, whenOf(space), venueName(space.venue),
+      space.sources ? `${space.sources} ${space.sources === 1 ? 'source' : 'sources'}` : null].filter(Boolean).join(' · '))),
+    el('span', { class: `ws-chip ${kind}`.trim() }, text))
+}
+
+/** What waits first: calls to come, soonest first, then the rest, newest first. */
+function ordered (spaces, now) {
+  const coming = spaces.filter(s => stateOf(s) === 'planned' && new Date(s.happens_at) > now)
+  const rest = spaces.filter(s => !coming.includes(s))
+  return [...coming.sort((a, b) => new Date(a.happens_at) - new Date(b.happens_at)), ...rest]
+}
+
+// The forms over the calendar.
+
+const venueSelect = () => ui.el('select', { name: 'venue' }, ui.el('option', { value: '' }, 'Not said'), VENUES.map(([id, name]) => ui.el('option', { value: id }, name)))
+
+function panelOf (projectId) {
+  const { el } = ui
+  const done = id => { panel = null; if (id) selected = id }
+  if (panel === 'plan') {
+    return form('plan', 'Plan the call', [
+      field('Title', el('input', { name: 'title', required: true, maxlength: 200 })),
+      field('Day', el('input', { name: 'day', type: 'date', required: true, value: isoDay(cal.anchor) })),
+      field('Time', el('input', { name: 'time', type: 'time', required: true, value: '10:00' })),
+      field('Minutes', el('input', { name: 'minutes', type: 'number', min: 5, max: 720, required: true, value: 30 })),
+      field('Where', venueSelect())
+    ], async values => {
+      await send('/api/discoveries', {
+        title: values.title, startsAt: new Date(`${values.day}T${values.time}`).toISOString(),
+        minutes: Number(values.minutes), venue: values.venue, projectId })
+      done()
+    })
+  }
+  if (panel === 'note') {
+    return form('note-new', 'Save the note', [
+      field('Title', el('input', { name: 'title', required: true, maxlength: 200 })),
+      field('Text (a blank line starts a new passage)', el('textarea', { name: 'body', rows: 5, required: true }))
+    ], async values => {
+      const { id } = await send('/api/discoveries', { title: values.title, projectId })
+      await send(`/api/discoveries/${id}/notes`, values)
+      done(id)
+    })
+  }
+  if (panel === 'record') {
+    return el('div', {}, el('p', { class: 'hint' }, 'A computer records: this makes the call and shows how to start the recording there. The sound never leaves that computer.'),
+      form('record-new', 'Make the call', [
+        field('Title', el('input', { name: 'title', required: true, maxlength: 200, value: `Call ${new Date().toLocaleDateString()}` })),
+        field('Where', venueSelect())
+      ], async values => {
+        const { id } = await send('/api/discoveries', { title: values.title, startsAt: new Date().toISOString(), venue: values.venue, projectId })
+        done(id)
+      }))
+  }
+  return null
+}
+
+const togglePanel = async name => {
+  panel = panel === name ? null : name
+  await ui.refresh()
+  // A form that opens takes the cursor.
+  if (panel) document.querySelector('#discovery-page .ws-panel input')?.focus()
+}
+
+function actionsOf () {
+  const { el } = ui
+  const button = (name, iconName, text, primary = false) => el('button', {
+    type: 'button', class: `${primary ? '' : 'plain '}cal-action${panel === name ? ' on' : ''}`, 'aria-pressed': String(panel === name), onclick: () => togglePanel(name)
+  }, icon(iconName, 14), ` ${text}`)
+  return [button('plan', 'calendar-plus', 'Plan a call'), button('note', 'file-text', 'Note'), button('record', 'circle-dot', 'Record a call', true)]
+}
+
+// Pages --------------------------------------------------------------------------------------------------------
+
+/** The Calls of the chosen project: a calendar, the calls, and what was found in them. */
+function callsPage (project, spaces, proposals, total, now) {
+  const { el, act } = ui
+  const decide = (line, status) => act(() => send(`/api/candidates/${line.id}`, { status }, 'PATCH'))
+  const panelNode = panelOf(project.id)
+  return [
+    el('div', { class: 'ws-top' }, el('h1', {}, el('span', { class: 'crumb' }, `${project.name} /`), ' Calls'), el('span', { class: 'grow' }), ...actionsOf()),
+    panelNode && el('div', { class: 'ws-panel' }, panelNode),
+    el('div', { class: 'ws-card cal-card' }, calendarOf(spaces, now)),
+    el('div', { class: 'ws-cols' },
+      el('div', { class: 'ws-card' }, el('h3', {}, 'Calls'),
+        spaces.length
+          ? el('ul', { class: 'ws-list' }, ordered(spaces, now).map(space => callRow(space, now)))
+          : el('p', { class: 'hint' }, 'No call yet. Plan one, write a note or record a call.')),
+      el('div', { class: 'ws-card' }, el('h3', {}, 'Found in the calls',
+        total > 0 && el('span', { class: 'ws-chip wait' }, `${total} to review`)),
+      proposals.length
+        ? proposals.map(line => el('div', { class: 'proposal' },
+          el('span', { class: 'kind' }, line.kind),
+          el('div', { class: 'g' }, el('b', {}, line.body),
+            el('small', {}, [line.call, line.quote ? `“${line.quote}”` : null].filter(Boolean).join(' · ')),
+            line.stale && el('small', { class: 'error' }, 'Its source changed after this was proposed. Open the call to read it again.')),
+          el('button', { type: 'button', class: 'ib go', title: 'Approve', 'aria-label': 'Approve', onclick: () => decide(line, 'approved') }, icon('check', 14)),
+          el('button', { type: 'button', class: 'ib', title: 'Reject', 'aria-label': 'Reject', onclick: () => decide(line, 'rejected') }, icon('x', 14)),
+          el('button', { type: 'button', class: 'ib', title: 'Decide later', 'aria-label': 'Decide later', onclick: () => decide(line, 'deferred') }, icon('clock', 14))))
+        : el('p', { class: 'hint' }, 'Nothing waits for a decision. Open a call and ask an agent to read it, and what it proposes shows here.'),
+      total > proposals.length && el('p', { class: 'hint' }, `The newest ${proposals.length} are shown. Decide these and the next ones appear.`)))
+  ]
+}
+
+/** Discovery: ideas that have no project, the calls of every project, and a month of them. */
+function discoveryPage (spaces, now) {
+  const { el, act } = ui
+  const onDay = space => !chosenDay || calendar.sameDay(new Date(space.happens_at), chosenDay)
+  const ideas = spaces.filter(s => !s.project_id && onDay(s))
+  const inProjects = spaces.filter(s => s.project_id && onDay(s))
+  const panelNode = panelOf(null)
+  return [
+    el('div', { class: 'ws-top' }, icon('lightbulb', 17), el('h1', {}, 'Discovery', el('span', { class: 'crumb' }, '  before there is a project')),
+      el('span', { class: 'grow' }), ...actionsOf()),
+    panelNode && el('div', { class: 'ws-panel' }, panelNode),
+    chosenDay && el('p', { class: 'hint' }, `Only ${dayName(chosenDay)}. `,
+      el('button', { type: 'button', class: 'plain', onclick: () => { chosenDay = null; ui.refresh() } }, 'Show every day')),
+    el('div', { class: 'cal-split' },
+      el('div', {},
+        el('div', { class: 'ws-card' }, el('h3', {}, 'Ideas without a project', ideas.length > 0 && el('span', { class: 'ws-chip wait' }, String(ideas.length))),
+          ideas.length
+            ? el('ul', { class: 'ws-list' }, ordered(ideas, now).map(space => {
+              const row = callRow(space, now)
+              row.append(el('button', { type: 'button', class: 'plain', title: 'Make a project of it and move it in',
+                onclick: event => { event.stopPropagation(); startProject(space) } }, icon('folder', 14), ' Start a project'))
+              return row
+            }))
+            : el('p', { class: 'hint' }, 'Nothing here. A call or a note that belongs to no project waits here until it becomes one.'),
+          el('p', { class: 'hint' }, '“Start a project” makes a project with the title of the idea and moves the idea into it.')),
+        el('div', { class: 'ws-card' }, el('h3', {}, 'Calls in projects'),
+          inProjects.length
+            ? el('ul', { class: 'ws-list' }, ordered(inProjects, now).slice(0, 30).map(space => callRow(space, now, { project: true })))
+            : el('p', { class: 'hint' }, 'No call in a project yet.'),
+          inProjects.length > 30 && el('p', { class: 'hint' }, `The newest 30 of ${inProjects.length} are listed. Press a day in the calendar to see the others.`))),
+      el('div', { class: 'ws-card cal-card' }, calendarOf(spaces, now, { compact: true }),
+        el('p', { class: 'hint' }, 'Each dot is a call or a note, in the colour of its project; grey ones have no project. Press a day to see only that day.')))
+  ]
+}
+
+// One call ------------------------------------------------------------------------------------------------------
+
+function moveControls (space) {
+  const { el, act } = ui
+  const projects = ui.overview().projects
+  return el('details', { class: 'ws-move', 'data-panel': 'move' }, el('summary', {}, icon('folder', 14), ' Move to another project'),
+    form(`move-${space.id}`, 'Move', [
+      field('Project', el('select', { name: 'projectId' },
+        el('option', { value: '', selected: !space.project_id }, 'No project (Discovery)'),
+        projects.map(p => el('option', { value: p.id, selected: p.id === space.project_id }, p.name))))
+    ], async values => {
+      await send(`/api/discoveries/${space.id}`, { projectId: values.projectId || null }, 'PATCH')
+      if (ui.overview().project && values.projectId !== ui.overview().project) selected = null
+    }), !space.project_id && el('button', { type: 'button', class: 'plain', onclick: () => startProject(space) }, icon('folder', 14), ' Start a project of it'))
+}
+
+function detailsForm (space) {
+  const { el } = ui
+  const at = space.starts_at ? new Date(space.starts_at) : null
+  return el('details', { 'data-panel': 'when' }, el('summary', {}, 'When and where'),
+    form(`when-${space.id}`, 'Save', [
+      field('Title', el('input', { name: 'title', required: true, maxlength: 200, value: space.title })),
+      field('Day', el('input', { name: 'day', type: 'date', value: at ? isoDay(at) : '' })),
+      field('Time', el('input', { name: 'time', type: 'time', value: at ? hhmm(at) : '' })),
+      field('Minutes', el('input', { name: 'minutes', type: 'number', min: 5, max: 720, required: true, value: space.planned_minutes })),
+      field('Where', el('select', { name: 'venue' }, el('option', { value: '', selected: !space.venue }, 'Not said'),
+        VENUES.map(([id, name]) => el('option', { value: id, selected: id === space.venue }, name))))
+    ], values => {
+      if (Boolean(values.day) !== Boolean(values.time)) throw new Error('Give both the day and the time, or leave both empty.')
+      return send(`/api/discoveries/${space.id}`, {
+        title: values.title, minutes: Number(values.minutes), venue: values.venue,
+        startsAt: values.day ? new Date(`${values.day}T${values.time}`).toISOString() : null
+      }, 'PATCH')
+    }),
+    el('p', { class: 'hint' }, 'A call without a day and time is placed by its first recording, then by the day it was made.'))
+}
+
+function callPage (space, now) {
   const { el } = ui
   const groups = [['Proposed', 'proposed'], ['Approved', 'approved'], ['Deferred', 'deferred'], ['Not explored', 'unexplored'], ['Rejected', 'rejected']]
+  const owner = ui.overview().projects.find(p => p.id === space.project_id)
+  const [kind, text] = pillOf({ ...space, proposed: space.candidates.filter(c => c.status === 'proposed').length,
+    recordings: space.recordings.length, heard: space.recordings.filter(r => !['failed', 'expired'].includes(r.state)).length,
+    recording_now: space.recordings.filter(r => r.state === 'recording').length,
+    transcribing: space.recordings.filter(r => ['queued', 'transcribing'].includes(r.state)).length }, now)
+  const fresh = !space.recordings.length && !space.sources.length
   return [
-    el('h2', {}, space.title),
-    el('p', { class: 'hint' }, `Private. A recording stays on the computer that made it and is removed once transcribed, at the latest after ${space.retention_hours} hours.`),
-    el('details', {}, el('summary', {}, 'Record or add a file'),
-      el('p', {}, 'On the computer, open the NightShift menu under Recordings, or run:'),
-      el('pre', {}, `npm run executor -- record start --space ${space.id}\nnpm run executor -- record start --space ${space.id} --call --consent\nnpm run executor -- record add <file> --space ${space.id}\nnpm run executor -- record stop`)),
-    recordingsView(space),
-    el('section', {}, el('h3', {}, 'Sources'),
-      space.sources.length ? space.sources.map(s => sourceView(space, s)) : el('p', {}, 'Nothing yet.'),
-      el('details', {}, el('summary', {}, 'Add a note'),
-        form(`note-${space.id}`, 'Add note', [
-          field('Title', el('input', { name: 'title', required: true, maxlength: 200 })),
-          field('Text (a blank line starts a new passage)', el('textarea', { name: 'body', rows: 6, required: true }))
-        ], values => send(`/api/discoveries/${space.id}/notes`, values)))),
-    el('section', {}, el('h3', {}, 'Requirements, questions and decisions'),
-      groups.map(([label, status]) => {
-        const lines = space.candidates.filter(c => c.status === status)
-        return lines.length > 0 && el('div', {}, el('h4', {}, `${label} (${lines.length})`), lines.map(candidateView))
-      }),
-      el('details', {}, el('summary', {}, 'Add your own'),
-        form(`line-${space.id}`, 'Add', [
-          field('Kind', el('select', { name: 'kind' }, ['requirement', 'question', 'decision', 'contradiction'].map(k => el('option', {}, k)))),
-          field('Text', el('textarea', { name: 'body', rows: 2, required: true }))
-        ], values => send(`/api/discoveries/${space.id}/candidates`, values)))),
-    promotion(space)
+    el('div', { class: 'ws-top' },
+      el('button', { type: 'button', class: 'plain', onclick: () => { selected = null; ui.refresh() } },
+        icon('chevron-left', 14), ui.overview().project ? ' Calls' : ' Discovery'),
+      el('h1', {}, space.title), el('span', { class: `ws-chip ${kind}`.trim() }, text), el('span', { class: 'grow' }), moveControls(space)),
+    el('div', { class: 'ws-card' },
+      el('p', { class: 'hint' }, [venueName(space.venue), whenOf({ ...space, heard: space.recordings.filter(r => !['failed', 'expired'].includes(r.state)).length }), owner ? `in ${owner.name}` : 'no project']
+        .filter(Boolean).join(' · ') + `. Private. A recording stays on the computer that made it and is removed once transcribed, at the latest after ${space.retention_hours} hours.`),
+      detailsForm(space),
+      el('details', { open: fresh, 'data-panel': 'record' }, el('summary', {}, 'Record or add a file'),
+        el('p', {}, 'On the computer, open the NightShift menu under Recordings, or run:'),
+        el('pre', {}, `npm run executor -- record start --space ${space.id}\nnpm run executor -- record start --space ${space.id} --call --consent\nnpm run executor -- record add <file> --space ${space.id}\nnpm run executor -- record list`))),
+    el('div', { class: 'cal-split call' },
+      el('div', { class: 'ws-card' },
+        recordingsView(space),
+        el('section', {}, el('h3', {}, 'What was said'),
+          space.sources.length ? space.sources.map(s => sourceView(space, s)) : el('p', { class: 'hint' }, 'Nothing yet.'),
+          el('details', { 'data-panel': 'note' }, el('summary', {}, 'Add a note'),
+            form(`note-${space.id}`, 'Add note', [
+              field('Title', el('input', { name: 'title', required: true, maxlength: 200 })),
+              field('Text (a blank line starts a new passage)', el('textarea', { name: 'body', rows: 6, required: true }))
+            ], values => send(`/api/discoveries/${space.id}/notes`, values))))),
+      el('div', { class: 'ws-card' },
+        el('section', {}, el('h3', {}, 'Requirements, questions and decisions'),
+          groups.map(([label, status]) => {
+            const lines = space.candidates.filter(c => c.status === status)
+            return lines.length > 0 && el('div', {}, el('h4', {}, `${label} (${lines.length})`), lines.map(candidateView))
+          }),
+          !space.candidates.length && el('p', { class: 'hint' }, 'Nothing proposed yet. Open a source and ask an agent to read it.'),
+          el('details', { 'data-panel': 'line' }, el('summary', {}, 'Add your own'),
+            form(`line-${space.id}`, 'Add', [
+              field('Kind', el('select', { name: 'kind' }, ['requirement', 'question', 'decision', 'contradiction'].map(k => el('option', {}, k)))),
+              field('Text', el('textarea', { name: 'body', rows: 2, required: true }))
+            ], values => send(`/api/discoveries/${space.id}/candidates`, values)))),
+        promotion(space)))
   ].filter(Boolean)
 }
 
 export async function renderDiscovery () {
-  const { el, api, draw } = ui
+  const { draw } = ui
   const { project } = ui.overview()
-  const spaces = (await api('/api/discoveries')).spaces.filter(s => !project || s.project_id === project)
-  if (!spaces.some(s => s.id === selected)) selected = spaces[0]?.id ?? null
-  draw('discovery-list', [spaces, selected], () => $('discovery-list').replaceChildren(
-    el('h2', {}, 'Discovery'),
-    el('ul', {}, spaces.map(s => el('li', {},
-      el('button', { class: s.id === selected ? '' : 'plain', onclick: () => { selected = s.id; ui.refresh() } },
-        `${s.title}${s.proposed ? ` (${s.proposed} to review)` : ''}`)))),
-    form('new-space', 'Start a space', [
-      field('Title', el('input', { name: 'title', required: true, maxlength: 200 })),
-      field('Keep an untranscribed recording at most, hours', el('input', { name: 'retentionHours', type: 'number', min: 1, max: 720, value: 72, required: true }))
-    ], async values => { selected = (await send('/api/discoveries', { title: values.title, retentionHours: Number(values.retentionHours), projectId: project })).id })))
-  if (!selected) return draw('discovery-detail', null, () => $('discovery-detail').replaceChildren())
-  const space = await api(`/api/discoveries/${selected}`)
-  const devices = ui.overview().devices.map(d => [d.id, d.online, d.agents?.map(a => a.available)])
-  draw('discovery-detail', [space, devices, ui.overview().repositories], () => {
-    // Opened sources stay open over a redraw.
-    const open = new Set([...document.querySelectorAll('#discovery-detail details.source[open]')].map(d => d.dataset.source))
-    $('discovery-detail').replaceChildren(...spaceView(space))
-    for (const node of document.querySelectorAll('#discovery-detail details.source')) node.open = open.has(node.dataset.source)
-  })
+  const everything = (await ui.api('/api/discoveries')).spaces
+  const spaces = project ? everything.filter(s => s.project_id === project) : everything
+  const page = $('discovery-page')
+  if (selected && !everything.some(s => s.id === selected)) selected = null
+  const now = new Date()
+  const clock = Math.floor(now / 60000)
+  if (selected) {
+    const space = await ui.api(`/api/discoveries/${selected}`)
+    const devices = ui.overview().devices.map(d => [d.id, d.online, d.agents?.map(a => a.available)])
+    return draw('discovery-page', ['call', space, devices, ui.overview().repositories, ui.overview().projects.map(p => [p.id, p.name]), clock], () => {
+      // Panels and sources that were open stay open over a redraw of the same call.
+      const same = page.dataset.call === space.id
+      const opened = new Set([...document.querySelectorAll('#discovery-page details[open]')].map(d => d.dataset.panel || d.dataset.source))
+      page.replaceChildren(...callPage(space, now))
+      page.dataset.call = space.id
+      for (const node of page.querySelectorAll('details.source')) node.open = opened.has(node.dataset.source)
+      if (same) for (const node of page.querySelectorAll('details[data-panel]')) node.open = opened.has(node.dataset.panel)
+    })
+  }
+  const current = ui.overview().projects.find(p => p.id === project)
+  if (project && current) {
+    const { proposals, total } = await ui.api(`/api/proposals?project=${encodeURIComponent(project)}`)
+    return draw('discovery-page', ['calls', project, current.name, current.color, spaces, proposals, total, cal.mode, cal.anchor.getTime(), panel, clock],
+      () => { delete page.dataset.call; page.replaceChildren(...callsPage(current, spaces, proposals, total, now).filter(Boolean)) })
+  }
+  return draw('discovery-page', ['discovery', spaces, ui.overview().projects.map(p => [p.id, p.name, p.color]), cal.mode, cal.anchor.getTime(), panel, chosenDay?.getTime(), clock],
+    () => { delete page.dataset.call; page.replaceChildren(...discoveryPage(spaces, now).filter(Boolean)) })
 }
