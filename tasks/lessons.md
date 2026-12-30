@@ -90,3 +90,11 @@ from a card must not move the owner away from the overview.
 
 Stopped agents piled up on the list. The owner did not want them removed automatically, only a way to delete one or all
 of the stopped ones. Log and costs stay (they are the valuable part), so deleting takes the conversation off the list.
+
+## Every icon is clicked once in a real browser before a screen is called done
+
+The delete icon on an agent card called `api()` inside a function that never took `api` from the page helpers: it threw
+"Can't find variable: api" and the owner found it first. The earlier check pressed the computer's delete-all icon, which
+lives in a function that does have `api`, and the per-card icon was only looked at. Rules: a new icon gets a real click
+and a look at the result (the list changed, no error) for each place it is drawn, cards and toolbars alike; in the web
+modules call helpers as `ui.api(...)`, never through a per-function destructuring that can be forgotten.
