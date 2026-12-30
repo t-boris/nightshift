@@ -8,7 +8,7 @@ import { processAnalysis } from './analysis.mjs'
 import { capabilities } from './capabilities.mjs'
 import { branchHead } from './git.mjs'
 import { processRecordings, speechReadiness } from './recordings.mjs'
-import { serveVoice } from './voice.mjs'
+import { holdsSound, serveVoice } from './voice.mjs'
 import { recoverInvocation, Runner } from './runner.mjs'
 import { conciergeOn, desk } from './concierge.mjs'
 import { takeSaid } from './live.mjs'
@@ -75,6 +75,7 @@ export class ExecutorClient {
   #timers = []
   #asking = false
   #syncing = null
+  #voiceLater = null
   #failures = 0
   #wakeReconnect = null
   // HTTPS fallback state
@@ -129,6 +130,13 @@ export class ExecutorClient {
       } while (this.#hearAgain)
     } finally {
       this.#hearing = false
+    }
+    // The service says when it sees a change, but a session that comes and goes between two of its looks is never
+    // seen, and the sound of one that was given up while this computer was connecting is never mentioned. While any
+    // sound is kept here, look again until nothing is.
+    if (!this.#stopped && holdsSound(this.home) && !this.#voiceLater) {
+      this.#voiceLater = setTimeout(() => { this.#voiceLater = null; if (!this.#stopped) this.#voice() }, VOICE_MS)
+      this.#voiceLater.unref()
     }
   }
 
@@ -507,6 +515,8 @@ export class ExecutorClient {
         this.log(`Connected to ${this.pairing.site}${this.#transport === 'https' ? ' over HTTPS requests' : ''}`)
         this.#flush()
         this.#status()
+        // What was kept before this connection (a restart, a recording given up while the socket was down) is looked at once.
+        this.#voice()
         for (const slot of this.#running.values()) this.#renew(slot)
         this.#next()
         break
