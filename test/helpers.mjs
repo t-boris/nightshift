@@ -33,7 +33,8 @@ export async function until (check, what, timeoutMs = 20000) {
 export class Service {
   constructor (databaseUrl, options = {}) {
     this.databaseUrl = databaseUrl
-    this.options = { tickMs: 100, log: () => {}, ...options }
+    // NIGHTSHIFT_TEST_LOG=1 prints what the service logs, e.g. the reason of a 503 that a test saw.
+    this.options = { tickMs: 100, log: process.env.NIGHTSHIFT_TEST_LOG ? console.error : () => {}, ...options }
     this.port = 0
     this.cookie = ''
   }
