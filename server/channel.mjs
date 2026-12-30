@@ -381,14 +381,19 @@ export function createChannel ({ pool, leaseSeconds, tickMs = 1000, isReady, web
     return sent
   }
 
-  /** Tell a computer when there is sound to take, or text to make of it. Once for every change. */
+  /**
+   * Tell a computer when there is sound to take, or text to make of it, or a recording to forget. Once for every change.
+   * When the last session goes (the owner gave it up, or it was swept away) the list is empty, and that is a change
+   * too: the computer keeps the sound of a session until it looks at the list again, and over a socket it looks only
+   * when it is told to.
+   */
   async function nudgeVoice (deviceId, session) {
     const { rows } = await pool.query(
       `SELECT id, received, state FROM voice_session WHERE device_id = $1 AND state IN ('recording','ended') ORDER BY created_at`, [deviceId])
     const seen = rows.map(r => `${r.id}:${r.received}:${r.state}`).join(',')
     if (seen === session.voiceSeen) return
     session.voiceSeen = seen
-    if (rows.length) session.send({ type: 'voice' })
+    session.send({ type: 'voice' })
   }
 
   /** Close connections of devices that were revoked through another instance. */

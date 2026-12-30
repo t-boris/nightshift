@@ -8,6 +8,7 @@ reporter: Boris Tsekinovsky
 created: 2026-12-30
 provenance: Created by an AI agent through MarkView
 schema: 1
+updated: 2026-12-30
 ---
 
 # A voice session that was given up stays on the computer after a failed run
@@ -27,7 +28,9 @@ The sound of a session that was given up is erased on the computer, whatever the
 
 ## Actual
 
-executor/client.mjs #voice runs serveVoice in a do/while loop that repeats when a nudge came during the run, but the try/catch sits outside the loop: an error ends the loop and the pending repeat is lost. Fixed by catching the error inside the loop. Not reproduced in 10 runs under load after the change.
+executor/client.mjs #voice runs serveVoice in a do/while loop that repeats when a nudge came during the run, but the try/catch sat outside the loop: an error ended the loop and the pending repeat was lost. Fixed by catching the error inside the loop.
+
+Correction: this was a real gap but not the cause of the failing test. The test kept failing in a full run after this fix; its cause is BUG-009 (the service sends no nudge when the list of sessions becomes empty). The runs under load that passed ten times in a row were not enough to say the test was fixed.
 
 ## Environment
 

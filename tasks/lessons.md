@@ -147,3 +147,16 @@ log (`docker logs ns-web-db | grep -A12 "deadlock detected"` names the statement
 (computer, then task or repository, then request) and say it where the lock is taken (`appendCommand`). Prove an order fix
 with a deterministic test (hold the first lock, start the writer, probe the later rows with `FOR UPDATE NOWAIT`), not with
 a stress run alone. A loop that repeats "when something came meanwhile" must keep repeating after an error.
+
+## "Passed ten times under load" is not "fixed": reproduce the failure first, then show the fix removes it
+
+The voice test failed in a full run after I had written a fix for it and run it ten times under load without a failure. The
+fix covered a real but different gap (a failed run lost the repeat). The actual cause was one level up: the service sent no
+message when the list of pending sessions became empty, so a computer that had already taken the sound never learned to
+erase it. The test passed or failed by whether the computer happened to ask just before or just after the delete.
+
+Rules: a flaky test is explained only when I can make it fail on purpose, deterministically, in a test of its own that fails
+on the old code and passes on the new (here: a scripted device holds the socket, the only session is discarded, a `voice`
+frame is expected). Until then the card stays open and the claim is "suspected". Read both ends of a message exchange: when
+the receiver "does not do X", check that the sender ever tells it to. A change notice that is skipped when the new state is
+empty is a bug of the same kind in every channel; ask "what is sent when the last item goes?".
