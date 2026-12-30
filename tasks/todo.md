@@ -349,5 +349,7 @@ skills from `--plugin-dir` without loading anyone's settings (our permission set
       window, a microphone that uses the computer's own microphone and speech model (`dictate start | stop`). Launching
       stays on the site, which holds the accounts. Checked in a real browser against a real executor with fake agents
       and a fake microphone; the macOS microphone permission needs the owner's first press
+- [x] Release D (PR #40, main 259073c, no server change, schema 18): the Mac app rebuilt and running (executor
+      connected); `live overview` and `dictate state` answer from the packaged app
 - [ ] Project manager appears in the role list when stage 4 delivers it (it does not exist yet)
 - [ ] Then continue: stage 3 (parked on branch feat/project-folders, unfinished), 4, 5
