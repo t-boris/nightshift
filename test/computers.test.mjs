@@ -185,9 +185,11 @@ test('a concierge works as the owner set it up, and full access needs the comput
   assert.equal((await set({ concierge: { modes: { codex: 'everything' } } })).status, 400)
   assert.equal((await set({ concierge: { agent: 'codex', models: { codex: 'gpt-5.4-mini' }, modes: { codex: 'full' } } })).status, 200)
   const device = () => service.overview().then(o => o.devices[0])
-  assert.equal((await device()).agents.find(a => a.id === 'codex').fullAccess, false)
+  assert.equal((await device()).agents.find(a => a.id === 'codex').fullAccess, true, 'full access is allowed unless the computer forbids it')
+  assert.equal((await executor.cli('concierge', 'full-access', 'codex', 'off')).code, 0)
+  await until(async () => (await device()).agents.find(a => a.id === 'codex').fullAccess === false, 'full access off for codex', 30000)
 
-  // Not allowed here: it asks, and says why.
+  // Forbidden here: it asks, and says why.
   const first = await talk('concierge-mode-1', { text: 'check the computer', fresh: true })
   const asked = await until(async () => (await service.task(first.body.id)).approvals.find(a => a.status === 'pending'), 'a request', 30000)
   assert.match(JSON.stringify((await service.task(first.body.id)).events), /Full access is not allowed on this computer/)
@@ -237,7 +239,7 @@ test('the mode chosen for Claude Code reaches it', async () => {
   assert.equal(await modeOf('concierge-claude-forbidden'), 'default')
 })
 
-test('a concierge that nobody set up works with full access where the computer allows it, and asks everywhere else', async () => {
+test('a concierge that nobody set up works with full access unless the computer forbids it', async () => {
   const set = modes => service.call(`/api/devices/${deviceId}/limits`, { method: 'PATCH', body: { concierge: { agent: 'claude', modes } } })
   const launch = async key => {
     const { body: { id } } = await talk(key, { text: 'mode', agent: 'claude', fresh: true })
@@ -245,18 +247,20 @@ test('a concierge that nobody set up works with full access where the computer a
   }
   const worksAs = async id => (await service.overview()).conversations.find(c => c.id === id).works_as
   assert.equal((await set({})).status, 200)
-  // Not allowed on the computer: it asks, and the card says so.
-  assert.equal((await executor.cli('concierge', 'full-access', 'claude', 'off')).code, 0)
-  await until(async () => (await service.overview()).devices[0].agents.find(a => a.id === 'claude').fullAccess === false, 'full access off', 30000)
-  const asking = await launch('default-ask')
-  assert.equal(asking.mode, 'default')
-  assert.equal(await worksAs(asking.id), 'ask')
-  // Allowed there: the concierge looks after the whole computer, so it gets it.
+  // Nobody said anything: the agent works with full access, as the owner decided for everywhere.
   assert.equal((await executor.cli('concierge', 'full-access', 'claude', 'on')).code, 0)
   await until(async () => (await service.overview()).devices[0].agents.find(a => a.id === 'claude').fullAccess === true, 'full access on', 30000)
   const full = await launch('default-full')
   assert.equal(full.mode, 'bypassPermissions')
   assert.equal(await worksAs(full.id), 'full')
+  // The computer itself can forbid it for an agent: it asks, and the card says so.
+  assert.equal((await executor.cli('concierge', 'full-access', 'claude', 'off')).code, 0)
+  await until(async () => (await service.overview()).devices[0].agents.find(a => a.id === 'claude').fullAccess === false, 'full access off', 30000)
+  const asking = await launch('default-ask')
+  assert.equal(asking.mode, 'default')
+  assert.equal(await worksAs(asking.id), 'ask')
+  assert.equal((await executor.cli('concierge', 'full-access', 'claude', 'on')).code, 0)
+  await until(async () => (await service.overview()).devices[0].agents.find(a => a.id === 'claude').fullAccess === true, 'full access on again', 30000)
   // What the owner chose stays what the owner chose.
   assert.equal((await set({ claude: 'auto' })).status, 200)
   const chosen = await launch('default-chosen')

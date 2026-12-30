@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Stand-in for ffmpeg, whisper-cli and the capture program, chosen by the name it is started with.
 // "Sound" is text: each line of a file is one heard passage.
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 
 const args = process.argv.slice(2)
@@ -25,6 +25,8 @@ if (role === 'ffmpeg') {
 } else if (role === 'micwatch') {
   // The programs that hold a microphone are whatever the test wrote into the file: one JSON line, printed when it changes.
   let last = ''
+  // A test counts how many helpers were started by reading what each of them wrote here.
+  if (process.env.NIGHTSHIFT_FAKE_SPAWN_LOG) appendFileSync(process.env.NIGHTSHIFT_FAKE_SPAWN_LOG, `${process.pid}\n`)
   const look = () => {
     const now = existsSync(process.env.NIGHTSHIFT_FAKE_MIC_FILE) ? readFileSync(process.env.NIGHTSHIFT_FAKE_MIC_FILE, 'utf8').trim() : ''
     if (now && now !== last) console.log((last = now))

@@ -1,6 +1,6 @@
 // One invocation of the fixed sequence: edit with the chosen agent, run the test command, return the evidence.
 import { callDirectory } from './callfiles.mjs'
-import { CALL_PROMPT, fullAccessOf, MANAGER_PROMPT, PROMPT } from './concierge.mjs'
+import { CALL_PROMPT, fullAccessAllowed, MANAGER_PROMPT, PROMPT } from './concierge.mjs'
 import { chosen as chosenSkills, claudePlugin, lendToCodex } from './skills.mjs'
 import { record } from './live.mjs'
 import { projectDirectory } from './workspace.mjs'
@@ -257,13 +257,11 @@ export class Runner {
     })
   }
 
-  /** The mode asked for, as far as this computer allows it. Only a concierge is ever given more than "ask". */
+  /** The mode asked for, as far as this computer allows it. A step that is not the work of an agent always asks. */
   #permission () {
-    const { mode, permission, manager } = this.invocation.command
-    if (mode !== 'concierge' || !permission) return 'ask'
-    // A manager works from what workers write, so it is never given more than auto, whatever the computer allows.
-    if (manager && permission === 'full') return 'auto'
-    if (permission === 'full' && !fullAccessOf(this.home).includes(this.#agent)) {
+    const { mode, permission } = this.invocation.command
+    if (!['concierge', 'change', 'investigate'].includes(mode) || !permission) return 'ask'
+    if (permission === 'full' && !fullAccessAllowed(this.home, this.#agent)) {
       this.#emit('progress', { type: 'blocked', text: 'Full access is not allowed on this computer for this agent. Asking instead' })
       return 'ask'
     }

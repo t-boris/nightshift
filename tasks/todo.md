@@ -838,3 +838,36 @@ Decisions (to disclose in the report; none changes the model or a library):
 - [x] Headless pass (workflows at the top and in a project, calls, Settings sections, Tasks, Computers): no errors
 - [x] Full suite 204 of 204, MarkView card, PR #64 merged, released: production at 6545239, schema 23
 
+## Follow-ups of 2026-12-30 (after the Stage 5 report)
+
+The owner tried a real Google Meet call and wrote three things.
+
+### BUG-012 · A call in a browser is noticed, but the owner is not told on the computer
+
+- [x] Evidence: the executor noticed Chrome at 11:15:45 and the service held the question (`asking`, push sent); nothing on the
+      Mac told the owner. Also two micwatch helpers under one executor (a race in `CallWatcher.sync`), and MarkView (the
+      owner's own app, holding the microphone all day) was asked about as a call.
+- [x] The computer tells the owner itself: tray title `● CALL?`, menu items *Record* / *Not this call*, a note on the screen
+      (`osascript`), `calls.json` heartbeat, `record answer record|decline`, `record watch` shows what is seen and asked.
+- [x] The service accepts the answer from the computer (`POST /api/executor/call-notices/:id/answer`), only for a question
+      of that computer; an open question of another origin never makes this computer record.
+- [x] One helper only (`#opening` guard); `record watch ignore <name>` for programs that are not calls; slower polling.
+- [x] Tests in `test/callnotice.test.mjs` (10 pass).
+- [ ] Owner: a real Meet call after the new Mac app is installed. Run `record watch ignore MarkView` once.
+
+### Agents work with full access everywhere (owner's decision)
+
+- [x] Default `full` for the concierge, managers, ordinary tasks and workflow steps (`server/agents.mjs`: `conciergeMode`,
+      `taskMode`); the executor allows it unless the computer forbids it (`noFullAccess` in `concierge.json`).
+- [x] A manager may have full access; the site's selects offer it and default to it.
+- [x] Migration 027 drops saved `modes` of computers and `permission` of project managers.
+- [x] `NIGHTSHIFT_DEFAULT_PERMISSION=ask|auto` brings the questions back for an installation. Tests: `test/fullaccess.test.mjs`.
+- Said plainly to the owner: anyone signed in to the site can run a command on a paired computer without an approval.
+
+### BUG-013 · "Service unreachable" names no part
+
+- [x] The service answers 503 with a coarse `cause` (`not_ready`, `schema`, `database`, `database_timeout`, `internal`),
+      `/api/health` too; never a host, a query or a driver message.
+- [x] The site: a 30 s time limit on every request, causes `offline`, `network`, `timeout`, gateway, and a mistake of the page
+      is told as such (`web/outage.js`). The executor writes `outage` into `status.json`; the menu line, `status` and the
+      desktop UI show it (`executor/outage.mjs`). Tests: `test/outage.test.mjs`.

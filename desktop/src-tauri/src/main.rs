@@ -31,6 +31,8 @@ struct Items {
     pause: MenuItem<tauri::Wry>,
     recording: MenuItem<tauri::Wry>,
     watch: MenuItem<tauri::Wry>,
+    call_yes: MenuItem<tauri::Wry>,
+    call_no: MenuItem<tauri::Wry>,
 }
 
 #[derive(Default)]
@@ -199,6 +201,16 @@ fn refresh(app: &AppHandle) {
     // Whether this computer asks on the site before recording when a call program holds the microphone.
     let watching = status["watching"].as_bool().unwrap_or(false);
     let _ = items.watch.set_text(if watching { "Noticing calls: on" } else { "Noticing calls: off" });
+    // A call program holds the microphone and the owner has not said yet whether to record: the menu bar says so.
+    let asking = status["call"]["asking"]["apps"]
+        .as_array()
+        .map(|apps| apps.iter().filter_map(|a| a.as_str()).collect::<Vec<_>>().join(", "));
+    let _ = items.call_yes.set_enabled(asking.is_some());
+    let _ = items.call_no.set_enabled(asking.is_some());
+    let _ = items.call_yes.set_text(match &asking {
+        Some(apps) => format!("A call is on ({apps}): record it. Everyone is told"),
+        None => "No call is being asked about".to_string(),
+    });
     let line = if status.is_null() {
         let reason = result.stderr.lines().next().unwrap_or("The executor program did not answer");
         format!("Unavailable: {reason}")
@@ -209,7 +221,11 @@ fn refresh(app: &AppHandle) {
     } else if !running {
         "Executor stopped".to_string()
     } else if !status["connected"].as_bool().unwrap_or(false) {
-        "Running, site unreachable".to_string()
+        // The part that failed, as the executor found it: the site, its database, a time limit.
+        match status["outage"]["text"].as_str() {
+            Some(text) => format!("Not connected: {text}"),
+            None => "Running, not connected to the site yet".to_string(),
+        }
     } else if let Some(task) = status["active"]["task"].as_i64() {
         format!("Working on task {task}")
     } else if paused {
@@ -221,7 +237,7 @@ fn refresh(app: &AppHandle) {
     let _ = items.toggle.set_text(if running { "Stop executor" } else { "Start executor" });
     let _ = items.pause.set_text(if paused { "Resume new work" } else { "Pause new work" });
     if let Some(tray) = app.tray_by_id("main") {
-        let _ = tray.set_title(Some(if recording.is_some() { "● REC" } else { "" }));
+        let _ = tray.set_title(Some(if asking.is_some() { "● CALL?" } else if recording.is_some() { "● REC" } else { "" }));
         let _ = tray.set_tooltip(Some(format!("NightShift: {line}")));
     }
     *app.state::<Last>().0.lock().unwrap() = status;
@@ -262,6 +278,12 @@ fn menu_action(app: &AppHandle, id: &str) {
             let verb = if last["watching"].as_bool().unwrap_or(false) { "off" } else { "on" };
             run_cli(&runtime, &["record".to_string(), "watch".to_string(), verb.to_string()]);
         }
+        "call_yes" => {
+            run_cli(&runtime, &["record".to_string(), "answer".to_string(), "record".to_string()]);
+        }
+        "call_no" => {
+            run_cli(&runtime, &["record".to_string(), "answer".to_string(), "decline".to_string()]);
+        }
         "cockpit" => match last["paired"]["site"].as_str() {
             Some(site) => {
                 let _ = open_site(site.to_string());
@@ -295,6 +317,8 @@ fn main() {
             let settings = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
             let recording = MenuItem::with_id(app, "recording", "Not recording", false, None::<&str>)?;
             let watch = MenuItem::with_id(app, "watch", "Noticing calls: off", true, None::<&str>)?;
+            let call_yes = MenuItem::with_id(app, "call_yes", "No call is being asked about", false, None::<&str>)?;
+            let call_no = MenuItem::with_id(app, "call_no", "Not this call", false, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit NightShift menu", true, None::<&str>)?;
             let menu = Menu::with_items(
                 app,
@@ -305,6 +329,8 @@ fn main() {
                     &pause,
                     &recording,
                     &watch,
+                    &call_yes,
+                    &call_no,
                     &PredefinedMenuItem::separator(app)?,
                     &cockpit,
                     &settings,
@@ -312,7 +338,7 @@ fn main() {
                     &quit,
                 ],
             )?;
-            app.manage(Items { status, toggle, pause, recording, watch });
+            app.manage(Items { status, toggle, pause, recording, watch, call_yes, call_no });
 
             TrayIconBuilder::with_id("main")
                 .icon(Image::from_bytes(include_bytes!("../icons/tray.png"))?)

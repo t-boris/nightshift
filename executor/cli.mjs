@@ -9,10 +9,12 @@ import { assertSafeSite } from '../shared/protocol.mjs'
 import { DEFAULT_DESTINATIONS } from '../shared/agents.mjs'
 import { AGENTS } from './agents/index.mjs'
 import { capabilities, probe } from './capabilities.mjs'
-import { conciergeOn, desk, fullAccessOf, setConcierge, setFullAccess } from './concierge.mjs'
+import { describeFailure } from './outage.mjs'
+import { conciergeOn, desk, fullAccessAllowed, setConcierge, setFullAccess } from './concierge.mjs'
 import * as live from './live.mjs'
 import * as model from './model.mjs'
 import * as recordings from './recordings.mjs'
+import { callState } from './callwatch.mjs'
 import { dictating, startDictation, stopDictation } from './dictation.mjs'
 import { callService, ExecutorClient, pauseFile, repositoryId } from './client.mjs'
 import { serveMcp } from './mcp.mjs'
@@ -35,7 +37,7 @@ const USAGE = `Usage: npm run executor -- <command>
       [--repo owner/name] [--allow-rerun]     The repository on GitHub, and leave to start failed runs again
   workspace set <folder> | off | show         The working folder: every Git repository in it is offered
   concierge on | off | status                 Allow or forbid the agent that looks after this computer
-  concierge full-access <agent> on | off      Let an agent be run here without asking for anything
+  concierge full-access <agent> on | off      Full access is on everywhere; turn it off to make an agent ask here
   concierge settings [json]                   Show or change the concierge's agent, models, modes and rules
   dictate start | stop | state                                 Speak into this computer's microphone and get text
   live list | overview | log | stop <attempt> | say <attempt> <text>  Follow the agents working now
@@ -58,7 +60,9 @@ const USAGE = `Usage: npm run executor -- <command>
   update                                      Move the copy the installer made to the version the site runs
   service install | uninstall | status | restart [--dry-run]
                                               Run the executor at login (macOS LaunchAgent, Linux user service)
-  record watch [on|off]                       Ask on the site whether to record when a call program holds the microphone
+  record watch [on|off]                       Ask on the site and in the menu whether to record when a call program holds the microphone
+  record watch ignore <name> | --clear        Never take this program (part of its name) for a call
+  record answer record | decline              Answer the question about a call, here instead of on the site
   record live [on|off]                        Show the words of a call on the site while it goes on
   record model download [--background]        Download the speech model NightShift recommends
   worktree list                               Show task worktrees kept on this computer
@@ -109,11 +113,14 @@ async function readStatus (withTools) {
     running: pid,
     paired: pairing && { site: pairing.site, name: pairing.name, revoked: pairing.revoked === true },
     connected: Boolean(pid && status.connected),
+    // Why it is not connected: the part that failed (the site, its database, a time limit).
+    outage: pid && !status.connected ? status.outage ?? null : null,
     transport: pid ? status.transport ?? null : null,
     paused: existsSync(pauseFile(home)),
     active: pid ? status.active ?? null : null,
     recording: recordings.recording(home)?.title ?? null,
     watching: recordings.settings(home).watch === true,
+    call: callState(home),
     recordings: recordings.list(home).slice(-20).reverse()
       .map(({ id, title, state, erasure, note }) => ({ id, title, state, erasure, note })),
     speechModel: recordings.modelPath(home),
@@ -231,10 +238,34 @@ const commands = {
       })
       return console.log(`Saved ${path}`)
     }
+    if (action === 'answer') {
+      const choice = args[0]
+      if (!['record', 'decline'].includes(choice)) throw new Error(USAGE)
+      const asking = callState(home)?.asking
+      if (!asking) throw new Error('No call is being asked about on this computer')
+      const pairing = requirePairing()
+      await callService(pairing.site, `/api/executor/call-notices/${asking.id}/answer`,
+        { method: 'POST', credential: pairing.credential, body: { action: choice } })
+      return console.log(choice === 'record' ? 'Recording starts in a few seconds' : 'Not recording this call')
+    }
     if (action === 'watch') {
+      if (args[0] === 'ignore') {
+        const list = recordings.settings(home).watchIgnore ?? []
+        if (args[1] === '--clear') recordings.saveSettings(home, { watchIgnore: [] })
+        else if (args[1]) recordings.saveSettings(home, { watchIgnore: [...new Set([...list, args[1]])] })
+        return console.log(`Not taken for a call: ${(recordings.settings(home).watchIgnore ?? []).join(', ') || 'nothing of your own'}`)
+      }
       const on = args[0] === 'on'
       if (!on && args[0] !== 'off') {
-        return console.log(`Noticing calls is ${recordings.settings(home).watch === true ? 'on' : 'off'}. Change it with: record watch on|off`)
+        const seen = callState(home)
+        const lines = [`Noticing calls is ${recordings.settings(home).watch === true ? 'on' : 'off'}. Change it with: record watch on|off`]
+        if (seen) {
+          lines.push(`Microphone now: ${seen.seeing.map(p => `${p.name}${p.known ? '' : ' (not a known call program)'}`).join(', ') || 'no program'}`)
+          if (seen.asking) lines.push(`Asking whether to record: ${seen.asking.apps.join(', ')}. Answer with: record answer record|decline`)
+        }
+        const ignored = recordings.settings(home).watchIgnore ?? []
+        if (ignored.length) lines.push(`Never taken for a call: ${ignored.join(', ')}`)
+        return console.log(lines.join('\n'))
       }
       recordings.saveSettings(home, { watch: on })
       return console.log(on
@@ -434,8 +465,8 @@ const commands = {
         await callService(pairing.site, '/api/executor/agents', { method: 'PUT', credential: pairing.credential, body: { agents } })
       }
       return console.log(value === 'on'
-        ? `${AGENTS[agent].name} may now be given full access here: any command, without asking`
-        : `${AGENTS[agent].name} no longer has full access here`)
+        ? `${AGENTS[agent].name} may be given full access here again: any command, without asking`
+        : `${AGENTS[agent].name} is no longer given full access here: it asks`)
     }
     if (action === 'settings') {
       const pairing = requirePairing()
@@ -445,7 +476,7 @@ const commands = {
         method: changes ? 'PUT' : 'GET', credential: pairing.credential, ...(changes ? { body: changes } : {})
       })
       return console.log(JSON.stringify({
-        settings: device.concierge_settings, rules: device.allow_rules, fullAccess: fullAccessOf(home)
+        settings: device.concierge_settings, rules: device.allow_rules, fullAccess: Object.keys(AGENTS).filter(a => fullAccessAllowed(home, a))
       }))
     }
     if (action !== 'on' && action !== 'off') throw new Error(USAGE)
@@ -548,7 +579,7 @@ const commands = {
     const { paired } = status
     console.log(`Executor:   ${status.running ? `running (process ${status.running})` : 'stopped'}`)
     console.log(`Paired:     ${paired ? `${paired.site}${paired.revoked ? ' (revoked)' : ''}` : 'no'}`)
-    console.log(`Connected:  ${status.connected ? `yes (${status.transport === 'https' ? 'HTTPS requests' : 'WebSocket'})` : 'no'}`)
+    console.log(`Connected:  ${status.connected ? `yes (${status.transport === 'https' ? 'HTTPS requests' : 'WebSocket'})` : `no${status.outage ? `: ${status.outage.text}` : ''}`}`)
     console.log(`New work:   ${status.paused ? 'paused' : 'accepted'}`)
     console.log(`Active:     ${status.active ? `task ${status.active.task}` : 'none'}`)
     console.log(`Permitted:  ${status.repositories.map(r => r.path).join(', ') || 'nothing'}`)
@@ -740,6 +771,6 @@ try {
     await commands[command](args)
   }
 } catch (error) {
-  console.error(error.cause?.code === 'ECONNREFUSED' ? 'The service is unreachable' : error.message)
+  console.error(describeFailure(error).text)
   process.exitCode = 1
 }

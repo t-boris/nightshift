@@ -13,7 +13,7 @@ import { tickCalls } from './callassistant.mjs'
 import { finish as manager_finish, resolve as manager_resolve, route, safely, tickManagers } from './manager.mjs'
 import { folderOfProject } from '../shared/address.mjs'
 import { appendCommand } from './tasks.mjs'
-import { conciergeMode } from './agents.mjs'
+import { conciergeMode, taskMode } from './agents.mjs'
 
 const PING_MS = 10000
 // A device counts as connected for this long after its last sign of life.
@@ -59,11 +59,11 @@ async function dispatchOne (pool, deviceId, leaseSeconds) {
       op: 'start', attempt: attemptId, generation, task: task.id, number: Number(task.number),
       repository: task.repository_id, testCommand: task.test_command, baseRef: task.base_ref, agent,
       maxSeconds: secondsAllowed(task) ?? undefined,
-      // How the owner wants a concierge to work, unless the launch of this one said otherwise.
-      // The computer still decides about full access.
+      // How the owner wants an agent to work, unless the launch of this one said otherwise (full access, by default).
+      // The computer still decides whether it allows full access.
       ...(next.mode === 'concierge'
         ? { model: device.concierge_settings.models?.[agent], permission: conciergeMode(device.concierge_settings, device.agents, agent) }
-        : {}),
+        : { permission: taskMode(device.agents, agent) }),
       ...next
     })
     return true

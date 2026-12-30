@@ -5,6 +5,7 @@ import * as spend from './spend.js'
 import * as computers from './computers.js'
 import * as health from './health.js'
 import * as inbox from './inbox.js'
+import * as outage from './outage.js'
 import * as projects from './projects.js'
 import * as work from './work.js'
 import * as workspace from './workspace.js'
@@ -52,13 +53,28 @@ function el (tag, attributes = {}, ...children) {
 }
 
 async function api (path, { method = 'GET', body, headers = {} } = {}) {
-  const response = await fetch(path, {
-    method,
-    headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...headers },
-    body: body ? JSON.stringify(body) : undefined
-  })
+  let response
+  try {
+    response = await fetch(path, {
+      method,
+      headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...headers },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(outage.TIMEOUT_MS)
+    })
+  } catch (error) {
+    // No answer at all: the cause is which part of the way is missing.
+    const cause = outage.causeOfSilence(error, navigator.onLine !== false)
+    throw Object.assign(new Error(error.message), { outage: true, cause })
+  }
   const result = await response.json().catch(() => ({}))
-  if (!response.ok) throw Object.assign(new Error(result.error || `Request failed (${response.status})`), { status: response.status })
+  if (!response.ok) {
+    throw Object.assign(new Error(result.error || `Request failed (${response.status})`), {
+      status: response.status,
+      outage: response.status >= 500,
+      cause: response.status >= 500 ? outage.causeOfAnswer(response.status, result.cause) : undefined,
+      correlationId: result.correlationId
+    })
+  }
   return result
 }
 
@@ -235,9 +251,9 @@ async function refresh () {
     $('connection').textContent = ''
   } catch (error) {
     if (error.status === 401) return showLogin()
-    if (!error.status) console.error(`${error.name}: ${error.message}\n${error.stack}`)
-    // Keep the last confirmed view and say that it may be stale.
-    $('connection').textContent = error.status === 404 ? error.message : 'Service unreachable. Showing the last saved view'
+    if (!error.outage) console.error(`${error.name}: ${error.message}\n${error.stack}`)
+    // Keep the last confirmed view and say that it may be stale, and which part failed.
+    $('connection').textContent = error.status === 404 ? error.message : outage.banner(error)
     if (error.status === 404) {
       tabs = tabs.filter(t => t !== selected)
       selected = null

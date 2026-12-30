@@ -12,10 +12,14 @@ const change = (home, values) => writeJson(settingsFile(home), { ...settings(hom
 export const conciergeOn = home => settings(home).on !== false
 export const setConcierge = (home, on) => change(home, { on })
 
-/** The agents this computer lets work without asking. Only this file says so: the site cannot change it. */
-export const fullAccessOf = home => settings(home).fullAccess ?? []
+/**
+ * Agents work without asking everywhere (the owner's decision of 2026-12-30). A computer can still forbid it for an
+ * agent: only this file says so, the site cannot change it.
+ */
+export const noFullAccess = home => settings(home).noFullAccess ?? []
+export const fullAccessAllowed = (home, agent) => !noFullAccess(home).includes(agent)
 export const setFullAccess = (home, agent, on) =>
-  change(home, { fullAccess: [...fullAccessOf(home).filter(a => a !== agent), ...(on ? [agent] : [])] })
+  change(home, { noFullAccess: [...noFullAccess(home).filter(a => a !== agent), ...(on ? [] : [agent])], fullAccess: undefined })
 
 /** What it is given in place of a repository. */
 export function desk (home) {

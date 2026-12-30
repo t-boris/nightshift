@@ -35,8 +35,7 @@ async function settingsOf (pool, accountId, input) {
     settings.model = input.model
   }
   if (input.permission) {
-    // A manager reads what workers write, so it never works without asking.
-    if (!['ask', 'auto'].includes(input.permission)) throw new HttpError(400, 'A manager works in ask or auto mode')
+    if (!['ask', 'auto', 'full'].includes(input.permission)) throw new HttpError(400, 'The mode is ask, auto or full')
     settings.permission = input.permission
   }
   return settings

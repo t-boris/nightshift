@@ -2,7 +2,7 @@
 // owner is asked on the site whether to record. Nothing is recorded before the owner says yes, and the watching is
 // off until the owner turns it on for this computer.
 import { execFile, spawn } from 'node:child_process'
-import { existsSync, mkdirSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { recording, settings, startCapture, stopCapture } from './recordings.mjs'
@@ -19,6 +19,8 @@ const CALL_APPS = [
 ]
 /** What is never a call: NightShift itself, and tools that hold the microphone for a moment to type what is said. */
 const IGNORED = /nightshift|^capture$|wispr|superwhisper|dictation|siri|corespeech|speechrecognition/i
+/** What the owner added with `record watch ignore <name>`: part of a program's name or bundle identifier. */
+const ignoredBy = (list, p) => list.some(word => `${p.name ?? ''} ${p.bundle ?? ''}`.toLowerCase().includes(String(word).toLowerCase()))
 
 const number = (name, fallback) => Number(process.env[name]) || fallback
 const HOLD_KNOWN_MS = () => number('NIGHTSHIFT_CALL_HOLD_MS', 8000)
@@ -29,6 +31,14 @@ const GONE_MS = () => number('NIGHTSHIFT_CALL_GONE_MS', 30000)
 const STOP_MS = () => number('NIGHTSHIFT_CALL_STOP_MS', 90000)
 
 export const watching = home => settings(home).watch === true
+
+/** What the watcher sees and asks, for the menu app and for `record watch`. Written only when it changes. */
+export const stateFile = home => join(home, 'calls.json')
+/** Null when the watcher is not running: a file that is not renewed every few seconds is left over from one that ended. */
+export const callState = home => {
+  const state = readJson(stateFile(home), null)
+  return state && Date.now() - Date.parse(state.at) < 20000 ? state : null
+}
 
 /**
  * The questions this computer asked. It records only for an answer to one of these: a service that invented a yes would
@@ -51,8 +61,8 @@ async function program (home) {
 }
 
 /** Which of the programs on the microphone count as a call, and what is known about them. */
-export function callPrograms (programs, ownPids = []) {
-  return programs.filter(p => !ownPids.includes(p.pid) && !IGNORED.test(`${p.name ?? ''} ${p.bundle ?? ''}`)).map(p => {
+export function callPrograms (programs, ownPids = [], ignore = []) {
+  return programs.filter(p => !ownPids.includes(p.pid) && !IGNORED.test(`${p.name ?? ''} ${p.bundle ?? ''}`) && !ignoredBy(ignore, p)).map(p => {
     const known = CALL_APPS.find(([prefix]) => (p.bundle ?? '').startsWith(prefix))
     return { key: p.bundle || p.name, name: known?.[1] ?? p.name ?? p.bundle, venue: known?.[2] ?? '', known: Boolean(known) }
   })
@@ -67,6 +77,11 @@ export class CallWatcher {
   #noticeId = null
   #stopping = false
   #busy = false
+  #opening = null
+  #question = null
+  #written = ''
+  #writtenAt = 0
+  #lastPoll = 0
   #timer
 
   constructor ({ home, call, log }) {
@@ -76,7 +91,8 @@ export class CallWatcher {
   /** Start listening when the owner has turned it on. Safe to call at any time. */
   async sync () {
     const on = watching(this.home)
-    if (on && !this.#child) await this.#open()
+    // Two calls at once must not start two helpers: the first one is still being found or compiled.
+    if (on && !this.#child) await (this.#opening ??= this.#open().finally(() => { this.#opening = null }))
     if (!on && this.#child) this.stop()
     if (on && !this.#timer) {
       this.#timer = setInterval(() => this.tick().catch(error => this.log(`Calls: ${error.message}`)), 1000)
@@ -121,6 +137,31 @@ export class CallWatcher {
     this.#child = null
     this.#programs = []
     this.#since.clear()
+    this.#asked = false
+    this.#question = null
+    this.#written = ''
+    rmSync(stateFile(this.home), { force: true })
+  }
+
+  /** Tell the menu app, which reads this file, what is seen and whether the owner is being asked. */
+  #show (asking, seeing = []) {
+    const state = watching(this.home)
+      ? { watching: true, seeing: seeing.map(p => ({ name: p.name, known: p.known })), asking }
+      : null
+    const text = JSON.stringify(state)
+    // Written when it changes, and every few seconds otherwise, so that the file shows the watcher is alive.
+    if (text === this.#written && Date.now() - this.#writtenAt < 5000) return
+    this.#written = text
+    this.#writtenAt = Date.now()
+    if (state) writeJson(stateFile(this.home), { ...state, at: new Date().toISOString() })
+    else rmSync(stateFile(this.home), { force: true })
+  }
+
+  /** A note on the computer itself, for a call that was just noticed. The menu bar changes too: this is the surer sign. */
+  #tell (apps) {
+    if (process.platform !== 'darwin' || process.env.NIGHTSHIFT_NO_LOCAL_NOTICE) return
+    const text = `${apps.join(', ')} uses the microphone. Open the NightShift menu to record it or not.`.replaceAll('"', '')
+    execFile('osascript', ['-e', `display notification "${text}" with title "A call is on" sound name "Glass"`], () => {})
   }
 
   /** One look at the microphone: ask about a call, start what the owner agreed to, stop what has ended. */
@@ -131,7 +172,7 @@ export class CallWatcher {
       const now = Date.now()
       const running = recording(this.home)
       const own = running?.pid ? [running.pid] : []
-      const found = callPrograms(this.#programs, own)
+      const found = callPrograms(this.#programs, own, settings(this.home).watchIgnore ?? [])
       for (const p of found) if (!this.#since.has(p.key)) this.#since.set(p.key, now)
       for (const key of [...this.#since.keys()]) if (!found.some(p => p.key === key)) this.#since.delete(key)
 
@@ -144,13 +185,27 @@ export class CallWatcher {
         if (holding.length) {
           const venue = holding.find(p => p.venue)?.venue ?? ''
           const made = await this.call('/api/executor/call-notices', { body: { apps: holding.map(p => p.name), venue } })
-          remember(this.home, made.id)
           this.#asked = true
-          this.log(`A call was noticed (${holding.map(p => p.name).join(', ')}). The owner is asked on the site`)
+          const apps = holding.map(p => p.name)
+          // The service answers with the question that is open already, when there is one. It counts as ours only if this
+          // computer asked it: an open question of another origin must never make this computer record.
+          if (made.existing && !mine(this.home, made.id)) {
+            this.log(`A call was noticed (${apps.join(', ')}), but a question that this computer did not ask is open. Nothing is recorded`)
+          } else {
+            if (!made.existing) remember(this.home, made.id)
+            if (made.state === 'asking') {
+              this.#question = { id: made.id, apps, since: new Date().toISOString() }
+              this.log(`A call was noticed (${apps.join(', ')}). The owner is asked on the site and in the menu`)
+              if (!made.existing) this.#tell(apps)
+            }
+          }
         }
       }
 
-      await this.#answers(running)
+      await this.#answers(running, now)
+      // The question stays on this computer's menu until it is answered, here or on the site, or has run out.
+      if (this.#question && this.#noticeId === this.#question.id) this.#question = null
+      this.#show(this.#question, found)
       const going = recording(this.home)
       // The recording that was started for a call ends with the call.
       if (this.#noticeId && going && !this.#stopping && this.#goneSince !== null && now - this.#goneSince >= STOP_MS()) {
@@ -169,9 +224,14 @@ export class CallWatcher {
   }
 
   /** The owner said yes on the site: record this call. */
-  async #answers (running) {
+  async #answers (running, now) {
     if (running || this.#noticeId) return
-    const { notices } = await this.call('/api/executor/call-notices', { method: 'GET' })
+    // While a question is open, look every two seconds; otherwise rarely (an answer that was given while this computer restarted).
+    if (now - this.#lastPoll < (this.#question ? 2000 : 15000)) return
+    this.#lastPoll = now
+    const { notices, asking = [] } = await this.call('/api/executor/call-notices', { method: 'GET' })
+    // Answered on the site (no), or run out: the menu stops asking.
+    if (this.#question && !asking.includes(this.#question.id) && !notices.some(n => n.id === this.#question.id)) this.#question = null
     const [notice] = notices.filter(n => mine(this.home, n.id))
     if (!notice) return
     try {

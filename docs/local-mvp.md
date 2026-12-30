@@ -265,6 +265,18 @@ Needs on the computer: `ffmpeg`, whisper.cpp (`whisper-cli`) and a ggml model; o
 
 The model can be downloaded from the app (**Recordings → Download**) or with `npm run executor -- record model download`. It is `ggml-large-v3-turbo-q5_0.bin` (574 MB) from [ggerganov/whisper.cpp](https://huggingface.co/ggerganov/whisper.cpp), kept in `~/.nightshift/models/`, resumed after an interruption and used only when its SHA-256 matches.
 
+**A call is noticed.** With *watch* on (`npm run executor -- record watch on`) the computer looks at which program holds the
+microphone. A call program (Zoom, Teams, a browser with a call, and so on) held for a few seconds makes the computer ask
+whether to record it: on the site, in the menu app (the title shows `● CALL?`; choose *Record* or *Not this call*) and
+with a note on the screen. Only a yes records, and everyone is told. The same answers work from a terminal:
+`record answer record` and `record answer decline`. A program that is not a call but holds the microphone (a dictation or
+a screen recorder) is taken off with `record watch ignore <name>` (`--clear` forgets them); `record watch` shows what
+holds the microphone now, what is asked about and what is ignored.
+
+When something cannot be reached, the message says which part failed: the device is offline, the site does not answer,
+it timed out, its database cannot be reached or took too long, a migration is pending, or the page itself failed to draw.
+The site, the menu app (`Not connected: …`) and `npm run executor -- status` use the same wording.
+
 A recording and every converted copy stay in one directory under the NightShift state directory, excluded from Time Machine. It is removed as soon as its transcript is stored on the site, or at the deadline of its space if that never happens. Removal counts only after the directory is found gone; a failure stays visible and is retried. The running executor enforces this: while it is stopped, nothing is transcribed and nothing is removed until it starts again. A file you add is copied; your own file is not touched.
 
 **Propose requirements** has an agent on a computer read a transcript or note. The text is sent to that agent's provider. One revision of a source is read once; asking again returns the same result. A corrected passage marks what cited it as stale, and a withdrawn source is not sent. The usage appears under **Usage** as "Discovery: <space>". Spending limits of tasks do not cover these readings.
@@ -284,10 +296,12 @@ computer, each as launched. The expand icon opens an agent as a terminal on the 
 its answers, your messages); the icon at its top right, or Escape, goes back to all the agents. A message to a working
 agent reaches it during the run (Codex and Claude Code; agents connected over ACP cannot be spoken to while they work).
 
-**Mode.** A concierge looks after the whole computer, so where you have allowed full access for that agent on the
-computer itself (NightShift app → This computer, or `npm run executor -- concierge full-access <agent> on`), a concierge
-you have not set up otherwise works with full access and does not ask. Everywhere else it asks. What you choose in the
-launch form or under defaults and permissions wins; the card shows the mode the agent really works in.
+**Mode.** Every agent works with full access and does not ask: the concierge, a project manager, the agent of an ordinary
+task and each step of a workflow. That is the default everywhere, by the owner's decision, so anyone signed in to the
+site can have a command run on a paired computer without an approval. What you choose in the launch form or under
+defaults and permissions wins (Ask, Auto), and the card shows the mode the agent really works in. A computer can forbid
+full access for one agent on the computer itself (NightShift app → This computer, or
+`npm run executor -- concierge full-access <agent> off`): that agent then asks, and the conversation says why.
 
 **Skills.** A skill is a folder with a `SKILL.md` that teaches an agent a capability. NightShift ships some (`skills/`:
 `computer-check`, `computer-cleanup`; they are part of the Mac app), and Claude Code and Codex have their own on the
@@ -321,13 +335,13 @@ on the computer.
 
 **How much it asks** is set under *Concierge settings* on the site or under *This computer* in the app: which agent is
 the concierge and, for each agent, its model and mode. **Ask** asks about every command and change, **Auto** only about
-risky ones, **Full access** about nothing. Full access works only for an agent allowed on the computer itself
-(`npm run executor -- concierge full-access codex on`). Someone signed in to your account can still instruct the
-concierge and allow its requests one by one.
+risky ones, **Full access** about nothing, which is what every agent does unless you choose otherwise. A computer can
+forbid it for an agent (`npm run executor -- concierge full-access codex off`); only the computer can, the site cannot.
+An installation can bring the questions back for everything nobody chose with `NIGHTSHIFT_DEFAULT_PERMISSION=ask`
+(or `auto`) on the service.
 
 **Project managers.** A project can have a manager: choose *Project manager* as the role when you launch an agent with the
-`+` icon, then the project, the agent, the model and the mode (never full access: a manager reads what other agents
-write, so it asks about its own commands; auto is the default). It runs on that computer in the folder of the project
+`+` icon, then the project, the agent, the model and the mode (full access by default, like every agent). It runs on that computer in the folder of the project
 (`<working folder>/<project>/`, made when needed; the computer needs a working folder), and a project has one live
 manager. Every repository of the project on that computer must allow the manager's agent to see project material.
 
