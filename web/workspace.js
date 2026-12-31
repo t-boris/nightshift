@@ -435,15 +435,16 @@ async function loadBudgets () {
 
 const changed = promise => promise.finally(() => { budgets.at = 0 })
 
-const costs = { projectId: null, at: 0, totals: [], plans: [] }
+const costs = { projectId: null, at: 0, totals: [], plans: [], people: [] }
 
 async function loadCosts (project) {
   if (costs.projectId === project.id && Date.now() - costs.at < BUDGET_MS) return
-  const [{ totals }, { plans }] = await Promise.all([
-    ui.api(`/api/usage?${new URLSearchParams({ project: project.id, group: 'project' })}`),
-    ui.api(`/api/projects/${project.id}/subscription-limits`)
+  const [{ totals }, { plans }, { members: people }] = await Promise.all([
+    project.joined ? { totals: [] } : ui.api(`/api/usage?${new URLSearchParams({ project: project.id, group: 'project' })}`),
+    project.joined ? { plans: [] } : ui.api(`/api/projects/${project.id}/subscription-limits`),
+    ui.api(`/api/projects/${project.id}/member-usage`)
   ])
-  Object.assign(costs, { projectId: project.id, at: Date.now(), totals, plans })
+  Object.assign(costs, { projectId: project.id, at: Date.now(), totals, plans, people })
 }
 
 const tokens = value => value === null || value === undefined ? 'unknown' : value.toLocaleString()
@@ -464,6 +465,16 @@ function spendCard (project) {
       el('tr', { class: 'total' }, cells(['All', sum('attempts'), dollars(priced.length ? priced.reduce((total, t) => total + t.usd, 0) : null), tokens(sum('totalTokens')), runTime(sum('seconds'))])))
       : el('p', { class: 'hint' }, 'Nothing has been spent on this project yet.'),
     el('p', { class: 'hint' }, 'A total counts only attempts that reported a reading. The costs of every project together are under Usage at the top of the site.'))
+}
+
+function memberCostsCard (project) {
+  const { el } = ui
+  const rows = costs.projectId === project.id ? costs.people : []
+  return el('section', { class: 'ws-card' }, el('h3', {}, 'Spend by member'),
+    rows.length ? el('ul', { class: 'ws-list' }, rows.map(row => el('li', {},
+      el('div', { class: 'g' }, el('b', {}, row.name), el('small', {},
+        `${row.attempts} attempts${row.unpriced ? ` · ${row.unpriced} unpriced` : ''}`)),
+      el('small', {}, dollars(row.usd))))) : el('p', { class: 'hint' }, 'No completed shared attempts yet.'))
 }
 
 function subscriptionsCard (project) {
@@ -627,7 +638,9 @@ function settingsPage (project, summary, overview, { members }) {
   if (state.section === 'roles') return [tabs, rolesPage(ui, project.id, overview.projects)]
   if (state.section === 'repositories') return [tabs, ...repositoriesSection(project, summary, overview)]
   if (state.section === 'computers') return [tabs, ...computersSection(project, summary, overview)]
-  if (state.section === 'costs') return [tabs, spendCard(project), subscriptionsCard(project), limitsCard(project)]
+  if (state.section === 'costs') return project.joined
+    ? [tabs, memberCostsCard(project)]
+    : [tabs, spendCard(project), memberCostsCard(project), subscriptionsCard(project), limitsCard(project)]
   if (project.joined) return [tabs, peopleCard(project, members)]
   const armed = state.deleting === project.id
   const name = el('input', { value: project.name, maxlength: 80, 'aria-label': 'Project name', 'data-keep': `name-${project.id}` })
@@ -680,7 +693,9 @@ export async function render () {
     ? (await ui.api(`/api/projects/${project.id}/shared-tasks`).catch(() => ({}))).tasks ?? [] : []
   const members = facet === 'settings' && section === 'general'
     ? (await ui.api(`/api/projects/${project.id}/members`).catch(() => ({}))).members ?? [] : []
-  if (facet === 'settings' && section === 'costs') await Promise.all([loadBudgets(), loadCosts(project)]).catch(() => {})
+  if (facet === 'settings' && section === 'costs') {
+    await Promise.all([project.joined ? null : loadBudgets(), loadCosts(project)]).catch(() => {})
+  }
   // Another project or section may have been chosen while the limits were fetched; that render draws it.
   if (ui.project() !== project.id || ui.facet() !== facet || state.section !== section) return
   const { el, draw } = ui
@@ -696,7 +711,7 @@ export async function render () {
       summary.repositories, summary.projectRepositories, overview.everything.filter(r => !r.project_id).map(r => r.id), overview.requests, summary.manager?.device_id,
       budgets.list.filter(b => b.scope === 'project_total').map(b => [b.id, b.scope_key, b.amount, b.per_step, b.buckets.map(x => [x.bucket, x.used, x.held])]),
       costs.projectId === project.id
-        ? [costs.totals.map(t => [t.key, t.attempts, t.usd, t.totalTokens]), costs.plans.map(p => [p.id, p.computer, p.agent, activePlanLimit(p)])]
+        ? [costs.totals.map(t => [t.key, t.attempts, t.usd, t.totalTokens]), costs.plans.map(p => [p.id, p.computer, p.agent, activePlanLimit(p)]), costs.people]
         : null]
   }[facet]
   const signature = facet === 'settings' && section === 'roles' ? [project.id, section, overview.projects.map(p => [p.id, p.name])]

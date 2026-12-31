@@ -347,6 +347,8 @@ export async function createApp ({
       own: 'a share granted by the one-time invitation supplied by the caller', json: true, fields: ['code']
     }, async ({ response, account, body }) =>
       json(response, 200, await projectMembers.acceptInvitation(pool, account, body))),
+    route('GET', '/api/projects/:project/member-usage', { action: 'member' }, async ({ response, account, params }) =>
+      json(response, 200, await projectMembers.memberUsage(pool, account, params.project))),
     route('GET', '/api/projects/:project/shared-tasks', { action: 'member' }, async ({ response, account, params }) =>
       json(response, 200, await projectMembers.sharedTasks(pool, account, params.project))),
     route('GET', '/api/projects/:project/members', { action: 'member' }, async ({ response, account, params }) =>

@@ -33,6 +33,19 @@ export async function createInvitation (pool, accountId, projectId) {
   })
 }
 
+export async function memberUsage (pool, accountId, projectId) {
+  const { rows } = await pool.query(
+    `SELECT a.id, a.name, count(*)::int AS attempts,
+            sum((b.cost->>'usd')::numeric)::float AS usd,
+            count(*) FILTER (WHERE b.cost IS NULL OR b.cost->>'usd' IS NULL)::int AS unpriced
+     FROM project p JOIN task t ON t.shared_project_id = p.id
+     JOIN account a ON a.id = coalesce(t.author_account, t.account_id)
+     JOIN attempt b ON b.task_id = t.id AND b.state = 'finished'
+     WHERE p.id = $1 AND (p.account_id = $2 OR ${MEMBER})
+     GROUP BY a.id ORDER BY a.name, a.id`, [projectId, accountId])
+  return { members: rows }
+}
+
 export async function sharedTasks (pool, accountId, projectId) {
   const { rows } = await pool.query(
     `SELECT t.id, t.number, t.instruction, t.status, t.created_at, a.name AS author,

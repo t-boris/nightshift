@@ -114,5 +114,8 @@ test('a member attaches their clone, runs a task there and shares the named resu
   }, 'the member’s shared result')
   assert.equal(result.author, 'clone-owner')
   assert.match(result.revision, /^[a-f\d]{40}$/)
+  const cost = await withCookie(owner, `projects/${shared}/member-usage`)
+  assert.equal(cost.status, 200)
+  assert.deepEqual(cost.body.members.map(m => [m.name, m.attempts]), [['clone-owner', 1]])
   assert.equal((await withCookie('', `projects/${shared}/shared-tasks`)).status, 401)
 })
