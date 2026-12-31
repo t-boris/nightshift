@@ -1,3 +1,4 @@
+import { labelsOf } from './routing.mjs'
 // What the computers report about their agents, and whether a task can start on one (F15, F16, F26).
 import { HttpError } from './errors.mjs'
 
@@ -44,7 +45,9 @@ export async function reportAgents (pool, deviceId, input) {
         .map(s => ({ name: s.name, description: short(s.description, 140) ?? '', source: ['nightshift', 'user', 'plugin', 'agent'].includes(s.source) ? s.source : 'agent' }))
       : []
   }))
-  await pool.query('UPDATE device SET agents = $2 WHERE id = $1', [deviceId, JSON.stringify(agents)])
+  const labels = labelsOf(input.labels ?? [])
+  await pool.query('UPDATE device SET agents = $2, labels = $3 WHERE id = $1 AND revoked_at IS NULL',
+    [deviceId, JSON.stringify(agents), labels])
 }
 
 const count = (value, max) => Number.isFinite(value) && value >= 0 && value <= max ? Math.round(value) : null

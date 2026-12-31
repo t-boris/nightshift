@@ -92,10 +92,11 @@ async function seed (t) {
   await q(`INSERT INTO pairing_request (id, secret_hash, user_code, name, platform, account_id, expires_at)
     VALUES ($1,$2,$3,'Laptop','darwin',$4, now() + interval '1 hour')`, [id('preq'), `secret-f86${t}`, `F86${t}`.toUpperCase(), owner])
   const { rows: [session] } = await q('SELECT id FROM session WHERE account_id = $1 ORDER BY created_at LIMIT 1', [owner])
+  const { rows: [prrepo] } = await q('SELECT project_repository_id AS id FROM repository WHERE id = $1', [id('repo')])
   return {
     approval: id('appr'), budget: id('bud'), callNotice: id('cn'), candidate: id('cand'), criterion: id('crit'), device: id('dev'),
     discovery: id('disc'), evidence: id('evi'), expense: id('exp'), file: id('file'), item: id('item'), note: id('note'),
-    pairRequest: id('preq'), passage: id('pas'), project: id('prj'), pushSubscription: pushEndpoint, rate: id('rate'),
+    pairRequest: id('preq'), passage: id('pas'), project: id('prj'), projectRepository: prrepo.id, pushSubscription: pushEndpoint, rate: id('rate'),
     repository: id('repo'), run: id('run'), session: session.id, share: id('shr'), source: id('src'),
     subscription: id('sub'), task: id('task'), voice: id('vox'), workflow: id('wf')
   }
@@ -887,4 +888,40 @@ test('М1, repeated query params, mixed id arrays and concurrent pairing confirm
   } finally {
     pool.query = origQuery
   }
+})
+
+test('Gap 10 (F89): every route taking kind repository refuses foreign project_repository ids identically to missing ones', async () => {
+  assert.match(ids.a.projectRepository, /^prrepo_/)
+  assert.match(ids.b.projectRepository, /^prrepo_/)
+  const before = await fingerprint()
+  const wrong = []
+  let probes = 0
+  for (const r of service.app.routes.signedIn) {
+    const refs = refsOf(r)
+    for (const target of refs) {
+      const key = `${r.method} ${r.path} ${target.where} ${target.field}`
+      const contexts = typeof target.declared === 'function' ? CONTEXTS[key] : [{}]
+      for (const context of contexts ?? []) {
+        if (kindOf(target.declared, context) !== 'repository') continue
+        const chosen = {}
+        for (const ref of refs) {
+          const k = kindOf(ref.declared, context)
+          if (k) chosen[`${ref.where}:${ref.field}`] = ids.b[k]
+        }
+        const options = { as: cookie.b, context, bytes: r.path.includes('/chunks/') }
+        const foreign = await send(r, { ...chosen, [`${target.where}:${target.field}`]: ids.a.projectRepository }, options)
+        const missing = await send(r, { ...chosen, [`${target.where}:${target.field}`]: 'prrepo_missing_f89' }, options)
+        probes++
+        const expected = JSON.stringify({ error: refusal('repository') })
+        if (foreign.status !== 404 || foreign.text !== expected || missing.status !== foreign.status || missing.text !== foreign.text) {
+          wrong.push(`${foreign.label}: foreign=${foreign.status} ${foreign.text} missing=${missing.status} ${missing.text}`)
+        }
+      }
+    }
+  }
+  const after = await fingerprint()
+  const changed = Object.keys(before).filter(name => JSON.stringify(before[name]) !== JSON.stringify(after[name]))
+  assert.ok(probes >= 5, `expected >= 5 repository routes probed with prrepo_, got ${probes}`)
+  assert.deepEqual(wrong, [])
+  assert.deepEqual(changed, [])
 })

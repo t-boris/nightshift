@@ -1,3 +1,4 @@
+import { isRepositoryAddress } from '../shared/address.mjs'
 // Task worktrees (F58). The owner's checkout, branch and uncommitted files are never modified.
 import { execFile } from 'node:child_process'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
@@ -14,6 +15,18 @@ const SAFE = ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-
 export async function git (cwd, args) {
   const { stdout } = await run('git', [...SAFE, '-C', cwd, ...args], { maxBuffer: 32 * 1024 * 1024 })
   return stdout.trim()
+}
+
+/** Read the configured origin before local Git URL rewrites, without exposing embedded credentials.
+ * Returns undefined when Git could not be read so a transient error never wipes a known address. */
+export async function gitAddress (path) {
+  try {
+    const address = await git(path, ['config', '--local', '--get', 'remote.origin.url'])
+    return isRepositoryAddress(address) ? address : null
+  } catch (error) {
+    // Exit code 1 means remote.origin.url is absent; anything else is an unreadable/transient failure.
+    return error?.code === 1 ? null : undefined
+  }
 }
 
 /** Resolve a path chosen by the owner to the root of a repository with at least one commit. */
@@ -44,7 +57,7 @@ const readLink = directory => readFileSync(join(directory, '.git'), 'utf8')
  * The worktree for a follow-up: the earlier one when it is still intact, otherwise a new one on the same branch.
  * Only NightShift's own task branches are continued.
  */
-export async function continueWorktree ({ repository, directory, branch, baseCommit, previous }) {
+export async function continueWorktree ({ repository, directory, branch, baseCommit, previous, transferredHead }) {
   if (!/^nightshift\/task-[a-z0-9-]+$/.test(branch) || !/^[0-9a-f]{40,64}$/.test(baseCommit)) {
     throw new Error('The earlier task branch is not one NightShift created')
   }
@@ -54,8 +67,16 @@ export async function continueWorktree ({ repository, directory, branch, baseCom
     if (current !== branch) throw new Error(`The earlier worktree is no longer on ${branch}`)
     return previous
   }
-  await git(repository, ['rev-parse', '--verify', '--end-of-options', `refs/heads/${branch}`])
-  await git(repository, ['worktree', 'add', directory, branch])
+  if (transferredHead) {
+    if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(transferredHead)) throw new Error('Invalid revision of the transferred branch')
+    const local = await branchHead(repository, branch).catch(() => null)
+    if (local && local !== transferredHead) throw new Error('The transferred branch differs from its recorded revision')
+    if (!local) await git(repository, ['worktree', 'add', '-b', branch, directory, transferredHead])
+    else await git(repository, ['worktree', 'add', directory, branch])
+  } else {
+    await git(repository, ['rev-parse', '--verify', '--end-of-options', `refs/heads/${branch}`])
+    await git(repository, ['worktree', 'add', directory, branch])
+  }
   return { directory: realpathSync(directory), branch, baseCommit, link: readLink(directory) }
 }
 

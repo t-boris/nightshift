@@ -99,10 +99,12 @@ export async function listWorkflows (pool, accountId, projectId = null) {
                 FROM workflow w WHERE w.account_id = $1 AND w.removed_at IS NULL AND w.project_id IS NOT DISTINCT FROM $2
                 ORDER BY w.created_at`, [accountId, projectId || null]),
     pool.query(`SELECT r.id, r.number, r.status, r.reason, r.created_at, w.name, v.number AS version,
-                  i.title AS item, r.repository_id, repo.project_id,
+                  i.title AS item, r.repository_id,
+                  CASE WHEN p.id IS NULL THEN repo.project_id ELSE p.project_id END AS project_id,
                   EXISTS (SELECT 1 FROM run_step s WHERE s.run_id = r.id AND s.current AND s.status = 'waiting') AS awaits_owner
                 FROM run r JOIN workflow_version v ON v.id = r.version_id JOIN workflow w ON w.id = v.workflow_id
                 JOIN work_item i ON i.id = r.work_item_id JOIN repository repo ON repo.id = r.repository_id
+                LEFT JOIN project_repository p ON p.id = i.project_repository_id
                 WHERE r.account_id = $1 ORDER BY r.number DESC LIMIT 50`, [accountId])
   ])
   return { workflows: workflows.rows, runs: runs.rows }
@@ -233,7 +235,10 @@ export async function startRun (pool, accountId, requestKey, input = {}) {
     if (!item) throw new HttpError(404, 'Unknown work item')
     if (!['ready', 'implementing'].includes(item.state)) throw new HttpError(409, 'Mark the work item ready first')
     if (workflow.project_id) {
-      const { rows: [folder] } = await db.query('SELECT project_id FROM repository WHERE id = $1', [item.repository_id])
+      const { rows: [folder] } = await db.query(
+        `SELECT CASE WHEN p.id IS NULL THEN r.project_id ELSE p.project_id END AS project_id
+         FROM repository r LEFT JOIN project_repository p ON p.id = $2 WHERE r.id = $1`,
+        [item.repository_id, item.project_repository_id])
       if (folder?.project_id !== workflow.project_id) throw new HttpError(409, 'The work item is not in the project of this workflow')
     }
     const problems = validate(version.definition, await eligibility(db, accountId))
@@ -253,9 +258,10 @@ export async function startRun (pool, accountId, requestKey, input = {}) {
 
 export async function runDetail (pool, accountId, id) {
   const { rows: [run] } = await pool.query(
-    `SELECT r.*, repo.project_id, v.number AS version, v.definition, w.name, i.title AS item, i.number AS item_number
+    `SELECT r.*, CASE WHEN p.id IS NULL THEN repo.project_id ELSE p.project_id END AS project_id, v.number AS version, v.definition, w.name, i.title AS item, i.number AS item_number
      FROM run r JOIN workflow_version v ON v.id = r.version_id JOIN workflow w ON w.id = v.workflow_id
      JOIN work_item i ON i.id = r.work_item_id JOIN repository repo ON repo.id = r.repository_id
+                LEFT JOIN project_repository p ON p.id = i.project_repository_id
      WHERE r.id = $1 AND r.account_id = $2`, [id, accountId])
   if (!run) throw new HttpError(404, 'Unknown run')
   const { rows: steps } = await pool.query(
@@ -435,9 +441,9 @@ async function repair (db, run, steps, failed, failedRow, rows) {
 /** The newest commit of the change made so far in this run. */
 async function changeOf (db, run) {
   const { rows: [change] } = await db.query(
-    `SELECT a.result->>'headCommit' AS head, a.base_commit AS base, t.id AS task_id FROM run_step s
+    `SELECT a.result->>'headCommit' AS head, a.base_commit AS base, t.id AS task_id, t.repository_id FROM run_step s
      JOIN task t ON t.id = s.task_id JOIN attempt a ON a.task_id = t.id AND a.generation = t.generation
-     WHERE s.run_id = $1 AND t.mode = 'change' AND a.result->>'headCommit' IS NOT NULL
+     WHERE s.run_id = $1 AND t.mode = 'change' AND a.result->>'headCommit' ~ '^[0-9a-f]{40}([0-9a-f]{24})?$'
      ORDER BY s.started_at DESC LIMIT 1`, [run.id])
   return change
 }
@@ -454,7 +460,8 @@ async function start (db, run, steps, step, rows) {
   if (step.role === 'implement' && change) {
     const { rows: [task] } = await db.query('SELECT * FROM task WHERE id = $1 FOR UPDATE', [change.task_id])
     await queueAttempt(db, task, {
-      requestKey: `${run.id}-${step.id}`.slice(0, 100), body: step.instruction, mode: 'change', data: {}, by: system('workflow')
+      requestKey: `${run.id}-${step.id}`.slice(0, 100), body: step.instruction, mode: 'change', data: {}, by: system('workflow'),
+      labels: step.labels ?? [], requiredCommit: change.head
     })
     return { status: 'active', taskId: task.id }
   }
@@ -480,7 +487,10 @@ async function start (db, run, steps, step, rows) {
   const mode = step.kind === 'check' ? 'check' : step.role === 'implement' ? 'change' : 'investigate'
   const [agent, ...fallbackAgents] = step.agents ?? []
   const task = await insertTask(db, run.account_id, `${run.id}-${sha256(step.id).slice(0, 12)}-${await iterations(db, run, step)}`, {
-    repositoryId: run.repository_id,
+    repositoryId: change?.repository_id ?? run.repository_id,
+    projectRepository: item.project_repository_id,
+    ...(step.labels?.length ? { routing: { computer: 'any', labels: step.labels } } : {}),
+    requiredCommit: change?.head,
     instruction,
     testCommand: command,
     baseRef: mode === 'change' ? null : change?.head ?? null,

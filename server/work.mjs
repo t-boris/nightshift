@@ -39,7 +39,9 @@ export async function createItem (pool, accountId, input) {
     const inserted = await db.query(
       `INSERT INTO work_item (id, account_id, repository_id, kind, title, description, author_account)
        SELECT $1, $2, r.id, $4, $5, $6, $2 FROM repository r JOIN device d ON d.id = r.device_id
-       WHERE r.id = $3 AND d.account_id = $2 AND r.removed_at IS NULL AND d.revoked_at IS NULL`,
+       WHERE (r.id = $3 OR r.project_repository_id = $3) AND d.account_id = $2
+         AND r.removed_at IS NULL AND d.revoked_at IS NULL
+       ORDER BY r.id LIMIT 1`,
       [id, accountId, repositoryId, kind, title, description])
     if (!inserted.rowCount) throw new HttpError(400, 'The repository is not permitted')
     for (const criterion of criteria) await addCriterion(db, id, criterion, accountId)
@@ -86,8 +88,8 @@ export async function linkTask (pool, accountId, itemId, taskId) {
     const item = await owned(db, accountId, itemId, true)
     const result = await db.query(
       `UPDATE task SET work_item_id = $1, updated_at = now()
-       WHERE id = $2 AND account_id = $3 AND repository_id = $4 AND (work_item_id IS NULL OR work_item_id = $1)`,
-      [itemId, taskId, accountId, item.repository_id])
+       WHERE id = $2 AND account_id = $3 AND CASE WHEN $5::text IS NOT NULL THEN project_repository_id = $5 ELSE repository_id = $4 END AND (work_item_id IS NULL OR work_item_id = $1)`,
+      [itemId, taskId, accountId, item.repository_id, item.project_repository_id])
     if (!result.rowCount) {
       throw new HttpError(409, 'The task is unknown, belongs to another folder or is linked to another item')
     }
@@ -213,6 +215,8 @@ export async function implement (pool, accountId, itemId, requestKey, input) {
       testCommand: input?.testCommand,
       baseRef: input?.baseRef,
       agent: input?.agent,
+      routing: input?.routing,
+      projectRepository: item.project_repository_id,
       workItemId: itemId,
       criteria: criteria.map(c => c.id)
     })
@@ -237,8 +241,12 @@ export async function runCheck (pool, accountId, itemId, requestKey, input) {
     if (!criterion) throw new HttpError(404, 'Unknown criterion')
     if (!criterion.check_command) throw new HttpError(409, 'This criterion declares no check command')
     const revision = optional(input?.revision, 'Revision', 200) ?? await currentRevision(db, itemId)
+    const commit = revision && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(revision) ? revision : null
     return insertTask(db, accountId, requestKey, {
       repositoryId: item.repository_id,
+      projectRepository: item.project_repository_id,
+      ...(item.project_repository_id ? { routing: { computer: 'any', labels: [] } } : {}),
+      requiredCommit: commit,
       instruction: `Check: ${criterion.body}`,
       testCommand: criterion.check_command,
       baseRef: revision,
@@ -253,7 +261,8 @@ export async function runCheck (pool, accountId, itemId, requestKey, input) {
 export async function bugFromEvidence (pool, accountId, evidenceId) {
   return transaction(pool, async db => {
     const { rows: [failure] } = await db.query(
-      `SELECT e.*, w.title, w.repository_id, c.body AS criterion, a.task_id FROM evidence e
+      `SELECT e.*, w.title, w.repository_id, w.project_repository_id, a.repository_id AS attempt_repository_id,
+         c.body AS criterion, a.task_id FROM evidence e
        JOIN work_item w ON w.id = e.work_item_id JOIN criterion c ON c.id = e.criterion_id
        JOIN attempt a ON a.id = e.attempt_id WHERE e.id = $1 AND w.account_id = $2 FOR UPDATE OF e`,
       [evidenceId, accountId])
@@ -262,11 +271,18 @@ export async function bugFromEvidence (pool, accountId, evidenceId) {
     if (failure.outcome !== 'failed') throw new HttpError(409, 'Only a failed check becomes a bug')
     const { rows: [known] } = await db.query('SELECT id FROM work_item WHERE source_evidence = $1', [evidenceId])
     if (known) return { id: known.id, existing: true }
+    const { rows: [anchor] } = await db.query(
+      `SELECT r.id FROM repository r JOIN device d ON d.id = r.device_id
+       WHERE d.account_id = $1 AND r.removed_at IS NULL AND d.revoked_at IS NULL AND r.kind = 'git'
+         AND (($2::text IS NOT NULL AND r.project_repository_id = $2) OR r.id = $3)
+       ORDER BY (r.id = $4) DESC NULLS LAST, (r.id = $3) DESC, r.id LIMIT 1`,
+      [accountId, failure.project_repository_id, failure.repository_id, failure.attempt_repository_id])
     const id = newId('item')
     await db.query(
-      `INSERT INTO work_item (id, account_id, repository_id, kind, title, description, source_evidence, author_account)
-       VALUES ($1,$2,$3,'bug',$4,$5,$6,$2)`,
-      [id, accountId, failure.repository_id, `Failed check: ${failure.criterion}`.slice(0, 200),
+      `INSERT INTO work_item (id, account_id, repository_id, project_repository_id, kind, title, description, source_evidence, author_account)
+       VALUES ($1,$2,$3,$4,'bug',$5,$6,$7,$2)`,
+      [id, accountId, anchor?.id ?? failure.repository_id, failure.project_repository_id,
+        `Failed check: ${failure.criterion}`.slice(0, 200),
         `\`${failure.command}\` exited with code ${failure.exit_code} on ${failure.revision} while checking "${failure.title}".`,
         evidenceId])
     await addCriterion(db, id, { body: failure.criterion, checkCommand: failure.command }, accountId)
@@ -295,7 +311,7 @@ export async function acceptNote (pool, accountId, noteId, input) {
   const answer = optional(input?.answer, 'Answer', 10000)
   return transaction(pool, async db => {
     const { rows: [note] } = await db.query(
-      `SELECT n.*, w.repository_id, w.number AS item_number, w.title FROM work_note n
+      `SELECT n.*, w.repository_id, w.project_repository_id, w.number AS item_number, w.title FROM work_note n
        JOIN work_item w ON w.id = n.work_item_id WHERE n.id = $1 AND w.account_id = $2 FOR UPDATE OF n`,
       [noteId, accountId])
     if (!note) throw new HttpError(404, 'Unknown note')
@@ -315,6 +331,8 @@ export async function acceptNote (pool, accountId, noteId, input) {
       `Accepted on ${decidedAt.toISOString()} for NightShift item ${note.item_number}, "${note.title}".\n`
     const published = await insertTask(db, accountId, `decision-${noteId}`, {
       repositoryId: note.repository_id,
+      projectRepository: note.project_repository_id,
+      ...(note.project_repository_id ? { routing: { computer: 'any', labels: [] } } : {}),
       instruction: `Publish the decision: ${note.body}`.slice(0, 20000),
       mode: 'decision',
       data: { path: `docs/decisions/nightshift-${note.item_number}-${noteId.slice(-8).replace(/[^A-Za-z0-9]/g, '-')}.md`, content },
@@ -327,8 +345,11 @@ export async function acceptNote (pool, accountId, noteId, input) {
 
 export async function listItems (pool, accountId) {
   const { rows } = await pool.query(
-    `SELECT w.id, w.number, w.kind, w.title, w.state, w.repository_id, r.name AS repository, r.project_id
+    `SELECT w.id, w.number, w.kind, w.title, w.state, w.repository_id, w.project_repository_id,
+       coalesce(p.name, r.name) AS repository,
+       CASE WHEN p.id IS NULL THEN r.project_id ELSE p.project_id END AS project_id
      FROM work_item w JOIN repository r ON r.id = w.repository_id
+     LEFT JOIN project_repository p ON p.id = w.project_repository_id
      WHERE w.account_id = $1 ORDER BY w.number DESC LIMIT 200`, [accountId])
   return { items: rows }
 }
@@ -337,7 +358,9 @@ const STATES = ['draft', 'ready', 'implementing', 'checking', 'review', 'done', 
 
 export async function itemDetail (pool, accountId, itemId) {
   const { rows: [item] } = await pool.query(
-    `SELECT w.*, r.project_id FROM work_item w JOIN repository r ON r.id = w.repository_id
+    `SELECT w.*, CASE WHEN p.id IS NULL THEN r.project_id ELSE p.project_id END AS project_id
+     FROM work_item w JOIN repository r ON r.id = w.repository_id
+     LEFT JOIN project_repository p ON p.id = w.project_repository_id
      WHERE w.id = $1 AND w.account_id = $2`, [itemId, accountId])
   if (!item) throw new HttpError(404, 'Unknown work item')
   const proof = await criteriaWithProof(pool, itemId)

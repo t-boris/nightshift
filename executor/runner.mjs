@@ -235,6 +235,7 @@ export class Runner {
         directory,
         branch: earlier.branch,
         baseCommit: earlier.baseCommit,
+        transferredHead: earlier.transferredHead,
         previous: this.journal.invocation(earlier.attempt)?.worktree
       })
       : await createWorktree({

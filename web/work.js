@@ -111,7 +111,8 @@ function noteRow (note) {
 function itemView (item) {
   const { el, act } = ui
   const open = !['done', 'dropped'].includes(item.state)
-  const agents = ui.agentChoices(item.repository_id)
+  const repository = item.project_repository_id ?? item.repository_id
+  const agents = ui.agentChoices(repository)
   return [
     el('h2', {}, `${item.kind} ${item.number}: ${item.title} `, el('span', { class: 'badge' }, item.state)),
     item.description && el('p', { class: 'instruction' }, item.description),
@@ -135,11 +136,14 @@ function itemView (item) {
       form(`implement-${item.id}`, 'Start', [
         field('Agent', el('select', { name: 'agent' }, agents.map(a =>
           el('option', { value: a.id }, a.blocked ? `${a.name} (blocked)` : a.name)))),
+        field('Computer', el('select', { name: 'computer' }, ui.routingChoices(repository))),
+        field('Required labels', el('input', { name: 'labels', maxlength: 800, placeholder: 'os:linux, tool:docker' })),
         field('Test command', el('input', {
           name: 'testCommand', required: true, value: item.criteria.find(c => c.check_command)?.check_command
         })),
         field('Extra instruction (optional)', el('textarea', { name: 'instruction', rows: 2 }))
-      ], async (values, key) => ui.openTask((await post(`/api/items/${item.id}/implement`, values, key)).id))),
+      ], async ({ computer, labels, ...values }, key) => ui.openTask((await post(`/api/items/${item.id}/implement`,
+        { ...values, routing: ui.routingInput(computer, labels) }, key)).id))),
     item.origin?.length > 0 && el('h3', {}, 'Where it came from'),
     item.origin?.length > 0 && el('ul', {}, item.origin.map(line => el('li', {},
       el('strong', {}, line.body), el('small', {}, ` · ${line.kind} from discovery "${line.space}"`),
@@ -167,7 +171,7 @@ export async function renderItems (item) {
   const { el, api, draw } = ui
   const overview = ui.overview()
   const items = overview.within((await api('/api/items')).items)
-  const repositories = overview.repositories
+  const repositories = overview.projectRepositories.filter(r => r.clones.length)
   draw('item-list', [items, selectedItem, repositories.map(r => r.id)], () => {
     $('item-list').replaceChildren(
       el('h2', {}, 'Work items'),
@@ -178,8 +182,8 @@ export async function renderItems (item) {
         el('span', { class: 'badge' }, i.state)))),
       el('h3', {}, 'New item'),
       form('new-item', 'Create', [
-        field('Folder', el('select', { name: 'repositoryId', required: true },
-          repositories.map(r => el('option', { value: r.id }, `${r.name} on ${r.device}`)))),
+        field('Repository', el('select', { name: 'repositoryId', required: true }, repositories.map(r =>
+          el('option', { value: r.id }, r.git_address ? r.git_address.replace(/^https:\/\//, '').replace(/\.git$/, '') : r.name)))),
         field('Kind', el('select', { name: 'kind' }, el('option', {}, 'feature'), el('option', {}, 'bug'))),
         field('Title', el('input', { name: 'title', required: true, maxlength: 200 })),
         field('Description', el('textarea', { name: 'description', rows: 3, maxlength: 20000 })),
@@ -190,7 +194,8 @@ export async function renderItems (item) {
         ui.openObject('item', (await post('/api/items', { ...values, criteria })).id)
       }))
   })
-  draw('item-detail', [item, item && ui.agentChoices(item.repository_id)], () => {
+  const identity = item?.project_repository_id ?? item?.repository_id
+  draw('item-detail', [item, item && ui.agentChoices(identity), item && ui.routingChoices(identity).map(o => o.textContent)], () => {
     $('item-detail').replaceChildren(...(item ? itemView(item) : [el('p', { class: 'hint' }, 'Select a work item.')]))
   })
 }
@@ -254,7 +259,8 @@ export function linkSection (task, items) {
       class: 'plain', onclick: () => ui.openObject('item', linked.id)
     }, `${linked.kind} ${linked.number}: ${linked.title}`))
   }
-  const candidates = items.filter(i => i.repository_id === task.repository_id)
+  const candidates = items.filter(i => i.repository_id === task.repository_id ||
+    (task.project_repository_id && i.project_repository_id === task.project_repository_id))
   if (!candidates.length || task.mode === 'decision') return null
   return form(`link-${task.id}`, 'Link', [field('Link to a work item',
     el('select', { name: 'itemId' }, candidates.map(i => el('option', { value: i.id }, `${i.kind} ${i.number}: ${i.title}`))))],

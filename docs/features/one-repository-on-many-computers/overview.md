@@ -2,7 +2,7 @@
 type: feature
 id: one-repository-on-many-computers
 title: P2.03 · F89 One repository on many computers
-status: backlog
+status: in-review
 owner: Boris Tsekinovsky
 created: 2026-12-30
 provenance: "Created by an AI agent through MarkView from Second-wave review 2026-12-30: a repository row belongs to one device and has no remote address; server/scheduler.mjs offers a task only to that device; a work item is bound to that row"
@@ -21,6 +21,7 @@ understanding:
 schema: 1
 ui_change: yes
 priority: critical
+updated: 2026-12-31
 ---
 
 # P2.03 · F89 One repository on many computers
@@ -42,3 +43,7 @@ priority: critical
 ## Problem
 
 ## Scope
+
+## Preview
+
+[Open the HTML preview](preview/index.html)

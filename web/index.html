@@ -134,6 +134,9 @@
           <code>npm run executor -- repo add /path/to/repo</code></p>
         <form id="task-form">
           <label>Repository <select id="repository" required></select></label>
+          <label>Computer <select id="task-computer"><option value="">Any of my computers that fits</option></select></label>
+          <label>Required labels <input id="task-labels" maxlength="800" placeholder="os:linux, tool:docker" aria-describedby="task-label-help"></label>
+          <p class="hint" id="task-label-help">Optional. Separate labels with commas. Examples: os:linux, cpu:arm64, tool:docker.</p>
           <label>Agent <select id="agent" required></select></label>
           <p id="agent-note" class="note" hidden></p>
           <label>Task <textarea id="instruction" rows="4" required maxlength="20000"></textarea></label>

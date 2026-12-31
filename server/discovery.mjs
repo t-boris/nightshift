@@ -354,7 +354,9 @@ export async function promote (pool, accountId, spaceId, input) {
     const inserted = await db.query(
       `INSERT INTO work_item (id, account_id, repository_id, kind, title, description, author_account)
        SELECT $1, $2, r.id, $4, $5, '', $2 FROM repository r JOIN device d ON d.id = r.device_id
-       WHERE r.id = $3 AND d.account_id = $2 AND r.removed_at IS NULL AND d.revoked_at IS NULL`,
+       WHERE (r.id = $3 OR r.project_repository_id = $3) AND d.account_id = $2
+         AND r.removed_at IS NULL AND d.revoked_at IS NULL
+       ORDER BY r.id LIMIT 1`,
       [id, accountId, String(input?.repositoryId ?? ''), kind, title])
     if (!inserted.rowCount) throw new HttpError(400, 'The repository is not permitted')
     let position = 0

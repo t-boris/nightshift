@@ -111,9 +111,16 @@ export async function remove (pool, accountId, id) {
 export async function assign (pool, accountId, repositoryId, input) {
   const projectId = await ownedProject(pool, accountId, input?.projectId)
   return transaction(pool, async db => {
-    const done = await db.query(
-      `UPDATE repository r SET project_id = $3 FROM device d
-       WHERE r.id = $1 AND d.id = r.device_id AND d.account_id = $2`, [repositoryId, accountId, projectId])
+    const { rows: [logical] } = await db.query(
+      'SELECT id FROM project_repository WHERE id = $1 AND account_id = $2', [repositoryId, accountId])
+    const done = logical
+      ? await db.query(
+        `UPDATE repository r SET project_id = $3 FROM device d
+         WHERE r.project_repository_id = $1 AND r.removed_at IS NULL AND d.id = r.device_id AND d.account_id = $2 AND d.revoked_at IS NULL`,
+        [repositoryId, accountId, projectId])
+      : await db.query(
+        `UPDATE repository r SET project_id = $3 FROM device d
+         WHERE r.id = $1 AND d.id = r.device_id AND d.account_id = $2`, [repositoryId, accountId, projectId])
     if (!done.rowCount) throw new HttpError(404, 'Unknown repository')
     await record(db, { owner: accountId, by: person(accountId), subject: 'repository', id: repositoryId, action: 'project', detail: { projectId } })
     return { projectId }

@@ -457,14 +457,22 @@ test('З2, З5 & М2: every person and computer change records its author and hi
   // 8. Refresh, CI, repository-request, dismiss agents, executor repo remove, device revoke & additional atomicity rollbacks.
   const rfTask = await service.submit('z2-refresh-task', { repositoryId, instruction: 'amend refresh', testCommand: 'true' })
   await ended(rfTask.body.id)
-  // Simulate moved base & CI config on repository to test refresh and ci authorship atomically.
-  await pool.query(`UPDATE repository SET head_commit = 'deadbeefdeadbeefdeadbeefdeadbeefdeadbeef',
-    ci = '{"repository":"o/r","required":["test"],"rerun":true}'::jsonb WHERE id = $1`, [repositoryId])
-  assert.equal((await post(`tasks/${rfTask.body.id}/ci`, { rerun: true })).status, 200)
-  await pool.query(`UPDATE task SET status = 'succeeded' WHERE id = $1`, [rfTask.body.id])
-  assert.equal((await post(`tasks/${rfTask.body.id}/refresh`, {})).status, 200)
-  await pool.query(`UPDATE task SET status = 'cancelled' WHERE id = $1`, [rfTask.body.id])
-  await pool.query(`UPDATE repository SET ci = NULL WHERE id = $1`, [repositoryId])
+  // Inspect who queued each operation before any executor can dispatch it or replace the simulated branch head.
+  await executor.stop()
+  try {
+    await until(async () => !(await service.overview()).devices.find(d => d.id === deviceId).online, 'the executor to disconnect')
+    await pool.query(`UPDATE repository SET head_commit = 'deadbeefdeadbeefdeadbeefdeadbeefdeadbeef',
+      ci = '{"repository":"o/r","required":["test"],"rerun":true}'::jsonb WHERE id = $1`, [repositoryId])
+    const ci = await post(`tasks/${rfTask.body.id}/ci`, { rerun: true })
+    assert.equal(ci.status, 200, JSON.stringify(ci.body))
+    await pool.query(`UPDATE task SET status = 'succeeded' WHERE id = $1`, [rfTask.body.id])
+    const refreshed = await post(`tasks/${rfTask.body.id}/refresh`, {})
+    assert.equal(refreshed.status, 200, JSON.stringify(refreshed.body))
+    await pool.query(`UPDATE task SET status = 'cancelled' WHERE id = $1`, [rfTask.body.id])
+    await pool.query(`UPDATE repository SET ci = NULL WHERE id = $1`, [repositoryId])
+  } finally {
+    executor.start()
+  }
   assert.deepEqual((await history('task', rfTask.body.id)).body.changes.map(c => c.action), ['create', 'ci', 'refresh'])
   const ciRefreshMsgs = (await pool.query(`SELECT mode, author_account FROM task_message WHERE task_id = $1 ORDER BY created_at`, [rfTask.body.id])).rows
   assert.deepEqual(ciRefreshMsgs, [{ mode: 'ci', author_account: account.owner }, { mode: 'refresh', author_account: account.owner }])

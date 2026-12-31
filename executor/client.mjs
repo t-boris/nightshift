@@ -3,10 +3,11 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { EXCHANGE_FRAMES_MAX, CHANNEL_PATH, CLOSE_REVOKED, PROTOCOL_VERSION, assertSafeSite, sha256 } from '../shared/protocol.mjs'
+import { repositoryAddress } from '../shared/address.mjs'
 import { blockReason } from '../shared/agents.mjs'
 import { processAnalysis } from './analysis.mjs'
-import { capabilities } from './capabilities.mjs'
-import { branchHead } from './git.mjs'
+import { capabilities, computerLabels } from './capabilities.mjs'
+import { branchHead, git, gitAddress } from './git.mjs'
 import { syncCallFiles } from './callfiles.mjs'
 import { CallWatcher } from './callwatch.mjs'
 import { processRecordings, speechReadiness } from './recordings.mjs'
@@ -114,10 +115,11 @@ export class ExecutorClient {
   async #reportAgents ({ always = false } = {}) {
     this.#agents = await capabilities(this.home)
     const agents = this.#agents.map(({ command, controls, ...rest }) => rest)
-    const report = JSON.stringify(agents)
+    const labels = computerLabels(agents)
+    const report = JSON.stringify({ agents, labels })
     if (!always && report === this.#reportedAgents) return
     await callService(this.pairing.site, '/api/executor/agents',
-      { method: 'PUT', credential: this.pairing.credential, body: { agents } })
+      { method: 'PUT', credential: this.pairing.credential, body: { agents, labels } })
     this.#reportedAgents = report
   }
 
@@ -488,7 +490,7 @@ export class ExecutorClient {
             ci: repository.ci ?? null,
             ...(repository.concierge
               ? { kind: 'concierge' }
-              : { headCommit: await branchHead(repository.path, repository.branch).catch(() => null) })
+              : { gitAddress: await gitAddress(repository.path), headCommit: await branchHead(repository.path, repository.branch).catch(() => null) })
           }
         })
       } catch (error) {
@@ -713,6 +715,15 @@ export class ExecutorClient {
       .find(r => repositoryId(this.pairing.deviceId, r.path) === invocation.command.repository)
     // The local list is the authority on what may be touched. Paths sent by the service are never used.
     if (!repository) return this.#decline(invocation, 'failed', 'This computer does not permit that repository')
+    const { gitAddress: expectedAddress, requiredCommit } = invocation.command
+    if (expectedAddress && repositoryAddress(await gitAddress(repository.path)) !== expectedAddress) {
+      await this.#syncRepositories().catch(() => {})
+      return this.#decline(invocation, 'failed', 'The clone now has a different Git address')
+    }
+    if (requiredCommit && (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(requiredCommit) ||
+        await git(repository.path, ['cat-file', '-t', requiredCommit]).catch(() => null) !== 'commit')) {
+      return this.#decline(invocation, 'failed', 'The exact revision is no longer available in this clone')
+    }
 
     // Checked here as well: the program may have changed since the service was told about it.
     const agentId = invocation.command.agent ?? 'codex'
