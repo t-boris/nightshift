@@ -295,16 +295,16 @@ function runView (run) {
   const steps = run.definition.steps
   const current = Object.fromEntries(run.steps.filter(s => s.current).map(s => [s.step_id, s]))
   const stepOf = id => steps.find(s => s.id === id)
-  return [
-    el('h2', {}, `Run ${run.number}: ${run.name} v${run.version} `, el('span', { class: `badge ${run.status}` }, run.status)),
-    el('p', {}, `Work item ${run.item_number}: ${run.item}`),
-    run.reason && el('p', { class: 'note' }, run.reason),
-    graph(steps, Object.fromEntries(Object.entries(current).map(([id, s]) => [id, s.status]))),
-    run.status === 'running' && el('button', { class: 'plain danger', onclick: () => act(() => send(`/api/runs/${run.id}/stop`)) }, 'Stop the run'),
-    el('ul', { class: 'steps' }, run.steps.map(s => el('li', { class: s.current ? '' : 'stale' },
+  const displayedStatus = step => step.status === 'active' && step.task_status === 'waiting' ? 'waiting' : step.status
+  const renderStep = s => {
+    const status = displayedStatus(s)
+    const info = [s.agent && ui.agentName(s.agent), s.computer,
+      s.tokens && `${Number(s.tokens).toLocaleString()} tokens`, s.usd && dollars(Number(s.usd))].filter(Boolean)
+    return el('li', { class: s.current ? '' : 'stale' },
       el('div', {}, el('strong', {}, stepOf(s.step_id).name), s.iteration > 1 && ` · round ${s.iteration}`, !s.current && ' · replaced', ' ',
-        el('span', { class: `badge ${s.status === 'passed' ? 'succeeded' : s.status === 'failed' ? 'failed' : 'waiting'}` }, s.status)),
-      s.task_id && el('small', { class: 'block' }, [s.agent ?? '—', s.computer, s.tokens && `${Number(s.tokens).toLocaleString()} tokens`, s.usd && dollars(Number(s.usd)), s.status === 'active' && s.task_status, s.status === 'active' && s.status_reason].filter(Boolean).join(' · ')),
+        el('span', { class: `badge ${status === 'passed' ? 'succeeded' : status === 'failed' ? 'failed' : 'waiting'}` }, status)),
+      info.length > 0 && el('small', { class: 'block' }, info.join(' · ')),
+      s.status === 'active' && s.status_reason && el('p', { class: 'note', role: 'status' }, s.status_reason),
       launchDetails(el, s.launch),
       s.task_id && el('div', { class: 'actions' },
         el('button', { class: 'plain', onclick: () => ui.openTask(s.task_id) }, s.questions ? `Task #${s.task_number}: answer ${s.questions} question` : `Watch task #${s.task_number}`)),
@@ -312,7 +312,15 @@ function runView (run) {
       s.output && el('details', {}, el('summary', {}, 'Result'), el('pre', {}, s.output)),
       s.current && s.status === 'waiting' && el('div', { class: 'actions' },
         el('button', { onclick: () => act(() => send(`/api/runs/${run.id}/steps/${s.step_id}`, { approve: true })) }, 'Approve'),
-        el('button', { class: 'plain danger', onclick: () => act(() => send(`/api/runs/${run.id}/steps/${s.step_id}`, { approve: false })) }, 'Refuse')))))
+        el('button', { class: 'plain danger', onclick: () => act(() => send(`/api/runs/${run.id}/steps/${s.step_id}`, { approve: false })) }, 'Refuse')))
+  }
+  return [
+    el('h2', {}, `Run ${run.number}: ${run.name} v${run.version} `, el('span', { class: `badge ${run.status}` }, run.status)),
+    el('p', {}, `Work item ${run.item_number}: ${run.item}`),
+    run.reason && el('p', { class: 'note' }, run.reason),
+    graph(steps, Object.fromEntries(Object.entries(current).map(([id, s]) => [id, displayedStatus(s)]))),
+    run.status === 'running' && el('button', { class: 'plain danger', onclick: () => act(() => send(`/api/runs/${run.id}/stop`)) }, 'Stop the run'),
+    el('ul', { class: 'steps' }, run.steps.map(renderStep))
   ].filter(Boolean)
 }
 
