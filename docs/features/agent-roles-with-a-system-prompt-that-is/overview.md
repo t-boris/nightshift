@@ -2,7 +2,7 @@
 type: feature
 id: agent-roles-with-a-system-prompt-that-is
 title: P2.05 · F115 Agent roles with prompts that are seen and edited in Settings
-status: in-progress
+status: in-review
 owner: Boris Tsekinovsky
 created: 2026-12-30
 provenance: "Created by an AI agent through MarkView from Owner's message of 2026-12-30: roles of agents (supervisor, project manager, UI designer, staff engineer, coder, tester) with system prompts visible and editable in Settings"
