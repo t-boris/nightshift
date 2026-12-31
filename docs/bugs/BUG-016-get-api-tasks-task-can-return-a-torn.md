@@ -2,7 +2,7 @@
 type: bug
 id: BUG-016
 title: GET /api/tasks/:task can return a torn read of task.status and attempt.result
-status: in-review
+status: done
 severity: medium
 reporter: Boris Tsekinovsky
 created: 2026-12-31

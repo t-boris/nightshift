@@ -2,7 +2,7 @@
 type: feature
 id: f33-activity-tabs-and-project-selection
 title: P2.02 · F33 Addresses and tabs for every screen
-status: in-review
+status: done
 owner: Boris Tsekinovsky
 created: 2026-12-29
 provenance: Created by an AI agent through MarkView from NS-02A · NS-02B · V01 · docs/architecture/orders.md
