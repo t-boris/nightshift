@@ -20,6 +20,8 @@ ALTER TABLE task ADD COLUMN project_repository_id text REFERENCES project_reposi
   ADD COLUMN routing_request jsonb;
 ALTER TABLE attempt ADD COLUMN repository_id text REFERENCES repository(id);
 ALTER TABLE device ADD COLUMN labels text[] NOT NULL DEFAULT '{}';
+CREATE INDEX attempt_repository_revision ON attempt (repository_id, (result->>'headCommit'))
+WHERE repository_id IS NOT NULL AND result IS NOT NULL;
 
 -- GitHub's HTTPS and SSH forms address the same path. Keep other servers' transport,
 -- account and port, since those may identify different repositories.

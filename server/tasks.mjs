@@ -5,7 +5,7 @@ import { computer, person, record } from './activity.mjs'
 import { HttpError } from './errors.mjs'
 import { assessRisk } from './risk.mjs'
 import { lockDevice, PRIORITIES } from './scheduler.mjs'
-import { moveOptions, routingOf } from './routing.mjs'
+import { automaticWait, moveOptions, routingOf } from './routing.mjs'
 import { conciergeMode } from './agents.mjs'
 
 const text = (value, name, max) => {
@@ -487,7 +487,7 @@ export async function addRepository (pool, deviceId, input) {
     if (!device || device.revoked_at) throw new HttpError(403, 'This device has been revoked')
     const { rows: [prev] } = await db.query(
       `SELECT r.device_id, r.removed_at, d.account_id FROM repository r JOIN device d ON d.id = r.device_id
-       WHERE r.id = $1 FOR UPDATE OF r`, [id])
+       WHERE r.id = $1 FOR NO KEY UPDATE OF r`, [id])
     const result = await db.query(
       `INSERT INTO repository (id, device_id, name, path, default_branch, destinations, head_commit, ci, kind, git_address)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,project_git_address($10))
@@ -687,6 +687,7 @@ export async function taskDetailOn (db, accountId, taskId) {
     `SELECT d.id, d.name, coalesce(d.connected_until > now(), false) AND d.revoked_at IS NULL AS online, d.last_seen_at
      FROM repository r JOIN device d ON d.id = r.device_id WHERE r.id = $1`, [task.repository_id])
   const options = attempts.rows.some(a => a.launch_granted_at) ? [] : await moveOptions(db, task, computer)
+  task.status_reason = await automaticWait(db, task)
   delete task.account_id
   const change = attempts.rows.findLast(a => (a.mode === 'change' || a.mode === 'refresh') && a.result?.headCommit)
   return {

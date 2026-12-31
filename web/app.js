@@ -608,10 +608,16 @@ function moveOffer (task) {
     el('h3', {}, 'Move this task'),
     el('p', { class: 'hint' }, 'Choose another computer that has a matching clone.'),
     el('div', { class: 'actions' }, task.moveOptions.map(target =>
-      el('button', { type: 'button', class: 'plain', onclick: () => act(async () => {
-        await api(`/api/tasks/${task.id}/move`, { method: 'POST', body: { device: target.id } })
-        alertLine(`Task moved to ${target.name}`)
-      }) }, `Move to ${target.name}`))))
+      el('button', { type: 'button', class: 'plain', onclick: async event => {
+        const button = event.currentTarget
+        button.disabled = true
+        await act(async () => {
+          await api(`/api/tasks/${task.id}/move`, { method: 'POST', body: { device: target.id } })
+          alertLine(`Task moved to ${target.name}`)
+        })
+        if (button.isConnected) button.disabled = false
+        else $('detail').querySelector('h2')?.focus({ preventScroll: true })
+      } }, `Move to ${target.name}`))))
 }
 
 function resend (task) {
@@ -687,7 +693,7 @@ function renderTask (task, items) {
     const pending = task.approvals.filter(a => a.status === 'pending')
     $('detail').replaceChildren(
       el('button', { class: 'plain', onclick: () => select(null) }, icon('chevron-left', 14), ' Running now'),
-      el('h2', {}, `Task #${task.number} `, el('span', { class: `badge ${task.status}` }, task.status)),
+      el('h2', { tabindex: '-1' }, `Task #${task.number} `, el('span', { class: `badge ${task.status}` }, task.status)),
       el('p', { class: 'instruction' }, task.instruction),
       el('p', {}, `${task.repository} · `, task.test_command
         ? ['test: ', el('code', {}, task.test_command)]

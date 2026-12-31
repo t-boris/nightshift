@@ -443,7 +443,7 @@ async function changeOf (db, run) {
   const { rows: [change] } = await db.query(
     `SELECT a.result->>'headCommit' AS head, a.base_commit AS base, t.id AS task_id, t.repository_id FROM run_step s
      JOIN task t ON t.id = s.task_id JOIN attempt a ON a.task_id = t.id AND a.generation = t.generation
-     WHERE s.run_id = $1 AND t.mode = 'change' AND a.result->>'headCommit' IS NOT NULL
+     WHERE s.run_id = $1 AND t.mode = 'change' AND a.result->>'headCommit' ~ '^[0-9a-f]{40}([0-9a-f]{24})?$'
      ORDER BY s.started_at DESC LIMIT 1`, [run.id])
   return change
 }

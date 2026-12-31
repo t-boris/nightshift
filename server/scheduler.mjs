@@ -1,6 +1,7 @@
 // Which waiting task a computer takes next, with which agent, and why (F19, F21).
 import { blockReason } from '../shared/agents.mjs'
 import { reserve } from './budget.mjs'
+import { revisionOnClone } from './routing.mjs'
 
 export const PRIORITIES = ['normal', 'high', 'urgent']
 const AGENT_MODES = ['change', 'investigate', 'concierge']
@@ -37,16 +38,14 @@ export async function nextEligible (db, device, attemptId) {
     `SELECT t.*, r.destinations, r.name AS repository_name, r.id AS clone_id, r.git_address,
        -- A project manager works at the computer's desk, and still counts as work of the project it manages.
        coalesce(r.project_id, t.data->'manager'->>'project') AS project_id,
-       (t.required_commit IS NULL OR t.required_commit = r.head_commit OR EXISTS (
-         SELECT 1 FROM attempt a WHERE a.repository_id = r.id AND a.result->>'headCommit' = t.required_commit
-       )) AS has_commit,
+       (t.required_commit IS NULL OR ${revisionOnClone('t.required_commit')}) AS has_commit,
        (SELECT mode FROM task_message m WHERE m.task_id = t.id ORDER BY m.created_at DESC, m.id DESC LIMIT 1) AS queued_mode
      FROM task t
      CROSS JOIN LATERAL (
        SELECT r.* FROM repository r
        WHERE r.device_id = $1 AND r.removed_at IS NULL AND
          CASE WHEN t.routing = 'any' THEN r.kind = 'git' AND r.project_repository_id = t.project_repository_id
-           ELSE r.id = t.repository_id END
+           ELSE r.id = t.repository_id AND (t.routing IS NULL OR r.project_repository_id = t.project_repository_id) END
        ORDER BY (r.id = t.repository_id) DESC, r.id LIMIT 1
      ) r
      WHERE t.status = 'waiting' AND t.account_id = $2 AND (t.routing IS DISTINCT FROM 'any' OR $3)
@@ -62,15 +61,15 @@ export async function nextEligible (db, device, attemptId) {
     // The concierge answers its owner whatever the hours and the slots. A pause still stops it.
     const held = mode === 'concierge' ? (device.paused || !device.accepting_work ? closedReason(device) : null) : closed
     if (held) {
-      await waiting(db, task, held)
+      if (task.routing !== 'any') await waiting(db, task, held)
       continue
     }
     if (task.required_labels.some(label => !device.labels.includes(label))) {
-      await waiting(db, task, `Waiting for required labels: ${task.required_labels.join(', ')}`)
+      if (task.routing !== 'any') await waiting(db, task, `Waiting for required labels: ${task.required_labels.join(', ')}`)
       continue
     }
     if (!task.has_commit) {
-      await waiting(db, task, `Waiting for a matching clone that has commit ${task.required_commit.slice(0, 12)}`)
+      if (task.routing !== 'any') await waiting(db, task, `Waiting for a matching clone that has commit ${task.required_commit.slice(0, 12)}`)
       continue
     }
     let agent = task.agent

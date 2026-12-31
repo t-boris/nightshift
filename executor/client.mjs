@@ -719,7 +719,8 @@ export class ExecutorClient {
     if (expectedAddress && repositoryAddress(await gitAddress(repository.path)) !== expectedAddress) {
       return this.#decline(invocation, 'failed', 'The clone now has a different Git address')
     }
-    if (requiredCommit && await git(repository.path, ['cat-file', '-t', requiredCommit]).catch(() => null) !== 'commit') {
+    if (requiredCommit && (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(requiredCommit) ||
+        await git(repository.path, ['cat-file', '-t', requiredCommit]).catch(() => null) !== 'commit')) {
       return this.#decline(invocation, 'failed', 'The exact revision is no longer available in this clone')
     }
 
