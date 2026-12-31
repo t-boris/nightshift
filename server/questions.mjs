@@ -17,11 +17,20 @@ export async function open (pool, accountId) {
        WHERE k.account_id = $1 AND a.status = 'pending' AND p.state = 'open' AND d.revoked_at IS NULL
        ORDER BY a.created_at`, [accountId, waitSeconds()]),
     pool.query(
-      `SELECT s.run_id, s.step_id, r.number AS run_number, i.title AS item
+      `SELECT s.run_id, s.step_id, r.number AS run_number, i.title AS item, repo.project_id
        FROM run_step s JOIN run r ON r.id = s.run_id JOIN work_item i ON i.id = r.work_item_id
+       JOIN repository repo ON repo.id = r.repository_id
        WHERE r.account_id = $1 AND r.status = 'running' AND s.current AND s.status = 'waiting'
        ORDER BY s.started_at`, [accountId]),
     asking(pool, accountId)
   ])
+  // The browser and the push worker use the same destination, including when
+  // the notification outlives the question. A call notice precedes the call itself.
+  const base = row => row.project_id ? '#/projects/' + row.project_id : '#'
+  for (const q of asked.rows) q.address = q.mode === 'concierge'
+    ? '#/computers/' + q.device_id + '/' + q.task_id
+    : base(q) + '/tasks/' + q.task_id
+  for (const g of gates.rows) g.address = base(g) + '/flows/run/' + g.run_id
+  for (const c of calls) c.address = '#/inbox/' + c.id
   return { questions: asked.rows, gates: gates.rows, calls }
 }

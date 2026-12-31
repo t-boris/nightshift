@@ -4,7 +4,6 @@ import { field, form, dollars } from './work.js'
 
 const $ = id => document.getElementById(id)
 let ui = null
-let selected = { workflow: null, run: null }
 // The workflow whose steps are being edited, and the step that is open in the editor ('new' for one to be added).
 let editMode = null
 let editing = null
@@ -12,8 +11,7 @@ let editing = null
 let armed = { id: null, at: 0 }
 
 export function setup (helpers) { ui = helpers }
-export function openRun (id) { selected = { workflow: null, run: id }; editMode = null; editing = null }
-export function reset () { selected = { workflow: null, run: null }; editMode = null; editing = null; armed = { id: null, at: 0 } }
+export function reset () { editMode = null; editing = null; armed = { id: null, at: 0 } }
 
 const newKey = () => crypto.randomUUID()
 const send = (path, body = {}, method = 'POST', key) => ui.api(path,
@@ -195,7 +193,8 @@ function workflowHead (workflow) {
         armed = { id: null, at: 0 }
         act(async () => {
           await send(`/api/workflows/${workflow.id}`, undefined, 'DELETE')
-          selected = { workflow: null, run: null }
+          ui.forget('workflow', workflow.id)
+          ui.openObject('workflow', null)
           editMode = null
           editing = null
         })
@@ -234,7 +233,7 @@ function runPanel (workflow, items) {
         field('Work item', el('select', { name: 'workItemId' }, ready.map(i => el('option', { value: i.id }, `${i.kind} ${i.number}: ${i.title}`)))),
         field('Priority', el('select', { name: 'priority' }, ['normal', 'high', 'urgent'].map(p => el('option', {}, p))))
       ], async (values, key) => {
-        selected = { workflow: null, run: (await send('/api/runs', { workflowId: workflow.id, ...values }, 'POST', key)).id }
+        ui.openObject('run', (await send('/api/runs', { workflowId: workflow.id, ...values }, 'POST', key)).id)
       })
       : el('div', { class: 'note' },
         el('p', {}, drafts
@@ -313,7 +312,7 @@ function importer (projectId) {
         throw new Error('That file is not a NightShift workflow: it is not JSON.')
       }
       const { id } = await send('/api/workflows/import', { document, projectId: projectId || undefined })
-      selected = { workflow: id, run: null }
+      ui.openObject('workflow', id)
       editMode = null
       editing = null
     })
@@ -322,7 +321,8 @@ function importer (projectId) {
     el('button', { type: 'button', class: 'plain', title: 'Add a workflow that was exported from NightShift', onclick: () => input.click() }, icon('upload', 14), ' Import a file'), input)
 }
 
-export async function renderFlows () {
+export async function renderFlows ({ kind, id, detail }) {
+  const selected = { [kind]: id }
   const { el, api, draw } = ui
   const overview = ui.overview()
   const inProject = Boolean(overview.project)
@@ -337,14 +337,14 @@ export async function renderFlows () {
   const stateOf = w => w.unpublished ? 'unpublished' : w.version ? `v${w.version}` : 'draft'
   draw('flow-list', [workflows, library, shown, selected, inProject], () => {
     const row = (kind, id, text, badge) => el('li', { class: selected[kind] === id ? 'selected' : '' },
-      el('button', { class: 'plain', onclick: () => { selected = { workflow: null, run: null, [kind]: id }; editMode = null; editing = null; ui.refresh() } }, text),
+      el('button', { class: 'plain', onclick: () => ui.openObject(kind, id) }, text),
       badge && el('span', { class: 'badge' }, badge))
     const fromLibrary = inProject && library.length > 0
       ? el('select', { 'aria-label': 'Add a workflow from the library' }, el('option', { value: '' }, 'Add from the library…'), library.map(w => el('option', { value: w.id }, `${w.name} (${stateOf(w)})`)))
       : null
     fromLibrary?.addEventListener('change', () => fromLibrary.value && ui.act(async () => {
       const { id } = await send(`/api/workflows/${fromLibrary.value}/copy`, { projectId: overview.project })
-      selected = { workflow: id, run: null }
+      ui.openObject('workflow', id)
       editMode = null
       editing = null
     }))
@@ -364,17 +364,10 @@ export async function renderFlows () {
         field('Start from', el('select', { name: 'from' }, el('option', { value: 'example' }, 'plan, implement, test, review, two approvals'), el('option', { value: 'empty' }, 'empty')))
       ], async ({ name, from }) => {
         const { id } = await send('/api/workflows', { name, definition: from === 'example' ? EXAMPLE : { steps: [] } })
-        selected = { workflow: id, run: null }
+        ui.openObject('workflow', id)
       }),
       importer(inProject ? overview.project : null)].filter(Boolean))
   })
-  // A workflow or a run that is gone (deleted, or of another project) is not asked for again.
-  const detail = await (selected.run ? api(`/api/runs/${selected.run}`) : selected.workflow ? api(`/api/workflows/${selected.workflow}`) : Promise.resolve(null))
-    .catch(error => {
-      if (error.status !== 404) throw error
-      selected = { workflow: null, run: null }
-      return null
-    })
   draw('flow-detail', [detail, editMode, editing, armed.id, inProject, overview.projects.map(p => p.id), selected.workflow && items.map(i => [i.id, i.state])], () => {
     $('flow-detail').replaceChildren(...(!detail ? [el('p', { class: 'hint' }, inProject ? 'Select a run, or a workflow of the project.' : 'Select a workflow.')]
       : selected.run ? runView(detail) : workflowView(detail, { items, inProject, projects: overview.projects })))

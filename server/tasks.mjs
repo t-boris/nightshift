@@ -1,6 +1,6 @@
 // Owner operations on tasks (F08, F55), approvals (F25), repositories (F58) and revocation (F12).
 import { canonical, newId, sha256 } from '../shared/protocol.mjs'
-import { transaction } from './db.mjs'
+import { readSnapshot, transaction } from './db.mjs'
 import { computer, person, record } from './activity.mjs'
 import { HttpError } from './errors.mjs'
 import { assessRisk } from './risk.mjs'
@@ -514,7 +514,7 @@ export async function overview (pool, accountId) {
                 WHERE d.account_id = $1 AND r.removed_at IS NULL AND d.revoked_at IS NULL AND r.kind = 'git'
                 ORDER BY r.name, d.name`, [accountId]),
     pool.query(`SELECT t.id, t.number, t.instruction, t.status, t.status_reason, t.priority, t.created_at,
-                  r.name AS repository, t.repository_id,
+                  r.name AS repository, r.project_id, t.repository_id,
                   (SELECT count(*)::int FROM approval a JOIN attempt p ON p.id = a.attempt_id
                    WHERE p.task_id = t.id AND a.status = 'pending' AND a.routed_to IS NULL) AS pending_approvals
                 FROM task t JOIN repository r ON r.id = t.repository_id
@@ -609,7 +609,7 @@ export async function taskDetailOn (db, accountId, taskId) {
     `SELECT t.id, t.number, t.request_key, t.instruction, t.test_command, t.base_ref, t.status, t.status_reason,
             t.created_at, t.updated_at, t.cancel_requested_at, t.repository_id, t.agent, t.mode, t.work_item_id,
             t.criteria, t.priority, t.fallback_agents, t.integrated_commit, t.integrated_at, r.name AS repository, r.path, r.default_branch,
-            r.head_commit, r.ci
+            r.head_commit, r.ci, r.project_id
      FROM task t JOIN repository r ON r.id = t.repository_id WHERE t.id = $1 AND t.account_id = $2`,
     [taskId, accountId])
   if (!task) throw new HttpError(404, 'Unknown task')
@@ -627,58 +627,7 @@ export async function taskDetailOn (db, accountId, taskId) {
   const reviews = await db.query(`SELECT id, attempt_id, head_commit, base_commit, verdict, note, risk, reviewer_account, created_at FROM review
                 WHERE task_id = $1 ORDER BY created_at`, [taskId])
   const { rows: [computer] } = await db.query(
-    `SELECT d.name, coalesce(d.connected_until > now(), false) AND d.revoked_at IS NULL AS online, d.last_seen_at
-     FROM repository r JOIN device d ON d.id = r.device_id WHERE r.id = $1`, [task.repository_id])
-  const change = attempts.rows.findLast(a => (a.mode === 'change' || a.mode === 'refresh') && a.result?.headCommit)
-  return {
-    ...task,
-    computer,
-    attempts: attempts.rows,
-    approvals: approvals.rows,
-    events: events.rows,
-    messages: messages.rows,
-    reviews: reviews.rows,
-    change: change && task.mode === 'change'
-      ? {
-          attemptId: change.id,
-          head: change.result.headCommit,
-          base: change.base_commit,
-          baseMoved: !task.integrated_commit && task.head_commit !== null && task.head_commit !== change.base_commit,
-          risk: assessRisk(change.result),
-          ci: latestCi(attempts.rows, change.result.headCommit)
-        }
-      : null
-  }
-}
-
-export async function taskDetail (pool, accountId, taskId) {
-  const { rows: [task] } = await pool.query(
-    `SELECT t.id, t.number, t.request_key, t.instruction, t.test_command, t.base_ref, t.status, t.status_reason,
-            t.created_at, t.updated_at, t.cancel_requested_at, t.repository_id, t.agent, t.mode, t.work_item_id,
-            t.criteria, t.priority, t.fallback_agents, t.integrated_commit, t.integrated_at, r.name AS repository, r.path, r.default_branch,
-            r.head_commit, r.ci
-     FROM task t JOIN repository r ON r.id = t.repository_id WHERE t.id = $1 AND t.account_id = $2`,
-    [taskId, accountId])
-  if (!task) throw new HttpError(404, 'Unknown task')
-  const [attempts, approvals, events, messages, reviews] = await Promise.all([
-    pool.query(`SELECT id, generation, state, mode, agent, reason, cost, invocation_id, thread_id, turn_id, branch, base_commit, worktree,
-                  result, created_at, finished_at FROM attempt WHERE task_id = $1 ORDER BY generation`, [taskId]),
-    pool.query(`SELECT a.id, a.question, a.revision, a.kind, a.detail, a.status, a.decision, a.answers, a.applied, a.created_at,
-                  a.answered_by, a.answered_account, a.routed_to, a.manager_note
-                FROM approval a JOIN attempt p ON p.id = a.attempt_id WHERE p.task_id = $1 ORDER BY a.created_at`, [taskId]),
-    // Command output is large and fetched apart, by taskOutput.
-    pool.query(`SELECT e.seq, e.kind, e.body #- '{data,output}' AS body, e.disposition, e.received_at FROM event e
-                JOIN attempt p ON p.id = e.attempt_id AND p.device_id = e.device_id
-                JOIN device d ON d.id = e.device_id
-                WHERE p.task_id = $1 AND e.seq <= d.events_through AND e.kind <> 'finished' ORDER BY e.seq`, [taskId]),
-    pool.query(`SELECT id, body, mode, after_generation, created_at FROM task_message
-                WHERE task_id = $1 ORDER BY created_at, id`, [taskId]),
-    pool.query(`SELECT id, attempt_id, head_commit, base_commit, verdict, note, risk, reviewer_account, created_at FROM review
-                WHERE task_id = $1 ORDER BY created_at`, [taskId])
-  ])
-  // Whether the computer that holds the task can be heard now. Without it, a status is only the last one confirmed.
-  const { rows: [computer] } = await pool.query(
-    `SELECT d.name, coalesce(d.connected_until > now(), false) AND d.revoked_at IS NULL AS online, d.last_seen_at
+    `SELECT d.id, d.name, coalesce(d.connected_until > now(), false) AND d.revoked_at IS NULL AS online, d.last_seen_at
      FROM repository r JOIN device d ON d.id = r.device_id WHERE r.id = $1`, [task.repository_id])
   const change = attempts.rows.findLast(a => (a.mode === 'change' || a.mode === 'refresh') && a.result?.headCommit)
   return {
@@ -701,6 +650,10 @@ export async function taskDetail (pool, accountId, taskId) {
         }
       : null
   }
+}
+
+export function taskDetail (pool, accountId, taskId) {
+  return readSnapshot(pool, db => taskDetailOn(db, accountId, taskId))
 }
 
 /** Older tasks, newest first, optionally matching words in an instruction. */

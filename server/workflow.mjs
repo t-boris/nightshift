@@ -99,10 +99,10 @@ export async function listWorkflows (pool, accountId, projectId = null) {
                 FROM workflow w WHERE w.account_id = $1 AND w.removed_at IS NULL AND w.project_id IS NOT DISTINCT FROM $2
                 ORDER BY w.created_at`, [accountId, projectId || null]),
     pool.query(`SELECT r.id, r.number, r.status, r.reason, r.created_at, w.name, v.number AS version,
-                  i.title AS item, r.repository_id,
+                  i.title AS item, r.repository_id, repo.project_id,
                   EXISTS (SELECT 1 FROM run_step s WHERE s.run_id = r.id AND s.current AND s.status = 'waiting') AS awaits_owner
                 FROM run r JOIN workflow_version v ON v.id = r.version_id JOIN workflow w ON w.id = v.workflow_id
-                JOIN work_item i ON i.id = r.work_item_id
+                JOIN work_item i ON i.id = r.work_item_id JOIN repository repo ON repo.id = r.repository_id
                 WHERE r.account_id = $1 ORDER BY r.number DESC LIMIT 50`, [accountId])
   ])
   return { workflows: workflows.rows, runs: runs.rows }
@@ -253,9 +253,10 @@ export async function startRun (pool, accountId, requestKey, input = {}) {
 
 export async function runDetail (pool, accountId, id) {
   const { rows: [run] } = await pool.query(
-    `SELECT r.*, v.number AS version, v.definition, w.name, i.title AS item, i.number AS item_number
+    `SELECT r.*, repo.project_id, v.number AS version, v.definition, w.name, i.title AS item, i.number AS item_number
      FROM run r JOIN workflow_version v ON v.id = r.version_id JOIN workflow w ON w.id = v.workflow_id
-     JOIN work_item i ON i.id = r.work_item_id WHERE r.id = $1 AND r.account_id = $2`, [id, accountId])
+     JOIN work_item i ON i.id = r.work_item_id JOIN repository repo ON repo.id = r.repository_id
+     WHERE r.id = $1 AND r.account_id = $2`, [id, accountId])
   if (!run) throw new HttpError(404, 'Unknown run')
   const { rows: steps } = await pool.query(
     `SELECT s.step_id, s.iteration, s.current, s.status, s.task_id, s.output, s.started_at, s.finished_at, s.decided_account,

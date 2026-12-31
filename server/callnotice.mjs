@@ -50,6 +50,35 @@ export async function asking (pool, accountId) {
   return rows
 }
 
+/** One call notice of the owner, including after it was answered or expired, so its notification address keeps working. */
+export async function detail (pool, accountId, id) {
+  await expire(pool)
+  const { rows: [row] } = await pool.query(
+    `SELECT n.id, n.apps, n.venue, n.state, n.note, n.noticed_at, n.answered_at, n.answered_on,
+            n.discovery_id, d.name AS computer, d.id AS device_id, d.revoked_at IS NOT NULL AS device_revoked,
+            disc.project_id AS discovery_project_id, disc.removed_at AS discovery_removed_at
+     FROM call_notice n
+     JOIN device d ON d.id = n.device_id
+     LEFT JOIN discovery disc ON disc.id = n.discovery_id
+     WHERE n.id = $1 AND n.account_id = $2`, [id, accountId])
+  if (!row) throw new HttpError(404, 'Unknown call')
+  return {
+    id: row.id,
+    apps: row.apps,
+    venue: row.venue,
+    state: row.state,
+    note: row.note,
+    noticed_at: row.noticed_at,
+    answered_at: row.answered_at,
+    answered_on: row.answered_on,
+    computer: row.computer,
+    device_id: row.device_id,
+    device_revoked: row.device_revoked,
+    discoveryId: row.discovery_removed_at ? null : row.discovery_id,
+    discoveryProjectId: row.discovery_removed_at ? null : row.discovery_project_id
+  }
+}
+
 async function answerIn (db, accountId, id, input, { on, deviceId }) {
   const byAccount = on === 'site' ? accountId : null
   const actor = on === 'site' ? person(accountId) : computer(deviceId)

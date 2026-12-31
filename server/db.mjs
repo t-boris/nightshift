@@ -32,6 +32,22 @@ export async function transaction (pool, work) {
   }
 }
 
+/** Run `work` against a single repeatable-read snapshot on one client so multi-query reads never observe torn state. */
+export async function readSnapshot (pool, work) {
+  const client = await pool.connect()
+  try {
+    await client.query('BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
+    const result = await work(client)
+    await client.query('COMMIT')
+    return result
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {})
+    throw error
+  } finally {
+    client.release()
+  }
+}
+
 export async function loadMigrations (directory = MIGRATIONS) {
   const names = (await readdir(directory)).filter(n => /^\d{3}_[a-z0-9_]+\.sql$/.test(n)).sort()
   return Promise.all(names.map(async name => {

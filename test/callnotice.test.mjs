@@ -117,6 +117,7 @@ test('a yes records the call, and it ends with the call', async () => {
   await until(async () => (await service.app.pool.query('SELECT state FROM call_notice WHERE id = $1', [asked.id])).rows[0].state === 'ended',
     'the end of the call is reported')
   recorded = asked.id
+  assert.equal(asked.address, '#/inbox/' + asked.id)
 })
 
 test('a question the owner did not answer in time is dropped', async () => {

@@ -85,10 +85,9 @@ function renderNav (project, summary, overview) {
     if (!project) return nav.replaceChildren()
     nav.classList.toggle('collapsed', !navOpen)
     const link = ([id, name, label]) => el('a', {
-      href: '#', 'aria-current': String(ui.facet() === id), 'data-facet': id, 'data-label': label, 'data-focus': `facet-${id}`,
+      href: '#/projects/' + project.id + '/' + id, 'aria-current': String(ui.facet() === id), 'data-facet': id, 'data-label': label, 'data-focus': `facet-${id}`,
       // The name read aloud keeps the count that is only drawn when the list is open.
-      'aria-label': id === 'agents' ? `${label}, ${counts.agents} working` : counts[id] !== undefined ? `${label}, ${counts[id]}` : label,
-      onclick: event => { event.preventDefault(); ui.setFacet(id) }
+      'aria-label': id === 'agents' ? `${label}, ${counts.agents} working` : counts[id] !== undefined ? `${label}, ${counts[id]}` : label
     }, icon(name, 17), el('span', { class: 'label' }, label),
     counts[id] !== undefined && el('em', { class: id === 'agents' && counts[id] ? 'hot' : '' },
       id === 'agents' ? (counts[id] ? [el('span', { class: 'n' }, String(counts[id])), el('span', { class: 'w' }, 'working')] : null) : String(counts[id])))
@@ -97,8 +96,7 @@ function renderNav (project, summary, overview) {
     nav.setAttribute('aria-label', `${project.name}, sections`)
     nav.replaceChildren(
       el('a', {
-        href: '#', class: 'back', 'data-label': 'All projects', 'data-focus': 'all-projects', 'aria-label': 'All projects',
-        onclick: event => { event.preventDefault(); ui.chooseProject('') }
+        href: '#/projects', class: 'back', 'data-label': 'All projects', 'data-focus': 'all-projects', 'aria-label': 'All projects'
       }, icon('chevron-left', 17), el('span', { class: 'label' }, 'All projects')),
       el('div', { class: 'title', title: project.name }, letter, el('span', { class: 'name' }, project.name)),
       el('div', { class: 'sub' }, `folder ${project.folder} · ${summary.computers.length} ${summary.computers.length === 1 ? 'computer' : 'computers'} · ${summary.repositories.length} ${summary.repositories.length === 1 ? 'repository' : 'repositories'}`),
@@ -140,9 +138,10 @@ function topBar (project, title, summary, { start = true } = {}) {
 const chip = (text, kind = '') => ui.el('span', { class: `ws-chip ${kind}`.trim() }, text)
 
 /** Open one section of Settings. */
+export function section (name) { state.section = name }
+
 function openSection (name) {
-  state.section = name
-  ui.setFacet('settings')
+  ui.setFacet('settings', name)
 }
 
 /** What a folder lets agents of each company see, in words. */
@@ -206,7 +205,7 @@ function managerCard (project, summary, overview) {
       el('div', {}, el('b', {}, 'Project manager'), ' ', chip(projects.managerState(manager), manager.status === 'running' ? 'run' : 'ok')),
       el('p', {}, `${ui.agentName(manager.agent)} on ${computer?.name ?? 'a computer'} · ${manager.works_as ?? 'ask'}${manager.started_at ? ` · started ${agoOf(manager.started_at)}` : ''}`),
       last && el('p', { class: 'last' }, last.replace(/\s+/g, ' ').slice(0, 200))),
-    el('button', { class: 'ib', title: 'Open it on the computer', 'aria-label': 'Open it on the computer', onclick: () => ui.openComputer(manager.device_id) }, icon('maximize-2', 15)),
+    el('button', { class: 'ib', title: 'Open it on the computer', 'aria-label': 'Open it on the computer', onclick: () => ui.openComputer(manager.device_id, manager.id) }, icon('maximize-2', 15)),
     el('button', { class: 'ib stop', title: 'Stop the project manager', 'aria-label': 'Stop the project manager',
       // A working manager is stopped; an idle one is taken off the list.
       onclick: () => act(() => live
@@ -361,7 +360,7 @@ function computersSection (project, summary, overview) {
         el('div', { class: 'ws-row wrap' },
           summary.manager?.device_id === device.id && chip('holds the project manager'),
           el('span', { class: 'grow' }),
-          el('button', { class: 'plain', onclick: () => { state.adding = true; state.addDevice = device.id; state.section = 'repositories'; render() } }, icon('git-branch', 13), ' Add repository here')))
+          el('button', { class: 'plain', onclick: () => { state.adding = true; state.addDevice = device.id; openSection('repositories') } }, icon('git-branch', 13), ' Add repository here')))
     })
   ]
 }
@@ -408,13 +407,13 @@ function spendCard (project) {
   const rows = costs.projectId === project.id ? costs.totals : []
   const priced = rows.filter(t => t.usd !== null)
   const sum = key => rows.reduce((total, t) => total + (t[key] ?? 0), 0)
+  const columns = ['Repository', 'Attempts', 'API equivalent (estimate)', 'Tokens', 'Run time']
+  const cells = values => values.map((value, i) => el('td', { 'data-label': columns[i] }, String(value)))
   return el('section', { class: 'ws-card' }, el('h3', {}, 'Spend so far'),
-    rows.length ? el('table', {},
-      el('tr', {}, ['Repository', 'Attempts', 'API equivalent (estimate)', 'Tokens', 'Run time'].map(h => el('th', {}, h))),
-      rows.map(t => el('tr', {}, [t.key, t.attempts, `${dollars(t.usd)}${t.unpriced ? ` (${t.unpriced} unpriced)` : ''}`, tokens(t.totalTokens), runTime(t.seconds)]
-        .map(v => el('td', {}, String(v))))),
-      el('tr', { class: 'total' }, [el('td', {}, 'All'), ...[sum('attempts'), dollars(priced.length ? priced.reduce((total, t) => total + t.usd, 0) : null), tokens(sum('totalTokens')), runTime(sum('seconds'))]
-        .map(v => el('td', {}, String(v)))]))
+    rows.length ? el('table', { class: 'ws-costs' },
+      el('tr', {}, columns.map(h => el('th', { scope: 'col' }, h))),
+      rows.map(t => el('tr', {}, cells([t.key, t.attempts, `${dollars(t.usd)}${t.unpriced ? ` (${t.unpriced} unpriced)` : ''}`, tokens(t.totalTokens), runTime(t.seconds)]))),
+      el('tr', { class: 'total' }, cells(['All', sum('attempts'), dollars(priced.length ? priced.reduce((total, t) => total + t.usd, 0) : null), tokens(sum('totalTokens')), runTime(sum('seconds'))])))
       : el('p', { class: 'hint' }, 'Nothing has been spent on this project yet.'),
     el('p', { class: 'hint' }, 'A total counts only attempts that reported a reading. The costs of every project together are under Usage at the top of the site.'))
 }
@@ -495,7 +494,7 @@ function sectionTabs () {
   const { el } = ui
   return el('div', { class: 'ws-tabs', role: 'tablist', 'aria-label': 'Settings sections' }, SECTIONS.map(([id, name, label]) => el('button', {
     type: 'button', role: 'tab', class: 'plain', 'aria-selected': String(state.section === id), 'data-focus': `section-${id}`,
-    onclick: () => { state.section = id; render() }
+    onclick: () => openSection(id)
   }, icon(name, 14), ` ${label}`)))
 }
 

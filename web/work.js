@@ -1,14 +1,24 @@
 // Work items with their evidence (F35, F52, F62, F63), review and merge (F60, F61) and usage (F27).
 const $ = id => document.getElementById(id)
 let ui = null
-let selectedItem = null
 let usageGroup = 'project'
 let usageKey = null
 
 export function setup (helpers) { ui = helpers }
 
 /** Forget what was selected, when another project is chosen. */
-export function reset () { selectedItem = null; usageKey = null }
+export function reset () {
+  usageKey = ui.panel().get('usageKey')
+  usageGroup = ui.panel().get('usageGroup') ?? 'project'
+}
+
+function filterUsage (group, key) {
+  usageGroup = group
+  usageKey = key
+  ui.panel().put('usageGroup', group)
+  ui.panel().put('usageKey', key)
+  ui.refresh()
+}
 
 const newKey = () => crypto.randomUUID()
 const post = (path, body = {}, key) => ui.api(path,
@@ -73,7 +83,7 @@ function criterionRow (item, criterion) {
       }, 'Run check'),
       latest?.outcome === 'failed' && el('button', {
         class: 'plain',
-        onclick: () => act(async () => { selectedItem = (await post(`/api/evidence/${latest.id}/bug`)).id })
+        onclick: () => act(async () => { ui.openObject('item', (await post(`/api/evidence/${latest.id}/bug`)).id) })
       }, 'Make a bug'),
       !['done', 'dropped'].includes(item.state) && el('button', {
         class: 'plain danger',
@@ -152,7 +162,8 @@ function itemView (item) {
   ].flat().filter(Boolean)
 }
 
-export async function renderItems () {
+export async function renderItems (item) {
+  const selectedItem = item?.id
   const { el, api, draw } = ui
   const overview = ui.overview()
   const items = overview.within((await api('/api/items')).items)
@@ -162,7 +173,7 @@ export async function renderItems () {
       el('h2', {}, 'Work items'),
       el('p', { class: 'hint' }, 'A work item is something to build or fix, with what must be true when it is done. A workflow takes it through its steps; each agent step is a task.'),
       el('ul', { class: 'item-list' }, items.map(i => el('li', { class: i.id === selectedItem ? 'selected' : '' },
-        el('button', { class: 'plain', onclick: () => { selectedItem = i.id; ui.refresh() } },
+        el('button', { class: 'plain', onclick: () => ui.openObject('item', i.id) },
           `${i.kind} ${i.number}: ${i.title}`),
         el('span', { class: 'badge' }, i.state)))),
       el('h3', {}, 'New item'),
@@ -176,10 +187,9 @@ export async function renderItems () {
         field('Its check command (optional)', el('input', { name: 'checkCommand', maxlength: 2000 }))
       ], async ({ criterion, checkCommand, ...values }) => {
         const criteria = criterion ? [{ body: criterion, checkCommand }] : []
-        selectedItem = (await post('/api/items', { ...values, criteria })).id
+        ui.openObject('item', (await post('/api/items', { ...values, criteria })).id)
       }))
   })
-  const item = selectedItem && await api(`/api/items/${selectedItem}`)
   draw('item-detail', [item, item && ui.agentChoices(item.repository_id)], () => {
     $('item-detail').replaceChildren(...(item ? itemView(item) : [el('p', { class: 'hint' }, 'Select a work item.')]))
   })
@@ -241,7 +251,7 @@ export function linkSection (task, items) {
   const linked = items.find(i => i.id === task.work_item_id)
   if (linked) {
     return el('p', {}, 'Part of ', el('button', {
-      class: 'plain', onclick: () => { selectedItem = linked.id; ui.open('items') }
+      class: 'plain', onclick: () => ui.openObject('item', linked.id)
     }, `${linked.kind} ${linked.number}: ${linked.title}`))
   }
   const candidates = items.filter(i => i.repository_id === task.repository_id)
@@ -275,14 +285,14 @@ export async function renderUsage () {
   draw('usage', [report, usageKey], () => {
     const select = el('select', {}, ['project', 'item', 'task', 'agent', 'computer'].map(g => el('option', { value: g }, g === 'project' ? 'repository' : g)))
     select.value = usageGroup
-    select.addEventListener('change', () => { usageGroup = select.value; usageKey = null; ui.refresh() })
+    select.addEventListener('change', () => filterUsage(select.value, null))
     $('usage').replaceChildren(...[
       el('h2', {}, 'Usage'),
       field('Totals by', select),
       el('table', {},
         el('tr', {}, ['', 'Attempts', 'API equivalent (estimate)', 'Tokens', 'Input', 'Cached', 'Output', 'Run time', 'Waited for you', 'Unknown'].map(h => el('th', {}, h))),
         report.totals.map(t => el('tr', {},
-          el('td', {}, el('button', { class: 'plain', onclick: () => { usageKey = t.key; ui.refresh() } }, t.key)),
+          el('td', {}, el('button', { class: 'plain', onclick: () => filterUsage(usageGroup, t.key) }, t.key)),
           [t.attempts, `${dollars(t.usd)}${t.unpriced ? ` (${t.unpriced} unpriced)` : ''}`, count(t.totalTokens), count(t.input), count(t.cacheRead), count(t.output),
             duration(t.seconds), duration(t.waitingSeconds), t.unknown].map(v => el('td', {}, String(v)))))),
       el('p', { class: 'hint' }, 'A total counts only attempts that reported a reading. "Unknown" says how many did not.'),
