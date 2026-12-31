@@ -47,6 +47,7 @@ export function card (approval, agent, place) {
     d.input && el('pre', {}, JSON.stringify(d.input, null, 2)),
     d.network && el('p', {}, `Network access: ${d.network.protocol}://${d.network.host}`),
     d.grantRoot && el('p', {}, `Requested write access: ${d.grantRoot}`),
+    d.outsideWorktree && el('p', { class: 'hint' }, 'Points outside the working folder.'),
     d.cwd && el('small', {}, `in ${d.cwd}`),
     d.reason && el('p', {}, d.reason),
     el('div', { class: 'actions' },

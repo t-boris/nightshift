@@ -481,7 +481,7 @@ export async function createApp ({
     }, async ({ response, account, params, body }) =>
       json(response, 200, await tasks.changeRule(pool, account, params.device, body))),
     route('PATCH', '/api/devices/:device/limits', {
-      json: true, body: { 'allowRules[].projectId': 'project' }, fields: ['slots', 'hours', 'allowedAgents', 'paused', 'name', 'concierge', 'allowRules']
+      json: true, fields: ['slots', 'hours', 'allowedAgents', 'paused', 'name', 'concierge', 'allowRules']
     }, async ({ response, account, params, body }) => {
       const result = await tasks.setLimits(pool, account, params.device, body)
       channel.tick()

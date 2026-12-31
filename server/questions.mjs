@@ -2,6 +2,7 @@
 // a computer noticed and asks about.
 import { asking } from './callnotice.mjs'
 import { waitSeconds } from './manager.mjs'
+import { sanitizeApprovalDetail } from './rules.mjs'
 
 export async function open (pool, accountId) {
   const [asked, gates, calls] = await Promise.all([
@@ -27,9 +28,12 @@ export async function open (pool, accountId) {
   // The browser and the push worker use the same destination, including when
   // the notification outlives the question. A call notice precedes the call itself.
   const base = row => row.project_id ? '#/projects/' + row.project_id : '#'
-  for (const q of asked.rows) q.address = q.mode === 'concierge'
-    ? '#/computers/' + q.device_id + '/' + q.task_id
-    : base(q) + '/tasks/' + q.task_id
+  for (const q of asked.rows) {
+    q.detail = sanitizeApprovalDetail(q.kind, q.detail, 'pending')
+    q.address = q.mode === 'concierge'
+      ? '#/computers/' + q.device_id + '/' + q.task_id
+      : base(q) + '/tasks/' + q.task_id
+  }
   for (const g of gates.rows) g.address = base(g) + '/flows/run/' + g.run_id
   for (const c of calls) c.address = '#/inbox/' + c.id
   return { questions: asked.rows, gates: gates.rows, calls }

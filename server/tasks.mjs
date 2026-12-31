@@ -8,7 +8,7 @@ import { lockDevice, PRIORITIES } from './scheduler.mjs'
 import { automaticWait, automaticWaits, moveOptions, routingOf } from './routing.mjs'
 import { repositoryDefaults, resolveWorkerSettings, settingsForAgent, workerSettings } from './worker-settings.mjs'
 import { roleOptions, snapshot, scopedRole } from './roles.mjs'
-import { ruleFor, scopedRule } from './rules.mjs'
+import { ruleFor, sanitizeApprovalDetail, scopedRule } from './rules.mjs'
 import { conciergeMode } from './agents.mjs'
 
 const text = (value, name, max) => {
@@ -147,18 +147,23 @@ export async function setLimits (pool, accountId, deviceId, input = {}, by = per
       throw new HttpError(400, 'Rules must be a list')
     }
     // Rules are made only with "Always allow" on a real request. Here they can only be taken away.
+    const kept = values.push(JSON.stringify(rules))
     set.push(`allow_rules = (SELECT coalesce(jsonb_agg(rule), '[]'::jsonb) FROM jsonb_array_elements(allow_rules) rule
-      WHERE $${values.push(JSON.stringify(rules))}::jsonb @> jsonb_build_array(rule))`)
+      WHERE $${kept}::jsonb @> jsonb_build_array(rule))`)
+    set.push(`project_rules = CASE WHEN project_rules IS NULL THEN NULL ELSE
+      (SELECT coalesce(jsonb_agg(rule), '[]'::jsonb) FROM jsonb_array_elements(project_rules) rule
+       WHERE $${kept}::jsonb @> jsonb_build_array(rule)) END`)
   }
   if (!set.length) throw new HttpError(400, 'Nothing to change')
   return transaction(pool, async db => {
     const { rows: [existing] } = await db.query(
-      'SELECT jsonb_array_length(allow_rules) AS rules_before FROM device WHERE id = $1 AND account_id = $2 AND revoked_at IS NULL FOR UPDATE',
+      `SELECT jsonb_array_length(allow_rules) + jsonb_array_length(coalesce(project_rules, '[]'::jsonb)) AS rules_before
+       FROM device WHERE id = $1 AND account_id = $2 AND revoked_at IS NULL FOR UPDATE`,
       [deviceId, accountId])
     if (!existing) throw new HttpError(404, 'Unknown or revoked device')
     const { rows: [updated] } = await db.query(
       `UPDATE device SET ${set.join(', ')} WHERE id = $1 AND account_id = $2 AND revoked_at IS NULL
-       RETURNING jsonb_array_length(allow_rules) AS rules_after`, values)
+       RETURNING jsonb_array_length(allow_rules) + jsonb_array_length(coalesce(project_rules, '[]'::jsonb)) AS rules_after`, values)
     if (!updated) throw new HttpError(404, 'Unknown or revoked device')
     if (input.allowRules !== undefined) {
       detail.allowRules = {
@@ -179,24 +184,34 @@ export async function changeRule (pool, accountId, deviceId, { action, index, re
   return transaction(pool, async db => {
     const device = await lockDevice(db, deviceId)
     if (!device || device.account_id !== accountId) throw new HttpError(404, 'Unknown computer')
-    const rules = device.allow_rules
-    if (revision !== rulesRevision(rules)) throw new HttpError(409, 'The rules have changed. Check the list and try again.')
-    if (!Number.isInteger(index) || !rules[index]) throw new HttpError(404, 'Unknown rule')
-    const entry = rules[index]
+    if (action !== 'narrow' && action !== 'remove') throw new HttpError(400, 'Choose narrow or remove')
+    if (typeof index !== 'number' || !Number.isInteger(index) || index < 0) throw new HttpError(400, 'Choose a valid rule')
+    const globalRules = [...(device.allow_rules ?? [])]
+    const projectRules = [...(device.project_rules ?? [])]
+    const combined = [...globalRules, ...projectRules]
+    if (revision !== rulesRevision(combined)) throw new HttpError(409, 'The rules have changed. Check the list and try again.')
+    if (!combined[index]) throw new HttpError(404, 'Unknown rule')
+    const entry = combined[index]
+    const isScoped = index >= globalRules.length || Boolean(entry.projectId)
     if (action === 'narrow') {
-      if (entry.projectId) throw new HttpError(409, 'This rule is already limited to a project')
+      if (isScoped) throw new HttpError(409, 'This rule is already limited to a project')
       if (!projectId || typeof projectId !== 'string') throw new HttpError(400, 'Choose a project')
       const project = await db.query('SELECT id FROM project WHERE id = $1 AND account_id = $2 FOR KEY SHARE', [projectId, accountId])
       if (!project.rowCount) throw new HttpError(404, 'Unknown project')
       const limited = scopedRule(entry, projectId, accountId)
-      if (rules.some(r => canonical(r) === canonical(limited))) rules.splice(index, 1)
-      else rules[index] = limited
-    } else if (action === 'remove') rules.splice(index, 1)
-    else throw new HttpError(400, 'Choose narrow or remove')
-    await db.query('UPDATE device SET allow_rules = $2 WHERE id = $1', [deviceId, JSON.stringify(rules)])
+      globalRules.splice(index, 1)
+      if (!projectRules.some(r => canonical(r) === canonical(limited))) projectRules.push(limited)
+    } else if (index < globalRules.length) {
+      globalRules.splice(index, 1)
+    } else {
+      projectRules.splice(index - globalRules.length, 1)
+    }
+    const nextProjectRules = device.project_rules === null && !projectRules.length ? null : JSON.stringify(projectRules)
+    await db.query('UPDATE device SET allow_rules = $2, project_rules = $3 WHERE id = $1',
+      [deviceId, JSON.stringify(globalRules), nextProjectRules])
     await record(db, {
       owner: accountId, by: person(accountId), subject: 'device', id: deviceId, action: 'allow_rule_' + action,
-      detail: { projectId: action === 'narrow' ? projectId : entry.projectId, total: rules.length }
+      detail: { projectId: action === 'narrow' ? projectId : entry.projectId, total: globalRules.length + projectRules.length }
     })
     return { id: deviceId }
   })
@@ -484,11 +499,17 @@ export async function answerApproval (pool, accountId, approvalId, { decision, r
       const rule = ruleFor(approval.kind, approval.detail)
       if (!rule || canonical(rule) !== canonical(approval.detail.always)) throw new HttpError(409, 'No matching rule was offered')
       const entry = projectId ? scopedRule(rule, projectId, accountId) : rule
-      const added = await db.query(
-        `UPDATE device SET allow_rules = allow_rules || $2::jsonb
-         WHERE id = $1 AND NOT EXISTS (SELECT FROM jsonb_array_elements(allow_rules) r WHERE r = ($2::jsonb -> 0))
-         RETURNING jsonb_array_length(allow_rules) AS total`,
-        [approval.device_id, JSON.stringify([entry])])
+      const added = projectId
+        ? await db.query(
+          `UPDATE device SET project_rules = coalesce(project_rules, '[]'::jsonb) || $2::jsonb
+           WHERE id = $1 AND NOT EXISTS (SELECT FROM jsonb_array_elements(coalesce(project_rules, '[]'::jsonb)) r WHERE r = ($2::jsonb -> 0))
+           RETURNING jsonb_array_length(allow_rules) + jsonb_array_length(coalesce(project_rules, '[]'::jsonb)) AS total`,
+          [approval.device_id, JSON.stringify([entry])])
+        : await db.query(
+          `UPDATE device SET allow_rules = allow_rules || $2::jsonb
+           WHERE id = $1 AND NOT EXISTS (SELECT FROM jsonb_array_elements(allow_rules) r WHERE r = ($2::jsonb -> 0))
+           RETURNING jsonb_array_length(allow_rules) + jsonb_array_length(coalesce(project_rules, '[]'::jsonb)) AS total`,
+          [approval.device_id, JSON.stringify([entry])])
       if (added.rowCount) {
         await record(db, {
           owner: accountId, by: person(accountId), subject: 'device', id: approval.device_id,
@@ -660,7 +681,8 @@ export async function removeRepository (pool, deviceId, repositoryId) {
 export async function overview (pool, accountId) {
   const [devices, repositories, tasks, active, concierges, conversations, projectRepositories] = await Promise.all([
     // Presence comes from the database, so the answer is the same whichever instance holds the connection.
-    pool.query(`SELECT id, name, platform, created_at, revoked_at, last_seen_at, transport, agents, concierge_settings, allow_rules, stats, note, labels,
+    pool.query(`SELECT id, name, platform, created_at, revoked_at, last_seen_at, transport, agents, concierge_settings,
+                  allow_rules, coalesce(project_rules, '[]'::jsonb) AS project_rules, stats, note, labels,
                   accepting_work AS accepting, slots, hours_from, hours_to, hours_zone, allowed_agents, paused,
                   (SELECT count(*)::int FROM attempt a WHERE a.device_id = device.id AND a.state = 'open') AS load, (revoked_at IS NULL AND coalesce(connected_until > now(), false)) AS online
                 FROM device WHERE account_id = $1 ORDER BY created_at DESC`, [accountId]),
@@ -740,14 +762,20 @@ export async function overview (pool, accountId) {
   const desks = new Set(concierges.rows.map(c => c.device_id))
   return {
     // The forms need offered names. Descriptions are still fetched only when preparing a conversation.
-    devices: devices.rows.map(d => ({
-      ...d, concierge: desks.has(d.id), rules_revision: rulesRevision(d.allow_rules),
-      agents: (d.agents ?? []).map(({ skills, ...agent }) => ({ ...agent, skillCount: skills?.length ?? 0, skillNames: (skills ?? []).map(s => s.name) }))
-    })),
+    devices: devices.rows.map(({ project_rules: projectRules, ...d }) => {
+      const allow_rules = [...d.allow_rules, ...projectRules]
+      return {
+        ...d, allow_rules, concierge: desks.has(d.id), rules_revision: rulesRevision(allow_rules),
+        agents: (d.agents ?? []).map(({ skills, ...agent }) => ({ ...agent, skillCount: skills?.length ?? 0, skillNames: (skills ?? []).map(s => s.name) }))
+      }
+    }),
     repositories: repositories.rows,
     projectRepositories: projectRepositories.rows.map(r => ({
       ...r, clones: repositories.rows.filter(c => c.project_repository_id === r.id)
-    })), tasks: taskList, active: active.rows,
+    })), tasks: taskList, active: active.rows.map(item => ({
+      ...item,
+      approvals: (item.approvals ?? []).map(a => ({ ...a, detail: sanitizeApprovalDetail(a.kind, a.detail, 'pending') }))
+    })),
     // `permission` is what the launch asked for. `works_as` is what the agent really does: the mode its running or
     // last turn reported, else the mode its next command will carry (the role and choices of the conversation, then
     // what was asked at launch, then the computer's settings), in the order the command is built.
@@ -849,7 +877,7 @@ export async function taskDetailOn (db, accountId, taskId) {
     computer,
     moveOptions: options.map(({ id, name }) => ({ id, name })),
     attempts: attempts.rows,
-    approvals: approvals.rows,
+    approvals: approvals.rows.map(a => ({ ...a, detail: sanitizeApprovalDetail(a.kind, a.detail, a.status) })),
     events: events.rows,
     messages: messages.rows,
     reviews: reviews.rows,

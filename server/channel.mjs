@@ -296,11 +296,12 @@ async function applyEvent (db, deviceId, event) {
       // No executor-supplied rule, scope or auto-answer marker is authoritative.
       for (const key of ['always', 'ruleProject', 'ruleComputer', 'byRule']) delete detail[key]
       const { rows: [computer] } = await db.query(
-        `SELECT d.id, d.name, d.account_id, d.allow_rules, a.generation, p.id AS project_id, p.name AS project
+        `SELECT d.id, d.name, d.account_id, d.allow_rules, coalesce(d.project_rules, '[]'::jsonb) AS project_rules,
+                a.generation, p.id AS project_id, p.name AS project
          FROM attempt a JOIN device d ON d.id = a.device_id
          LEFT JOIN project p ON p.id = a.rule_project_id WHERE a.id = $1`, [attempt.id])
       const actor = attempt.author_account ?? attempt.account_id
-      const allowed = covered(computer.allow_rules, kind, detail, {
+      const allowed = covered([...computer.allow_rules, ...computer.project_rules], kind, detail, {
         projectId: computer.project_id, owner: computer.account_id, actor
       })
       const rule = !allowed && actor === computer.account_id && ruleFor(kind, detail)

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Stand-in for `claude -p` with stream-JSON input and output. Behaviour follows words in the instruction.
-import { appendFileSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readdirSync, readFileSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 
 if (process.argv.includes('--version')) {
   console.log('0.0.0-fake (Claude Code)')
@@ -195,6 +195,19 @@ createInterface({ input: process.stdin }).on('line', line => {
     if (text.startsWith('slow') || text.startsWith('Count')) return
     marker = text.includes('executed.marker')
     // `run: <command>` names the command the agent asks to run.
+    if (text.startsWith('scope edit-symlink')) {
+      const full = join(process.cwd(), 'claude-escape.txt')
+      try { unlinkSync(full) } catch {}
+      symlinkSync('/etc/hosts', full)
+      return send({ type: 'control_request', request_id: 'q1',
+        request: { subtype: 'can_use_tool', tool_name: 'Edit', input: { file_path: full } } })
+    }
+    if (text.startsWith('scope tool ')) {
+      const toolName = text.slice(11).split(/\s/)[0]
+      const input = toolName === 'WebFetch' ? { url: 'https://example.test' } : { file_path: 'sum.mjs' }
+      return send({ type: 'control_request', request_id: 'q1',
+        request: { subtype: 'can_use_tool', tool_name: toolName, input } })
+    }
     if (text.startsWith('scope edit')) return send({ type: 'control_request', request_id: 'q1',
       request: { subtype: 'can_use_tool', tool_name: 'Edit', input: { file_path: text.slice(11).split('\n')[0] } } })
     const command = text.startsWith('scope missing') ? undefined : /run: (.+)$/m.exec(text)?.[1] ?? 'node --test'

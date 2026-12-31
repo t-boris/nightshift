@@ -1,7 +1,7 @@
 // What "Always allow" may cover.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { covered, ruleFor } from '../server/rules.mjs'
+import { covered, ruleFor, sanitizeApprovalDetail } from '../server/rules.mjs'
 
 const command = text => ['command', { command: text }]
 const exact = ({ sha, ...rule }) => rule
@@ -51,4 +51,29 @@ test('a guest cannot use a blanket rule or a project rule made by anyone but the
   assert.equal(covered([{ rule, ownerId: 'guest', projectId: 'A' }], ...request, context), false)
   assert.equal(covered([{ rule, ownerId: 'host', projectId: 'B' }], ...request, context), false)
   assert.equal(covered([{ rule, ownerId: 'host', projectId: 'A' }], ...request, context), true)
+})
+
+test('Z3/Z4: ACP delete and move inside worktree, symlink/outside flags, non-file tools, and stale offers', () => {
+  const wt = '/work/repo'
+  assert.deepEqual(ruleFor('file_change', { cwd: wt, files: [wt + '/a.txt'], tool: 'delete' }), { files: true })
+  assert.deepEqual(ruleFor('file_change', { cwd: wt, files: [wt + '/a.txt', wt + '/b.txt'], tool: 'move' }), { files: true })
+  assert.equal(ruleFor('file_change', { cwd: wt, files: [wt + '/a.txt'], tool: 'move' }), null)
+  assert.equal(ruleFor('file_change', { cwd: wt, files: [wt + '/a.txt', '../out.txt'], tool: 'move' }), null)
+  assert.equal(ruleFor('file_change', { cwd: wt, files: ['../out.txt', wt + '/b.txt'], tool: 'move' }), null)
+  assert.equal(ruleFor('file_change', { cwd: wt, files: [wt], tool: 'delete' }), null)
+  assert.equal(ruleFor('file_change', { cwd: wt, files: [wt + '/link.txt'], tool: 'edit', outsideWorktree: true }), null)
+  assert.equal(ruleFor('file_change', { cwd: wt, files: [wt + '/sum.mjs'], tool: 'WebFetch' }), null)
+  assert.equal(ruleFor('file_change', { cwd: wt, files: [wt + '/sum.mjs'], tool: 'mcp__demo__fetch' }), null)
+  assert.equal(ruleFor('file_change', { cwd: wt, files: [wt + '/sum.mjs'], tool: '' }), null)
+
+  // Z4: sanitizeApprovalDetail drops stale offers on pending approvals, keeps valid offers and answered history.
+  const stale = { cwd: null, files: [wt + '/sum.mjs'], always: { files: true }, ruleComputer: 'Mac', ruleProject: { id: 'p1', name: 'Alpha' } }
+  const cleaned = sanitizeApprovalDetail('file_change', stale, 'pending')
+  assert.equal(cleaned.always, undefined)
+  assert.equal(cleaned.ruleProject, undefined)
+  assert.equal(cleaned.ruleComputer, undefined)
+  assert.deepEqual(cleaned.files, [wt + '/sum.mjs'])
+  assert.deepEqual(sanitizeApprovalDetail('file_change', stale, 'answered'), stale)
+  const valid = { cwd: wt, files: [wt + '/sum.mjs'], always: { files: true }, ruleComputer: 'Mac' }
+  assert.deepEqual(sanitizeApprovalDetail('file_change', valid, 'pending'), valid)
 })

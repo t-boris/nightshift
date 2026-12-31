@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // Stand-in for `codex app-server`. Behaviour is selected by a word in the task instruction.
-import { appendFileSync, existsSync, readdirSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readdirSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 
 if (process.argv.includes('--version')) {
   console.log('codex-cli 0.0.0-fake')
@@ -85,6 +85,25 @@ function turn (turnId, text, skills = []) {
     }
     notify('item/completed', { threadId, item: { id: 'i2', type: 'agentMessage', text: `Decision was ${decision}` } })
     complete(turnId, 'completed')
+  }
+  // File change requests in the real codex app-server FileChangeRequestApprovalParams shape (no cwd field).
+  if (text.startsWith('scope file ')) {
+    const mode = text.slice(11).split(/\s/)[0]
+    const link = (name, target) => {
+      const full = join(cwd, name)
+      try { unlinkSync(full) } catch {}
+      symlinkSync(target, full)
+      return full
+    }
+    const changes = mode === 'rel' ? [{ path: 'sum.mjs', kind: { type: 'update' }, diff: '' }]
+      : mode === 'outside' ? [{ path: '../outside.txt', kind: { type: 'update' }, diff: '' }]
+        : mode === 'symlink' ? [{ path: link('codex-escape.txt', '/etc/hosts'), kind: { type: 'update' }, diff: '' }]
+          : mode === 'dangling' ? [{ path: link('codex-dangling.txt', join(dirname(cwd), 'nonexistent-outside.txt')), kind: { type: 'update' }, diff: '' }]
+            : mode === 'move-outside' ? [{ path: join(cwd, 'sum.mjs'), kind: { type: 'update', move_path: '../outside.txt' }, diff: '' }]
+              : [{ path: join(cwd, 'sum.mjs'), kind: { type: 'update' }, diff: '' }]
+    notify('item/started', { threadId, turnId, item: { id: 'f1', type: 'fileChange', status: 'inProgress', changes } })
+    return send({ id: 900 + turnCount, method: 'item/fileChange/requestApproval',
+      params: { threadId, turnId, itemId: 'f1', reason: null, startedAtMs: Date.now(), ...(mode === 'grantroot' ? { grantRoot: dirname(cwd) } : {}) } })
   }
   send({ id: 900 + turnCount, method: 'item/commandExecution/requestApproval',
     params: { threadId, turnId, itemId: 'i1', command: text.startsWith('scope missing') ? null : text.startsWith('scope npm') ? "/bin/zsh -lc 'npm test'" : text.startsWith('install') ? 'brew install gh' : 'node --test', cwd, reason: 'Run the tests' } })

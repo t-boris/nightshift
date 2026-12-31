@@ -1,8 +1,9 @@
 // "Always allow": what a computer's agents may do from now on without asking.
 import { posix } from 'node:path'
-import { sha256 } from '../shared/protocol.mjs'
+import { canonical, sha256 } from '../shared/protocol.mjs'
 
 const SHOWN = 200
+const FILE_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'edit', 'delete', 'move'])
 // A rule for one exact command keeps its fingerprint, so that any length can be allowed, and its beginning to show.
 const exactly = command => ({
   command: command.length > SHOWN ? `${command.slice(0, SHOWN)}…` : command, exact: true, sha: sha256(command)
@@ -22,14 +23,16 @@ export function plain (command) {
 
 /** The rule that would cover this request again, or null when none can be offered safely. */
 export function ruleFor (kind, detail) {
-  if (detail?.network || detail?.grantRoot) return null
+  if (detail?.network || detail?.grantRoot || detail?.outsideWorktree) return null
   if (kind === 'file_change') {
     // Unknown tools (including an ACP execute without a command) must never inherit file permission.
     if (!Array.isArray(detail?.files) || !detail.files.length || typeof detail.cwd !== 'string' ||
-        !posix.isAbsolute(detail.cwd) || (detail.tool && !['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'edit'].includes(detail.tool))) return null
+        !posix.isAbsolute(detail.cwd) || (detail.tool !== undefined && !FILE_TOOLS.has(detail.tool))) return null
+    // A move must name both source and destination so neither side can escape the worktree unchecked.
+    if (detail.tool === 'move' && detail.files.length < 2) return null
     const normal = path => path.replace(/^\/private\//, '/')
     const root = posix.resolve(normal(detail.cwd))
-    const inside = detail.files.every(f => typeof f === 'string' && f && !f.includes('\\') &&
+    const inside = detail.files.every(f => typeof f === 'string' && f && !f.includes('\\') && !f.includes('\0') &&
       posix.resolve(root, normal(f)).startsWith(`${root}/`))
     return inside ? { files: true } : null
   }
@@ -44,6 +47,15 @@ export function ruleFor (kind, detail) {
   // "npm run" or "docker exec" alone would again allow anything: the script or target belongs to the rule.
   const length = ['run', 'exec'].includes(words[1]) && words[2] ? 3 : 2
   return { command: words.slice(0, length).join(' ') }
+}
+
+/** Hide a stored "Always allow" offer on a pending request when the current matcher no longer accepts it. */
+export function sanitizeApprovalDetail (kind, detail, status = 'pending') {
+  if (status !== 'pending' || !detail?.always) return detail
+  const rule = ruleFor(kind, detail)
+  if (rule && canonical(rule) === canonical(detail.always)) return detail
+  const { always, ruleProject, ruleComputer, ...rest } = detail
+  return rest
 }
 
 // Keep the command/files nested. A pre-F94 matcher must never interpret a scoped grant as global.

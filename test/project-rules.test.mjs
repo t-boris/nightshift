@@ -1,11 +1,13 @@
 // F94: real HTTP, executor, worktrees and the three adapter protocols, on one paired computer.
 import test, { before, after, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createDatabase, Executor, fixtureRepository, root, Service, until } from './helpers.mjs'
 import { createBrowser } from './dom-harness.mjs'
 
-let service, executor, device, serial = 0
+let service, executor, device, workspace, serial = 0
 const projects = []
 const repos = []
 const call = (path, body, method = 'POST') => service.call('/api/' + path, { method, body })
@@ -16,6 +18,7 @@ before(async () => {
   await service.start()
   await service.signIn()
   executor = new Executor()
+  workspace = realpathSync(mkdtempSync(join(tmpdir(), 'ns-rules-work-')))
   executor.env.NIGHTSHIFT_CLAUDE_BIN = join(root, 'test/fake-claude.mjs')
   executor.env.NIGHTSHIFT_COPILOT_BIN = join(root, 'test/fake-acp.mjs')
   const cli = async (...args) => {
@@ -23,6 +26,7 @@ before(async () => {
     assert.equal(result.code, 0, result.output)
   }
   await cli('pair', service.url, (await call('pairing-codes')).body.code)
+  await cli('workspace', 'set', workspace)
   for (const name of ['Alpha', 'Beta']) {
     const repo = fixtureRepository()
     repos.push(repo)
@@ -35,12 +39,13 @@ before(async () => {
   for (const agent of ['claude', 'copilot']) await cli('agent', 'check', agent)
   device = (await service.overview()).devices[0].id
   executor.start()
-  await until(async () => (await computer()).online, 'the computer')
+  await until(async () => (await computer()).online && (await computer()).concierge, 'the computer')
 })
 after(async () => {
   await executor?.stop()
   await service?.stop()
   executor?.remove()
+  if (workspace) rmSync(workspace, { recursive: true, force: true })
   for (const repo of repos) repo.remove()
 })
 const answer = (q, extra = {}) => call('approvals/' + q.id, { decision: 'accept', revision: q.revision, ...extra })
@@ -183,4 +188,198 @@ test('F94: the approval card names the actual computer and project and sends the
     assert.equal((await done(q.task)).status, 'succeeded')
     await finish(await request(1))
   } finally { await browser.close() }
+})
+
+test('Z1 & Z2: Codex file change protocol (no cwd) offers and reuses project/global rules stored apart from device.allow_rules', async () => {
+  const q = await request(0, 'codex', 'scope file abs')
+  assert.deepEqual(q.detail.always, { files: true }, 'Codex file change must offer {files:true}')
+  assert.equal(q.detail.ruleProject?.id, projects[0].id)
+  await finish(q, only(0))
+
+  // Z2: project rule lives in separate nullable column device.project_rules, NOT in device.allow_rules.
+  const { rows: [raw] } = await service.app.pool.query('SELECT allow_rules, project_rules FROM device WHERE id = $1', [device])
+  assert.deepEqual(raw.allow_rules, [], 'device.allow_rules must stay free of project rules')
+  assert.equal(raw.project_rules.length, 1)
+  assert.equal(raw.project_rules[0].projectId, projects[0].id)
+
+  // Absolute and relative paths in Alpha are covered; Beta still asks.
+  await request(0, 'codex', 'scope file abs', true)
+  await request(0, 'codex', 'scope file rel', true)
+  await finish(await request(1, 'codex', 'scope file abs'))
+
+  // Outside worktree, grantRoot, move_path outside, symlink & dangling symlink never get an offer or auto-allow.
+  for (const mode of ['outside', 'grantroot', 'move-outside', 'symlink', 'dangling']) {
+    const blocked = await request(0, 'codex', 'scope file ' + mode)
+    assert.equal(blocked.detail.always, undefined, 'Codex ' + mode + ' must not offer always')
+    await finish(blocked)
+  }
+
+  // Existing computer-wide {files:true} in device.allow_rules covers Codex file changes too.
+  await call('devices/' + device + '/limits', { allowRules: [] }, 'PATCH')
+  await finish(await request(1, 'claude', 'scope edit sum.mjs'), { always: true })
+  const { rows: [globalRow] } = await service.app.pool.query('SELECT allow_rules, project_rules FROM device WHERE id = $1', [device])
+  assert.deepEqual(globalRow.allow_rules, [{ files: true }])
+  assert.deepEqual(globalRow.project_rules, [])
+  await request(0, 'codex', 'scope file abs', true)
+})
+
+test('Z3: ACP edit, delete and move inside worktree work under {files:true} while traversal and symlink escapes always ask', async () => {
+  // Grant {files:true} only in Alpha via ACP delete.
+  const first = await request(0, 'copilot', 'scope acp delete')
+  assert.deepEqual(first.detail.always, { files: true }, 'ACP delete inside worktree must offer {files:true}')
+  await finish(first, only(0))
+
+  // Allowed inside Alpha: edit, edit-rel, delete, move (locations), move-raw (rawInput), symlink staying inside.
+  for (const mode of ['edit', 'edit-rel', 'delete', 'move', 'move-raw', 'symlink-inside']) {
+    await request(0, 'copilot', 'scope acp ' + mode, true)
+  }
+  // Same operations in Beta still ask and offer Beta.
+  for (const mode of ['edit', 'delete', 'move']) {
+    const betaReq = await request(1, 'copilot', 'scope acp ' + mode)
+    assert.deepEqual(betaReq.detail.always, { files: true }, 'ACP ' + mode + ' in Beta offers {files:true}')
+    assert.equal(betaReq.detail.ruleProject?.id, projects[1].id)
+    await finish(betaReq)
+  }
+  // Rejected even in Alpha where {files:true} is active: traversal, root, single-path move, and symlink escapes.
+  for (const mode of ['edit-outside', 'delete-outside', 'delete-root', 'move-dst-outside', 'move-src-outside',
+    'move-one', 'symlink-edit', 'symlink-delete', 'symlink-move-dst', 'symlink-move-src', 'dangling-edit', 'symlink-dotdot']) {
+    const blocked = await request(0, 'copilot', 'scope acp ' + mode)
+    assert.equal(blocked.detail.always, undefined, 'ACP ' + mode + ' must not offer always')
+    await finish(blocked)
+  }
+  // Claude symlink escape and non-file tools (WebFetch, MCP) must never inherit {files:true}.
+  for (const text of ['scope edit-symlink', 'scope tool WebFetch', 'scope tool mcp__demo__fetch']) {
+    const blocked = await request(0, 'claude', text)
+    assert.equal(blocked.detail.always, undefined, 'Claude ' + text + ' must not offer always')
+    await finish(blocked)
+  }
+})
+
+test('Z4: a pre-upgrade pending approval whose stored always rule is no longer valid hides the always buttons', async () => {
+  const q = await request(0, 'claude', 'scope tool WebFetch')
+  assert.equal(q.detail.always, undefined)
+  // Simulate a pending approval stored by the pre-F94 service before upgrade.
+  await service.app.pool.query(
+    `UPDATE approval SET detail = detail || '{"always":{"files":true},"ruleComputer":"Mac"}'::jsonb WHERE id = $1`, [q.id])
+  assert.equal((await service.task(q.task)).approvals[0].detail.always, undefined, 'taskDetail must hide stale offer')
+  const open = (await call('questions', undefined, 'GET')).body.questions.find(x => x.id === q.id)
+  assert.equal(open.detail.always, undefined, '/api/questions must hide stale offer')
+  const active = (await service.overview()).active.find(a => a.id === q.task)?.approvals.find(x => x.id === q.id)
+  assert.equal(active.detail.always, undefined, 'overview.active must hide stale offer')
+
+  // Browser card renders no Always allow controls; direct POST with always:true returns 409; Allow once succeeds.
+  const browser = createBrowser({ baseUrl: service.url })
+  try {
+    const win = await browser.openWindow({ url: '/#/tasks/' + q.task, cookie: service.cookie })
+    await win.waitFor('return !!document.querySelector(".approval")', 'approval')
+    assert.equal(await win.eval('return document.querySelectorAll(".always-project, .always-computer").length'), 0)
+  } finally { await browser.close() }
+  assert.equal((await answer(q, { always: true })).status, 409)
+  await finish(q)
+})
+
+test('Z2: project rules live in separate nullable column device.project_rules, never polluting device.allow_rules', async () => {
+  await finish(await request(0, 'claude', 'run: git status'), { always: true })
+  await finish(await request(0, 'claude', 'run: npm test'), only(0))
+  const { rows: [raw] } = await service.app.pool.query('SELECT allow_rules, project_rules FROM device WHERE id = $1', [device])
+  assert.deepEqual(raw.allow_rules, [{ command: 'git status' }])
+  assert.equal(raw.project_rules.length, 1)
+  assert.equal(raw.project_rules[0].projectId, projects[0].id)
+  // Narrowing moves the computer-wide rule out of allow_rules and into project_rules.
+  assert.equal((await change(0, projects[1].id)).status, 200)
+  const { rows: [narrowed] } = await service.app.pool.query('SELECT allow_rules, project_rules FROM device WHERE id = $1', [device])
+  assert.deepEqual(narrowed.allow_rules, [])
+  assert.deepEqual(narrowed.project_rules.map(r => r.projectId), [projects[0].id, projects[1].id])
+})
+
+test('Z5: legacy limits route accepts deleted-project rules while removing another rule', async () => {
+  const gone = (await call('projects', { name: 'Gone' })).body.id
+  await finish(await request(0, 'claude', 'run: git status'), { always: true })
+  await finish(await request(0, 'claude', 'run: npm test'), { always: true })
+  assert.equal((await change(1, gone)).status, 200)
+  assert.equal((await call('projects/' + gone, undefined, 'DELETE')).status, 200)
+
+  const list = (await computer()).allow_rules
+  assert.equal(list.length, 2)
+  const keepDeleted = await call('devices/' + device + '/limits', { allowRules: list.filter(r => r.command !== 'git status') }, 'PATCH')
+  assert.equal(keepDeleted.status, 200, JSON.stringify(keepDeleted.body))
+  assert.deepEqual((await computer()).allow_rules.map(r => r.projectId), [gone])
+
+  const dropDeleted = await call('devices/' + device + '/limits', { allowRules: [] }, 'PATCH')
+  assert.equal(dropDeleted.status, 200)
+  assert.deepEqual((await computer()).allow_rules, [])
+})
+
+test('M1: malformed rule index returns 400, out-of-range returns 404, and revoked computer returns 404 without change', async () => {
+  await finish(await request(0, 'claude', 'run: git status'), { always: true })
+  const rev = (await computer()).rules_revision
+  for (const bad of ['0', -1, 1.5, null]) {
+    assert.equal((await patch({ action: 'remove', index: bad, revision: rev })).status, 400, 'index ' + JSON.stringify(bad))
+  }
+  assert.equal((await patch({ action: 'remove', index: 99, revision: rev })).status, 404)
+
+  // A separate paired computer revoked cannot have its rules edited.
+  const spare = new Executor()
+  try {
+    const code = (await call('pairing-codes')).body.code
+    assert.equal((await spare.cli('pair', service.url, code)).code, 0)
+    const spareDev = (await service.overview()).devices.find(d => d.id !== device)
+    await service.app.pool.query('UPDATE device SET allow_rules = $2 WHERE id = $1', [spareDev.id, JSON.stringify([{ command: 'git status' }])])
+    const spareRev = (await service.overview()).devices.find(d => d.id === spareDev.id).rules_revision
+    assert.equal((await call('devices/' + spareDev.id + '/revoke')).status, 200)
+    assert.equal((await call('devices/' + spareDev.id + '/rules', { action: 'remove', index: 0, revision: spareRev }, 'PATCH')).status, 404)
+    assert.deepEqual((await service.app.pool.query('SELECT allow_rules FROM device WHERE id = $1', [spareDev.id])).rows[0].allow_rules,
+      [{ command: 'git status' }])
+  } finally { spare.remove() }
+})
+
+test('F94 gap: project manager and call assistant attempts inherit their project scope for rules', async () => {
+  await finish(await request(0, 'claude', 'run: npm test'), only(0))
+
+  // Project manager for Alpha is covered by Alpha's rule; manager for Beta still asks and offers Beta.
+  const conciergeCall = (key, body) => service.call('/api/computers/' + device + '/concierge', {
+    method: 'POST', body, headers: { 'idempotency-key': key }
+  })
+  const mgrA = (await conciergeCall('f94-mgr-a-1', {
+    fresh: true, manager: { project: projects[0].id }, text: 'run: npm test', agent: 'claude', permission: 'ask'
+  })).body
+  assert.ok(mgrA.id, JSON.stringify(mgrA))
+  running.add(mgrA.id)
+  const qMgrA = await until(async () => (await service.task(mgrA.id)).approvals[0], 'manager A approval')
+  assert.equal(qMgrA.status, 'answered')
+  assert.equal(qMgrA.answered_by, 'rule')
+  assert.equal((await done(mgrA.id)).status, 'succeeded')
+
+  const mgrB = (await conciergeCall('f94-mgr-b-1', {
+    fresh: true, manager: { project: projects[1].id }, text: 'run: npm test', agent: 'claude', permission: 'ask'
+  })).body
+  assert.ok(mgrB.id, JSON.stringify(mgrB))
+  running.add(mgrB.id)
+  const qMgrB = await until(async () => (await service.task(mgrB.id)).approvals[0], 'manager B approval')
+  assert.equal(qMgrB.status, 'pending')
+  assert.equal(qMgrB.detail.ruleProject?.id, projects[1].id)
+  await finish({ ...qMgrB, task: mgrB.id })
+
+  // Call assistant for a discovery in Alpha is covered by Alpha's rule; outside projects asks with no ruleProject.
+  const callA = (await call('discoveries', { title: 'Alpha call', projectId: projects[0].id })).body
+  const callNone = (await call('discoveries', { title: 'Standalone call' })).body
+  const asstA = (await conciergeCall('f94-call-a-1', {
+    fresh: true, call: { id: callA.id }, text: 'run: npm test', agent: 'claude', permission: 'ask'
+  })).body
+  assert.ok(asstA.id, JSON.stringify(asstA))
+  running.add(asstA.id)
+  const qCallA = await until(async () => (await service.task(asstA.id)).approvals[0], 'call A approval')
+  assert.equal(qCallA.status, 'answered')
+  assert.equal(qCallA.answered_by, 'rule')
+  assert.equal((await done(asstA.id)).status, 'succeeded')
+
+  const asstNone = (await conciergeCall('f94-call-none-1', {
+    fresh: true, call: { id: callNone.id }, text: 'run: npm test', agent: 'claude', permission: 'ask'
+  })).body
+  assert.ok(asstNone.id, JSON.stringify(asstNone))
+  running.add(asstNone.id)
+  const qCallNone = await until(async () => (await service.task(asstNone.id)).approvals[0], 'standalone call approval')
+  assert.equal(qCallNone.status, 'pending')
+  assert.equal(qCallNone.detail.ruleProject, undefined)
+  await finish({ ...qCallNone, task: asstNone.id })
 })
