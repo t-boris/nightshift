@@ -606,17 +606,17 @@ function moveOffer (task) {
   if (!task.moveOptions?.length) return null
   return el('section', { class: 'move-offer', 'aria-label': 'Move waiting task' },
     el('h3', {}, 'Move this task'),
-    el('p', { class: 'hint' }, 'Choose another computer that has a matching clone.'),
+    el('p', { class: 'hint' }, 'The task will start when the new computer has a free slot.'),
     el('div', { class: 'actions' }, task.moveOptions.map(target =>
       el('button', { type: 'button', class: 'plain', onclick: async event => {
         const button = event.currentTarget
+        $('detail').querySelector('h2')?.focus({ preventScroll: true })
         button.disabled = true
         await act(async () => {
           await api(`/api/tasks/${task.id}/move`, { method: 'POST', body: { device: target.id } })
           alertLine(`Task moved to ${target.name}`)
         })
         if (button.isConnected) button.disabled = false
-        else $('detail').querySelector('h2')?.focus({ preventScroll: true })
       } }, `Move to ${target.name}`))))
 }
 
@@ -693,7 +693,7 @@ function renderTask (task, items) {
     const pending = task.approvals.filter(a => a.status === 'pending')
     $('detail').replaceChildren(
       el('button', { class: 'plain', onclick: () => select(null) }, icon('chevron-left', 14), ' Running now'),
-      el('h2', { tabindex: '-1' }, `Task #${task.number} `, el('span', { class: `badge ${task.status}` }, task.status)),
+      el('h2', { tabindex: '-1', 'data-focus': `task-heading.${task.id}` }, `Task #${task.number} `, el('span', { class: `badge ${task.status}` }, task.status)),
       el('p', { class: 'instruction' }, task.instruction),
       el('p', {}, `${task.repository} · `, task.test_command
         ? ['test: ', el('code', {}, task.test_command)]
