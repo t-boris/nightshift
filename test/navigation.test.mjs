@@ -297,7 +297,8 @@ test('F33 Z1 & M3: answered or expired call notice shows status instead of Not f
     assert.equal(asked1.address, '#/inbox/' + n1.id)
 
     const win = await browser.openWindow({ url: '/' + asked1.address, cookie: ownerCookie })
-    await win.waitFor(`return !document.getElementById('stage').hidden && !document.getElementById('waiting-page').hidden && document.getElementById('waiting-page').textContent.includes('Record')`, 'asking call notice visible')
+    // Wait until both the notice view and the trailing inbox.render() pass in visit() have finished.
+    await win.waitFor(`return !document.getElementById('stage').hidden && !document.getElementById('waiting-page').hidden && document.getElementById('waiting-page').textContent.includes('Record') && !document.getElementById('inbox-count').hidden`, 'asking call notice and inbox count visible')
 
     // M3: check how many /api/questions calls happened during initial render (should be 1, not 2).
     const qCount = await win.eval(`return __harness.fetches.filter(f => f.path === '/api/questions').length`)
