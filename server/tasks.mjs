@@ -281,9 +281,10 @@ export async function insertTask (db, accountId, requestKey, input, by = person(
   const inserted = await db.query(
     `INSERT INTO task (id, account_id, request_key, request_hash, repository_id, instruction, test_command, base_ref,
        agent, mode, data, work_item_id, criteria, priority, fallback_agents, author_account, author_device,
-       project_repository_id, routing, required_labels, required_commit, routing_request, worker_settings, agent_role)
+       project_repository_id, routing, required_labels, required_commit, routing_request, worker_settings, agent_role, shared_project_id)
      SELECT $1,$8,$2,$3,clone.id,$5,$6,$7,$9,$10,$11,$12,$13,$14,$15,$17,$18,
-       anchor.logical, $20, $21, $23, $24, $25, $26
+       anchor.logical, $20, $21, $23, $24, $25, $26,
+       CASE WHEN $10::text IN ('change', 'investigate', 'check') THEN clone.project_id END
      FROM (
        SELECT r.id, coalesce($19, r.project_repository_id) AS logical FROM repository r
        JOIN device d ON d.id = r.device_id WHERE r.id = $4 AND d.account_id = $8
@@ -291,7 +292,7 @@ export async function insertTask (db, accountId, requestKey, input, by = person(
        SELECT NULL::text, p.id FROM project_repository p WHERE p.id = $4 AND p.account_id = $8
      ) anchor
      CROSS JOIN LATERAL (
-       SELECT r.id FROM repository r JOIN device d ON d.id = r.device_id
+       SELECT r.id, r.project_id FROM repository r JOIN device d ON d.id = r.device_id
        WHERE r.removed_at IS NULL AND d.revoked_at IS NULL AND d.account_id = $8
          AND (r.kind = 'concierge') = ($16::boolean)
          AND ($22::text IS NULL OR d.id = $22)

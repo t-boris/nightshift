@@ -332,12 +332,24 @@ function tiles (project, summary, overview) {
     tile('git-branch', 'Repositories', String(summary.projectRepositories.filter(r => r.clones.length).length), `on ${summary.computers.length} computers`))
 }
 
-function overviewPage (project, summary, overview) {
+function sharedTaskCard (tasks) {
+  if (!tasks.length) return null
+  const { el } = ui
+  return el('section', { class: 'ws-card' }, el('h3', {}, 'Team tasks'),
+    el('ul', { class: 'ws-list' }, tasks.map(task => el('li', {},
+      el('div', { class: 'g' }, el('b', {}, task.instruction),
+        el('small', {}, `${task.author} · ${task.status}`),
+        task.summary && el('p', {}, task.summary),
+        task.revision && el('code', {}, task.revision.slice(0, 12)))))))
+}
+
+function overviewPage (project, summary, overview, { sharedTasks }) {
   const { el } = ui
   return [
     state.manager && !summary.manager && managerForm(project, summary, overview),
     tiles(project, summary, overview),
     managerCard(project, summary, overview),
+    sharedTaskCard(sharedTasks),
     el('div', { class: 'ws-cols' },
       el('section', { class: 'ws-card' }, el('h3', {}, 'Agents and tasks', el('span', { class: 'grow' }),
         el('button', { class: 'ib go', title: 'New task', 'aria-label': 'New task', onclick: () => { ui.setFacet('tasks'); setTimeout(() => $('instruction')?.focus(), 500) } }, icon('plus', 14))),
@@ -580,13 +592,43 @@ function sectionTabs () {
   }, icon(name, 14), ` ${label}`)))
 }
 
-function settingsPage (project, summary, overview) {
+function peopleCard (project, members) {
+  const { el, act } = ui
+  const address = el('input', { type: 'url', readOnly: true, hidden: true, 'aria-label': 'Invitation link' })
+  const message = el('output', { 'aria-live': 'polite' })
+  const copy = el('button', { class: 'plain', type: 'button', hidden: true, onclick: async () => {
+    try {
+      await navigator.clipboard.writeText(address.value)
+      message.textContent = 'Invitation link copied'
+    } catch {
+      address.select()
+    }
+  } }, 'Copy link')
+  return el('section', { class: 'ws-card' }, el('h3', {}, 'People'),
+    el('ul', { class: 'ws-list' }, members.map(member => el('li', {}, member.name))),
+    el('div', { class: 'ws-row' },
+      el('button', { type: 'button', onclick: () => act(async () => {
+        const invitation = await ui.api(`/api/projects/${project.id}/invitations`, { method: 'POST' })
+        address.value = new URL(`#join-project=${invitation.code}`, location.origin).href
+        address.hidden = false
+        copy.hidden = false
+        message.textContent = `One use · expires ${new Date(invitation.expiresAt).toLocaleString()}`
+      }) }, 'Create invitation link'),
+      address, copy, message),
+    project.joined && el('button', { class: 'plain danger', type: 'button', onclick: () => act(async () => {
+      await ui.api(`/api/projects/${project.id}/membership`, { method: 'DELETE' })
+      ui.chooseProject('')
+    }) }, 'Leave project'))
+}
+
+function settingsPage (project, summary, overview, { members }) {
   const { el, act } = ui
   const tabs = sectionTabs()
   if (state.section === 'roles') return [tabs, rolesPage(ui, project.id, overview.projects)]
   if (state.section === 'repositories') return [tabs, ...repositoriesSection(project, summary, overview)]
   if (state.section === 'computers') return [tabs, ...computersSection(project, summary, overview)]
   if (state.section === 'costs') return [tabs, spendCard(project), subscriptionsCard(project), limitsCard(project)]
+  if (project.joined) return [tabs, peopleCard(project, members)]
   const armed = state.deleting === project.id
   const name = el('input', { value: project.name, maxlength: 80, 'aria-label': 'Project name', 'data-keep': `name-${project.id}` })
   name.addEventListener('change', () => name.value.trim() && act(() => patch(project.id, { name: name.value })))
@@ -603,6 +645,7 @@ function settingsPage (project, summary, overview) {
     workerDefaultsCard(project, overview),
     defaultsCard(project, overview),
     outputPrivacy(project),
+    peopleCard(project, members),
     el('section', { class: 'ws-card danger' }, el('h3', {}, 'Danger zone'),
       el('div', { class: 'ws-row' },
         el('button', { class: armed ? 'danger' : 'plain danger', onclick: () => {
@@ -633,12 +676,16 @@ export async function render () {
   // A card asked for the form that starts a manager.
   if (projects.wanted.manager) { projects.wanted.manager = false; state.manager = true }
   const section = state.section
+  const sharedTasks = facet === 'overview'
+    ? (await ui.api(`/api/projects/${project.id}/shared-tasks`).catch(() => ({}))).tasks ?? [] : []
+  const members = facet === 'settings' && section === 'general'
+    ? (await ui.api(`/api/projects/${project.id}/members`).catch(() => ({}))).members ?? [] : []
   if (facet === 'settings' && section === 'costs') await Promise.all([loadBudgets(), loadCosts(project)]).catch(() => {})
   // Another project or section may have been chosen while the limits were fetched; that render draws it.
   if (ui.project() !== project.id || ui.facet() !== facet || state.section !== section) return
   const { el, draw } = ui
   const pick = ({ id, name, color, folder, settings, output_policy }) => [id, name, color, folder, settings, output_policy]
-  const base = [pick(project), state, facet, draft, edit]
+  const base = [pick(project), project.joined, state, facet, draft, edit, members, sharedTasks]
   // While a form is open the page is not redrawn for the output lines of working agents, so a menu stays open.
   const quiet = state.manager
   const lively = quiet ? summary.active.map(a => [a.id, a.status, a.approvals.map(p => p.id)]) : summary.active
@@ -655,7 +702,7 @@ export async function render () {
   const signature = facet === 'settings' && section === 'roles' ? [project.id, section, overview.projects.map(p => [p.id, p.name])]
     : [base, shape, overview.devices.map(d => [d.id, d.online])]
   draw(`ws-${facet}`, signature, () => {
-    const page = PAGES[facet](project, summary, overview).filter(Boolean)
+    const page = PAGES[facet](project, summary, overview, { members, sharedTasks }).filter(Boolean)
     $('projects').replaceChildren(topBar(project, TITLES[facet], summary, { start: facet !== 'settings' }), ...page)
     // The form for a repository is shown for one computer once, when asked for.
     if (facet === 'settings' && state.section === 'repositories') { state.adding = false; state.addDevice = null }

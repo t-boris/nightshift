@@ -7,6 +7,7 @@ import { computer, person, record } from './activity.mjs'
 import { transaction } from './db.mjs'
 import { HttpError } from './errors.mjs'
 import { scopeLabels } from './rules.mjs'
+import { projectForMember } from './project-members.mjs'
 
 // The colour bands of MarkView, given to new projects in turn.
 export const COLORS = ['#E5484D', '#F76B15', '#F5C518', '#30A46C', '#12A594', '#3E63DD', '#8E4EC6', '#D6409F']
@@ -64,7 +65,13 @@ export async function ownedProject (pool, accountId, id) {
 
 export async function list (pool, accountId) {
   const [projects, requests] = await Promise.all([
-    pool.query('SELECT id, name, color, settings, output_policy FROM project WHERE account_id = $1 ORDER BY name, created_at', [accountId]),
+    pool.query(
+      `SELECT p.id, p.name, p.color, p.account_id <> $1 AS joined,
+              CASE WHEN p.account_id = $1 THEN p.settings ELSE '{}'::jsonb END AS settings,
+              CASE WHEN p.account_id = $1 THEN p.output_policy ELSE '{}'::jsonb END AS output_policy
+       FROM project p WHERE p.account_id = $1 OR EXISTS
+         (SELECT 1 FROM project_member m WHERE m.project_id = p.id AND m.account_id = $1)
+       ORDER BY p.name, p.created_at`, [accountId]),
     pool.query(`SELECT q.id, q.kind, q.url, q.name, q.status, q.error, q.project_id, q.created_at, d.name AS device
                 FROM repository_request q JOIN device d ON d.id = q.device_id
                 WHERE q.account_id = $1 ORDER BY q.created_at DESC LIMIT 20`, [accountId])
@@ -128,8 +135,8 @@ export async function remove (pool, accountId, id) {
 }
 
 export async function assign (pool, accountId, repositoryId, input) {
-  const projectId = await ownedProject(pool, accountId, input?.projectId)
   return transaction(pool, async db => {
+    const projectId = await projectForMember(db, accountId, input?.projectId)
     const { rows: [logical] } = await db.query(
       'SELECT id FROM project_repository WHERE id = $1 AND account_id = $2', [repositoryId, accountId])
     const done = logical
@@ -151,7 +158,6 @@ export async function request (pool, accountId, input) {
   const { rows: [device] } = await pool.query(
     'SELECT id FROM device WHERE id = $1 AND account_id = $2 AND revoked_at IS NULL', [String(input?.deviceId ?? ''), accountId])
   if (!device) throw new HttpError(404, 'Choose a paired computer')
-  const projectId = await ownedProject(pool, accountId, input?.projectId)
   const kind = input?.kind === 'create' ? 'create' : 'clone'
   const url = kind === 'clone' ? String(input?.url ?? '').trim() : null
   if (kind === 'clone' && !isRepositoryAddress(url)) {
@@ -161,6 +167,7 @@ export async function request (pool, accountId, input) {
   if (!isFolderName(name)) throw new HttpError(400, 'The folder name may hold letters, digits, dot, dash and underscore')
   const id = newId('repreq')
   return transaction(pool, async db => {
+    const projectId = await projectForMember(db, accountId, input?.projectId)
     await db.query(
       'INSERT INTO repository_request (id, account_id, device_id, project_id, kind, url, name) VALUES ($1,$2,$3,$4,$5,$6,$7)',
       [id, accountId, device.id, projectId, kind, url, name])
@@ -194,13 +201,20 @@ export async function finish (pool, deviceId, id, input) {
     const { rowCount } = await pool.query(`SELECT 1 FROM repository WHERE id = $1 AND device_id = $2 AND kind = 'git'`, [repositoryId, deviceId])
     if (!rowCount) throw new HttpError(400, 'This computer has not added that repository')
   }
-  const { rows: [done] } = await pool.query(
-    `UPDATE repository_request SET status = $3, error = $4, repository_id = $5, finished_at = now()
-     WHERE id = $1 AND device_id = $2 AND status = 'pending' RETURNING project_id`,
-    [id, deviceId, error ? 'failed' : 'done', error, repositoryId])
-  if (done?.project_id && repositoryId) {
-    await pool.query('UPDATE repository SET project_id = $2 WHERE id = $1', [repositoryId, done.project_id])
-  }
+  await transaction(pool, async db => {
+    const { rows: [pendingRequest] } = await db.query(
+      "SELECT account_id, project_id FROM repository_request WHERE id = $1 AND device_id = $2 AND status = 'pending'",
+      [id, deviceId])
+    if (!pendingRequest) return
+    await projectForMember(db, pendingRequest.account_id, pendingRequest.project_id)
+    const { rows: [done] } = await db.query(
+      `UPDATE repository_request SET status = $3, error = $4, repository_id = $5, finished_at = now()
+       WHERE id = $1 AND device_id = $2 AND status = 'pending' RETURNING project_id`,
+      [id, deviceId, error ? 'failed' : 'done', error, repositoryId])
+    if (done?.project_id && repositoryId) {
+      await db.query('UPDATE repository SET project_id = $2 WHERE id = $1', [repositoryId, done.project_id])
+    }
+  })
   return {}
 }
 

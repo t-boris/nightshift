@@ -5,6 +5,7 @@ import { promisify } from 'node:util'
 import { newId, newSecret, sha256 } from '../shared/protocol.mjs'
 import { transaction } from './db.mjs'
 import { HttpError } from './errors.mjs'
+import { joinProject, projectGrant } from './project-members.mjs'
 
 export const SESSION_COOKIE = 'ns_session'
 export const SESSION_SECONDS = 30 * 24 * 3600
@@ -79,6 +80,7 @@ export async function createAccount (db, { purpose, grantHash, name, email, pass
   // Serialized so that two holders of setup secrets cannot both become the first account.
   await db.query('SELECT pg_advisory_xact_lock($1)', [0x61636374])
   const first = !(await hasAccount(db))
+  let project = null
   if (purpose === 'setup') {
     if (!first) throw new HttpError(409, 'This installation already has an account. Sign in or ask for an invitation')
     const used = await db.query(
@@ -86,8 +88,10 @@ export async function createAccount (db, { purpose, grantHash, name, email, pass
        WHERE secret_hash = $1 AND used_at IS NULL AND expires_at > now()`, [grantHash])
     if (!used.rowCount) throw new HttpError(401, 'The setup secret is invalid, expired or already used')
   } else {
+    project = await projectGrant(db, grantHash)
+    const table = project ? 'project_invitation' : 'invitation'
     const used = await db.query(
-      `UPDATE invitation SET used_at = now() WHERE code_hash = $1 AND used_at IS NULL AND expires_at > now()`,
+      `UPDATE ${table} SET used_at = now() WHERE code_hash = $1 AND used_at IS NULL AND expires_at > now()`,
       [grantHash])
     if (!used.rowCount) throw new HttpError(401, 'The invitation is invalid, expired or already used')
   }
@@ -97,6 +101,7 @@ export async function createAccount (db, { purpose, grantHash, name, email, pass
   const id = newId('acc')
   await db.query('INSERT INTO account (id, name, email, password_hash) VALUES ($1,$2,$3,$4)',
     [id, name, email, passwordHash])
+  if (project) await joinProject(db, project, id)
   if (first) {
     for (const table of ['device', 'task', 'pairing_code']) {
       await db.query(`UPDATE ${table} SET account_id = $1 WHERE account_id IS NULL`, [id])

@@ -294,3 +294,28 @@ test('F33 Z3: GitHub and Google sign-in, linking and error return preserve a val
     assert.equal(res.location, '/', `unsafe returnTo ${JSON.stringify(bad)} must fall back to /`)
   }
 })
+
+test('a project invitation signs in a matching GitHub account or creates one, then grants the one project', async () => {
+  const makeProject = async name => (await post('/api/projects', { name })).body.id
+  const invite = async (projectId, cookie) => (await post('/api/projects/' + projectId + '/invitations', {}, cookie)).body.code
+  const alpha = await makeProject('OAuth project Alpha')
+  const beta = await makeProject('OAuth project Beta')
+  const identity = { id: 890123, login: 'project-guest', name: 'Project guest', email: null }
+  const initial = await invite(alpha, service.cookie)
+  const joined = await providerSignIn('github', identity, { invitation: initial }, { cookie: '' })
+  assert.equal(joined.error, null)
+  assert.ok(joined.cookie)
+  const caller = await account(joined.cookie)
+  const first = (await service.call('/api/overview', { cookie: joined.cookie })).body.projects
+  assert.deepEqual(first.map(p => p.id), [alpha])
+  const used = await providerSignIn('github', identity, { invitation: initial }, { cookie: '' })
+  assert.equal(used.cookie, undefined)
+
+  const renewal = await invite(beta, service.cookie)
+  const existing = await providerSignIn('github', identity, { invitation: renewal }, { cookie: '' })
+  assert.equal(existing.error, null)
+  assert.ok(existing.cookie)
+  assert.equal((await account(existing.cookie)).id, caller.id)
+  const both = (await service.call('/api/overview', { cookie: existing.cookie })).body.projects
+  assert.deepEqual(both.map(p => p.id), [alpha, beta])
+})

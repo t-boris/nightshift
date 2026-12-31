@@ -56,6 +56,9 @@ const OWNERS = {
  * What a computer reaches when it acts for its owner, as the local MCP server of an IDE does (F16): only its own
  * active Git folders and non-concierge tasks in them, while the computer itself is not revoked. `$2` is the computer.
  */
+const MEMBER_PROJECTS = `SELECT p.id, $2::text AS account_id FROM project p WHERE p.id = ANY($1)
+  AND (p.account_id = $2 OR EXISTS (SELECT 1 FROM project_member m WHERE m.project_id = p.id AND m.account_id = $2))`
+
 const ON_COMPUTER = {
   repository: `SELECT r.id, d.account_id FROM repository r JOIN device d ON d.id = r.device_id
     WHERE r.id = ANY($1) AND r.device_id = $2 AND r.removed_at IS NULL AND r.kind = 'git' AND d.revoked_at IS NULL`,
@@ -65,7 +68,7 @@ const ON_COMPUTER = {
 
 export const KINDS = Object.keys(OWNERS)
 export const COMPUTER_KINDS = Object.keys(ON_COMPUTER)
-export const ACTIONS = ['read', 'change', 'claim', 'history']
+export const ACTIONS = ['read', 'change', 'claim', 'history', 'member']
 
 /** The words of the refusal for a kind of thing. */
 export const refusal = kind => kind === 'pairRequest'
@@ -76,12 +79,17 @@ export const refusal = kind => kind === 'pairRequest'
  * Whether `who` may `action` every one of the things of `kind` with these ids. `who` is `{ account }` for a person who
  * signed in, or `{ account, device }` for a computer that acts for its owner. Ownership decides actions today.
  * - `claim`: creating or updating an owned binding (e.g. a push subscription endpoint): unclaimed or caller's own.
+ * - `member`: project membership grants access to the named project. Other resource kinds still use ownership.
  * - `history`: reading the activity of an object, including one the caller later deleted (project, voice session).
  */
 export async function may (db, who, action, kind, ids) {
   if (!ACTIONS.includes(action)) throw new Error(`Unknown action ${action}`)
   const wanted = [...new Set(ids)]
   if (!wanted.length) return true
+  if (!who.device && action === 'member' && kind === 'project') {
+    const { rowCount } = await db.query(MEMBER_PROJECTS, [wanted, who.account])
+    return rowCount === wanted.length
+  }
   const query = who.device
     ? (Object.hasOwn(ON_COMPUTER, kind) ? ON_COMPUTER[kind] : null)
     : (Object.hasOwn(OWNERS, kind) ? OWNERS[kind][1] : null)

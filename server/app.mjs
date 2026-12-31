@@ -30,6 +30,7 @@ import * as outage from './outage.mjs'
 import { scopeLabels } from './rules.mjs'
 import { changeOutputPolicy, eraseOutput } from './output-privacy.mjs'
 import * as projects from './projects.mjs'
+import * as projectMembers from './project-members.mjs'
 import * as callassistant from './callassistant.mjs'
 import * as callnotice from './callnotice.mjs'
 import * as push from './push.mjs'
@@ -342,6 +343,18 @@ export async function createApp ({
       json(response, 200, await push.subscribe(pool, account, body))),
     route('DELETE', '/api/push', { json: true, body: { endpoint: 'pushSubscription' } }, async ({ response, account, body }) =>
       json(response, 200, await push.unsubscribe(pool, account, body))),
+    route('POST', '/api/project-invitations/accept', {
+      own: 'a share granted by the one-time invitation supplied by the caller', json: true, fields: ['code']
+    }, async ({ response, account, body }) =>
+      json(response, 200, await projectMembers.acceptInvitation(pool, account, body))),
+    route('GET', '/api/projects/:project/shared-tasks', { action: 'member' }, async ({ response, account, params }) =>
+      json(response, 200, await projectMembers.sharedTasks(pool, account, params.project))),
+    route('GET', '/api/projects/:project/members', { action: 'member' }, async ({ response, account, params }) =>
+      json(response, 200, await projectMembers.listMembers(pool, account, params.project))),
+    route('POST', '/api/projects/:project/invitations', { action: 'member' }, async ({ response, account, params }) =>
+      json(response, 201, await projectMembers.createInvitation(pool, account, params.project))),
+    route('DELETE', '/api/projects/:project/membership', { action: 'member' }, async ({ response, account, params }) =>
+      json(response, 200, await projectMembers.leaveProject(pool, account, params.project))),
     route('POST', '/api/projects', { own: 'a new project of the caller', json: true, fields: ['name', 'color'] }, async ({ response, account, body }) =>
       json(response, 201, await projects.create(pool, account, body))),
     route('PATCH', '/api/projects/:project', {
@@ -353,10 +366,10 @@ export async function createApp ({
       json(response, 200, await changeOutputPolicy(pool, account, params.project, body))),
     route('DELETE', '/api/projects/:project', {}, async ({ response, account, params }) =>
       json(response, 200, await projects.remove(pool, account, params.project))),
-    route('PUT', '/api/repositories/:repository/project', { json: true, body: { projectId: 'project' } }, async ({ response, account, params, body }) =>
+    route('PUT', '/api/repositories/:repository/project', { action: 'member', json: true, body: { projectId: 'project' } }, async ({ response, account, params, body }) =>
       json(response, 200, await projects.assign(pool, account, params.repository, body))),
     route('POST', '/api/repository-requests', {
-      json: true, body: { deviceId: 'device', projectId: 'project' }, fields: ['kind', 'url', 'name']
+      action: 'member', json: true, body: { deviceId: 'device', projectId: 'project' }, fields: ['kind', 'url', 'name']
     }, async ({ response, account, body }) =>
       json(response, 201, await projects.request(pool, account, body))),
     route('POST', '/api/pairing-codes', { own: 'a pairing code for a computer of the caller' }, async ({ response, account }) =>
