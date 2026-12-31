@@ -6,7 +6,7 @@ import { HttpError } from './errors.mjs'
 import { assessRisk } from './risk.mjs'
 import { lockDevice, PRIORITIES } from './scheduler.mjs'
 import { automaticWait, automaticWaits, moveOptions, routingOf } from './routing.mjs'
-import { repositoryDefaults, resolveWorkerSettings, workerSettings } from './worker-settings.mjs'
+import { repositoryDefaults, resolveWorkerSettings, settingsForAgent, workerSettings } from './worker-settings.mjs'
 import { conciergeMode } from './agents.mjs'
 
 const text = (value, name, max) => {
@@ -215,8 +215,10 @@ export async function insertTask (db, accountId, requestKey, input, by = person(
 
   const known = await original()
   if (known) return known
-  const selected = resolveWorkerSettings(input?.defaults ??
-    (input?.inheritWorkerSettings ? await repositoryDefaults(db, accountId, payload.repositoryId) : {}), choices)
+  const candidates = [payload.agent ?? 'codex', ...(payload.fallbackAgents ?? [])]
+  const defaults = input?.defaults ??
+    (input?.inheritWorkerSettings ? await repositoryDefaults(db, accountId, input?.projectRepository ?? payload.repositoryId) : {})
+  const selected = resolveWorkerSettings(defaults, choices, candidates)
   const authorAccount = by.actor === 'person' ? by.account : null
   const authorDevice = by.actor === 'computer' ? by.device : null
   const inserted = await db.query(
@@ -268,7 +270,7 @@ export function submitTaskIn (db, accountId, requestKey, input, by = person(acco
   }
   return insertTask(db, accountId, requestKey, {
     repositoryId, instruction, testCommand, baseRef, agent, priority, fallbackAgents, routing,
-    mode: mode === 'investigate' ? mode : 'change', settings, inheritWorkerSettings: by.actor === 'person'
+    mode: mode === 'investigate' ? mode : 'change', settings, inheritWorkerSettings: true
   }, by)
 }
 
@@ -304,7 +306,11 @@ export async function followUp (pool, accountId, taskId, requestKey, input) {
   }
   const body = text(input?.instruction, 'Instruction', 20000)
   const agent = agentId(input?.agent)
-  const hash = sha256(agent ? canonical({ body, agent }) : body)
+  const choices = workerSettings(input?.settings, { singleAgent: true })
+  const hasChoices = Object.keys(choices).length > 0
+  const hash = sha256(hasChoices
+    ? canonical({ body, ...(agent ? { agent } : {}), settings: choices })
+    : agent ? canonical({ body, agent }) : body)
   return transaction(pool, async db => {
     const { rows: [task] } = await db.query(
       `SELECT t.*, r.removed_at, d.revoked_at FROM task t
@@ -323,9 +329,29 @@ export async function followUp (pool, accountId, taskId, requestKey, input) {
     if (task.revoked_at || task.removed_at) {
       throw new HttpError(409, 'The computer or folder of this task is no longer permitted')
     }
+    const nextAgent = agent ?? task.agent
+    const switched = nextAgent !== task.agent
+    let nextSettings
+    if (!switched) {
+      nextSettings = resolveWorkerSettings(settingsForAgent(task.worker_settings, task.agent), choices, [nextAgent])
+    } else {
+      const defaults = await repositoryDefaults(db, accountId, task.project_repository_id ?? task.repository_id)
+      const base = {
+        ...settingsForAgent(defaults, nextAgent),
+        // Preserve the task's permission when switching agents so a follow-up never silently escalates it.
+        ...(task.worker_settings?.permission ? { permission: task.worker_settings.permission } : {})
+      }
+      nextSettings = resolveWorkerSettings(base, choices, [nextAgent])
+    }
     const by = person(accountId)
-    await queueAttempt(db, task, { requestKey, hash, body, mode: task.mode, data: {}, agent, by })
-    await record(db, { owner: accountId, by, subject: 'task', id: taskId, action: 'follow_up', detail: agent ? { agent } : {} })
+    await queueAttempt(db, task, {
+      requestKey, hash, body, mode: task.mode, data: {}, agent,
+      fallbackAgents: switched ? [] : null, options: nextSettings, by
+    })
+    await record(db, {
+      owner: accountId, by, subject: 'task', id: taskId, action: 'follow_up',
+      detail: { ...(agent ? { agent } : {}), ...(hasChoices ? { settings: choices } : {}) }
+    })
     return { existing: false }
   })
 }

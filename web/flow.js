@@ -1,6 +1,6 @@
 // Workflows and their runs (F53).
 import { icon } from './icons.js'
-import { workerAgents, workerFields, launchDetails } from './worker-settings.js'
+import { agentInherited, launchDetails, multiWorkerFields, summarizeStepSettings, workerAgents, workerFields } from './worker-settings.js'
 import { field, form, dollars } from './work.js'
 
 const $ = id => document.getElementById(id)
@@ -10,9 +10,11 @@ let editMode = null
 let editing = null
 // A delete is asked for by two presses; the first one is remembered here for a few seconds.
 let armed = { id: null, at: 0 }
+// A v2 workflow file carrying step settings waits for the owner's confirmation before import.
+let pendingImport = null
 
 export function setup (helpers) { ui = helpers }
-export function reset () { editMode = null; editing = null; armed = { id: null, at: 0 } }
+export function reset () { editMode = null; editing = null; armed = { id: null, at: 0 }; pendingImport = null }
 
 const newKey = () => crypto.randomUUID()
 const send = (path, body = {}, method = 'POST', key) => ui.api(path,
@@ -107,7 +109,9 @@ function stepEditor (workflow, step) {
   const clones = overview.repositories.filter(r => !workflow.projectId || r.project_id === workflow.projectId)
   const agents = [...new Set([...(step?.agents ?? []), ...clones.flatMap(r => ui.agentChoices(r.id).map(a => a.id))])]
   const inherited = overview.projects.find(p => p.id === workflow.projectId)?.settings?.worker ?? {}
-  const options = workerFields(el, { id: `step-launch-${workflow.id}`, inherited })
+  const optionsWrap = el('div', { class: 'step-worker-wrap' })
+  let options = null
+  let optionsMode = null
   const selected = () => [...node.querySelectorAll('input[name=agents]:checked')].map(b => b.value)
   const after = new Map((step?.after ?? []).map(e => [e.step, e.on]))
   const save = next => send(`/api/workflows/${workflow.id}`, { definition: { steps: next } }, 'PUT')
@@ -123,7 +127,7 @@ function stepEditor (workflow, step) {
     field('Agent role', select('role', [['plan', 'plan'], ['implement', 'implement'], ['review', 'review']], step?.role)),
     el('fieldset', {}, el('legend', {}, 'Eligible agents, first preferred'), agents.map(a => el('label', { class: 'check' },
       el('input', { type: 'checkbox', name: 'agents', value: a, checked: step?.agents?.includes(a) }), ` ${ui.agentName(a)}`))),
-    options.node,
+    optionsWrap,
     field('Instruction', el('textarea', { name: 'instruction', rows: 2 }, step?.instruction ?? '')),
     field('Required labels', el('input', { name: 'labels', value: step?.labels?.join(', '), maxlength: 800, placeholder: 'os:linux, tool:docker' })),
     field('Command (check or implement)', el('input', { name: 'command', value: step?.command, maxlength: 2000 })),
@@ -140,7 +144,7 @@ function stepEditor (workflow, step) {
       kind: values.kind,
       role: values.role,
       agents: chosen,
-      ...(values.kind === 'agent' ? { settings: options.value() } : {}),
+      ...(values.kind === 'agent' ? { settings: options?.value() ?? {} } : {}),
       instruction: values.instruction,
       command: values.command,
       ...(values.kind !== 'approval' && values.labels?.trim() ? { labels: values.labels.split(',').map(label => label.trim().toLowerCase()).filter(Boolean) } : {}),
@@ -150,10 +154,46 @@ function stepEditor (workflow, step) {
     await save(step ? steps.map(s => s.id === step.id ? next : s) : [...steps, next])
     editing = null
   })
-  const updateOptions = (saved = options.value()) => {
-    options.node.hidden = node.querySelector('[name=kind]').value !== 'agent'
-    options.node.disabled = options.node.hidden
-    options.setAgents(workerAgents(overview, clones, { ids: selected() }), saved)
+  const toSingle = (vals, id) => {
+    const scoped = id && vals?.agents?.[id]
+    return {
+      ...(vals?.permission !== undefined ? { permission: vals.permission } : {}),
+      ...(scoped && Object.hasOwn(scoped, 'model') ? { model: scoped.model } : Object.hasOwn(vals ?? {}, 'model') ? { model: vals.model } : {}),
+      ...(scoped && Object.hasOwn(scoped, 'skills') ? { skills: scoped.skills } : Object.hasOwn(vals ?? {}, 'skills') ? { skills: vals.skills } : {})
+    }
+  }
+  const toMulti = (vals, ids) => {
+    const perAgent = { ...(vals?.agents ?? {}) }
+    const first = ids[0]
+    if (first && !perAgent[first] && (Object.hasOwn(vals ?? {}, 'model') || Object.hasOwn(vals ?? {}, 'skills'))) {
+      perAgent[first] = {
+        ...(Object.hasOwn(vals, 'model') ? { model: vals.model } : {}),
+        ...(Object.hasOwn(vals, 'skills') ? { skills: vals.skills } : {})
+      }
+    }
+    return {
+      ...(vals?.permission !== undefined ? { permission: vals.permission } : {}),
+      ...(Object.keys(perAgent).length ? { agents: perAgent } : {})
+    }
+  }
+  const updateOptions = (saved = options?.value() ?? {}) => {
+    const isAgent = node.querySelector('[name=kind]').value === 'agent'
+    const ids = selected()
+    const multi = ids.length > 1 || Boolean(saved?.agents && Object.keys(saved.agents).length > 1)
+    const mode = multi ? 'multi' : 'single'
+    if (mode !== optionsMode) {
+      optionsMode = mode
+      options = multi
+        ? multiWorkerFields(el, { id: `step-launch-${workflow.id}`, inherited, agentName: ui.agentName })
+        : workerFields(el, { id: `step-launch-${workflow.id}`, inherited: agentInherited(inherited, ids[0]) })
+      optionsWrap.replaceChildren(options.node)
+    }
+    optionsWrap.hidden = !isAgent
+    options.node.hidden = !isAgent
+    options.node.disabled = !isAgent
+    const profiles = workerAgents(overview, clones, { ids })
+    if (multi) options.setAgents(profiles, toMulti(saved, ids), { order: ids })
+    else options.setAgents(profiles, toSingle(saved, ids[0]), agentInherited(inherited, ids[0]))
   }
   updateOptions(step?.settings ?? {})
   for (const control of node.querySelectorAll('[name=kind], [name=agents]')) {
@@ -275,12 +315,21 @@ function workflowView (workflow, { items, inProject, projects }) {
     await send(`/api/workflows/${workflow.id}/copy`, { projectId: add.value })
     ui.notice(`Added to the project. Open the project's Workflows to edit and run it.`)
   }))
+  const configured = workflow.draft.steps
+    .map(step => ({ step, ...summarizeStepSettings(step, ui.agentName) }))
+    .filter(entry => entry.items.length > 0)
   return [
     workflowHead(workflow),
     inProject && differenceNote(workflow),
     on && el('div', { class: 'ws-field' }, el('label', {}, 'Name'), rename),
     workflow.problems.length > 0 && el('ul', { class: 'error' }, workflow.problems.map(p => el('li', {}, p.message))),
     graph(workflow.draft.steps, {}, on ? { open: editing, on: id => { editing = editing === id ? null : id; ui.refresh() } } : null),
+    configured.length > 0 && el('section', { class: 'step-settings-summary' },
+      el('h3', {}, 'Step agent settings'),
+      el('ul', {}, configured.map(({ step, hasFull, items }) => el('li', {},
+        el('strong', {}, step.name || step.id), ' ',
+        hasFull && el('span', { class: 'badge failed' }, 'Full access'),
+        ' · ', items.join(' · '))))),
     on && !editing && el('p', { class: 'hint' }, 'Click a step to change it.'),
     on && el('div', { class: 'actions' }, el('button', { type: 'button', class: 'plain', onclick: () => { editing = 'new'; ui.refresh() } }, icon('plus', 14), ' Add a step')),
     on && editing && stepEditor(workflow, open),
@@ -328,6 +377,13 @@ function runView (run) {
 function importer (projectId) {
   const { el, act } = ui
   const input = el('input', { type: 'file', accept: '.json,application/json', hidden: true, 'aria-label': 'Workflow file' })
+  const finishImport = async (document, targetProject) => {
+    const { id } = await send('/api/workflows/import', { document, projectId: targetProject || undefined })
+    pendingImport = null
+    ui.openObject('workflow', id)
+    editMode = null
+    editing = null
+  }
   input.addEventListener('change', () => {
     const file = input.files[0]
     input.value = ''
@@ -339,14 +395,40 @@ function importer (projectId) {
       } catch {
         throw new Error('That file is not a NightShift workflow: it is not JSON.')
       }
-      const { id } = await send('/api/workflows/import', { document, projectId: projectId || undefined })
-      ui.openObject('workflow', id)
-      editMode = null
-      editing = null
+      const steps = Array.isArray(document?.definition?.steps) ? document.definition.steps : []
+      const configured = document?.format === 'nightshift-workflow' && document.version >= 2
+        ? steps.map(step => ({ step, ...summarizeStepSettings(step, ui.agentName) })).filter(e => e.items.length > 0)
+        : []
+      if (configured.length) {
+        pendingImport = { document, projectId: projectId || undefined, configured }
+        return
+      }
+      await finishImport(document, projectId)
     })
   })
-  return el('div', { class: 'actions' },
-    el('button', { type: 'button', class: 'plain', title: 'Add a workflow that was exported from NightShift', onclick: () => input.click() }, icon('upload', 14), ' Import a file'), input)
+  const preview = pendingImport && el('section', { class: 'import-preview note', role: 'region', 'aria-label': 'Review workflow settings before import' },
+    el('h3', { tabindex: '-1' }, `Review before importing: ${pendingImport.document.name || 'Workflow'}`),
+    pendingImport.configured.some(e => e.hasFull) && el('p', { class: 'import-warning', role: 'status' },
+      el('span', { class: 'badge failed' }, 'Full access'),
+      ' One or more steps request full access. The workflow is imported as a draft, and full access runs only where your computer allows it.'),
+    el('p', { class: 'hint' }, 'This file includes step agent settings (models, permission modes or skills):'),
+    el('ul', {}, pendingImport.configured.map(({ step, hasFull, items }) => el('li', {},
+      el('strong', {}, step.name || step.id), ' ',
+      hasFull && el('span', { class: 'badge failed' }, 'Full access'),
+      ' · ', items.join(' · ')))),
+    el('div', { class: 'actions' },
+      el('button', {
+        type: 'button', class: 'confirm-import',
+        onclick: () => act(() => finishImport(pendingImport.document, pendingImport.projectId))
+      }, 'Import as draft'),
+      el('button', {
+        type: 'button', class: 'plain cancel-import',
+        onclick: () => { pendingImport = null; ui.refresh() }
+      }, 'Cancel')))
+  return el('div', { class: 'importer' },
+    el('div', { class: 'actions' },
+      el('button', { type: 'button', class: 'plain', title: 'Add a workflow that was exported from NightShift', onclick: () => input.click() }, icon('upload', 14), ' Import a file'), input),
+    preview)
 }
 
 export async function renderFlows ({ kind, id, detail }) {
@@ -363,7 +445,7 @@ export async function renderFlows ({ kind, id, detail }) {
   const shown = inProject ? overview.within(runs)
     : runs.filter(r => !overview.everything.find(x => x.id === r.repository_id)?.project_id)
   const stateOf = w => w.unpublished ? 'unpublished' : w.version ? `v${w.version}` : 'draft'
-  draw('flow-list', [workflows, library, shown, selected, inProject], () => {
+  draw('flow-list', [workflows, library, shown, selected, inProject, pendingImport], () => {
     const row = (kind, id, text, badge) => el('li', { class: selected[kind] === id ? 'selected' : '' },
       el('button', { class: 'plain', onclick: () => ui.openObject(kind, id) }, text),
       badge && el('span', { class: 'badge' }, badge))

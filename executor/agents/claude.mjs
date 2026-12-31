@@ -91,10 +91,27 @@ export function createSession ({ cwd, resume, model, permission = 'ask', plugin,
     if (m.type === 'control_request' && m.request?.subtype === 'can_use_tool') return decide(m)
     if (m.type === 'system' && m.subtype === 'init') {
       session = m.session_id
+      const reportedModel = typeof m.model === 'string' && m.model ? m.model : null
+      const reportedPermission = Object.keys(PERMISSIONS).find(key => PERMISSIONS[key] === m.permissionMode) ?? null
+      const initSkills = [
+        ...(Array.isArray(m.skills) ? m.skills : []),
+        ...(Array.isArray(m.slash_commands) ? m.slash_commands : [])
+      ].map(s => typeof s === 'string' ? s : s?.name).filter(Boolean)
+      const confirmedSkills = plugin
+        ? skillNames.filter(name => initSkills.some(id => id === name || id.endsWith(`:${name}`)))
+        : []
+      const skillsObserved = !plugin
+        ? Array.isArray(m.skills)
+        : confirmedSkills.length === skillNames.length && skillNames.length > 0
       hooks.started(session, session, {
-        model: m.model ?? requested ?? null,
-        permission: Object.keys(PERMISSIONS).find(key => PERMISSIONS[key] === m.permissionMode) ?? permission,
-        skills: plugin ? skillNames : []
+        model: reportedModel ?? requested ?? null,
+        permission: reportedPermission ?? permission,
+        skills: skillsObserved ? confirmedSkills : (plugin ? skillNames : []),
+        source: {
+          model: reportedModel ? 'agent' : (requested ? 'requested' : 'default'),
+          permission: reportedPermission ? 'agent' : 'requested',
+          skills: skillsObserved ? 'agent' : (plugin ? 'requested' : 'default')
+        }
       })
     } else if (m.type === 'assistant') {
       for (const part of m.message?.content ?? []) {

@@ -70,12 +70,27 @@ export async function nextEligible (db, device, attemptId) {
                SELECT 1 FROM jsonb_to_recordset($5::jsonb) AS a(id text, destination text, models text[], skills text[], full_access boolean, worker_settings boolean)
                WHERE (a.id = t.agent OR a.id = ANY(t.fallback_agents))
                  AND a.destination = ANY(r.destinations)
-                 AND (t.worker_settings = '{}' OR (
-                   a.worker_settings
-                   AND (NOT t.worker_settings ? 'model' OR t.worker_settings->>'model' = ANY(a.models))
-                   AND (NOT t.worker_settings ? 'skills' OR t.worker_settings->'skills' <@ to_jsonb(a.skills))
-                   AND (t.worker_settings->>'permission' IS DISTINCT FROM 'full' OR a.full_access)
-                 ))
+                 AND (
+                   (
+                     NOT (t.worker_settings ? 'permission')
+                     AND CASE WHEN t.worker_settings ? 'agents'
+                       THEN NOT (coalesce(t.worker_settings->'agents'->a.id, '{}'::jsonb) ?| ARRAY['model', 'skills'])
+                       ELSE NOT (t.worker_settings ?| ARRAY['model', 'skills']) END
+                   )
+                   OR (
+                     a.worker_settings
+                     AND (t.worker_settings->>'permission' IS DISTINCT FROM 'full' OR a.full_access)
+                     AND CASE WHEN t.worker_settings ? 'agents' THEN
+                       (NOT (coalesce(t.worker_settings->'agents'->a.id, '{}'::jsonb) ? 'model')
+                         OR t.worker_settings->'agents'->a.id->>'model' = ANY(a.models))
+                       AND (NOT (coalesce(t.worker_settings->'agents'->a.id, '{}'::jsonb) ? 'skills')
+                         OR t.worker_settings->'agents'->a.id->'skills' <@ to_jsonb(a.skills))
+                     ELSE
+                       (NOT (t.worker_settings ? 'model') OR t.worker_settings->>'model' = ANY(a.models))
+                       AND (NOT (t.worker_settings ? 'skills') OR t.worker_settings->'skills' <@ to_jsonb(a.skills))
+                     END
+                   )
+                 )
              )
            )
          ))

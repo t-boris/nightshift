@@ -80,7 +80,7 @@ export async function change (pool, accountId, id, input) {
   const name = input?.name === undefined ? null : nameOf(input.name)
   if (input?.color !== undefined && !COLORS.includes(input.color)) throw new HttpError(400, 'Unknown colour')
   const settings = input?.settings === undefined ? null : await settingsOf(pool, accountId, input.settings)
-  const worker = input?.settings?.worker === undefined ? null : workerSettings(input.settings.worker)
+  const worker = input?.settings?.worker === undefined ? null : workerSettings(input.settings.worker, { project: true })
   const manager = worker && Object.keys(input.settings).every(key => key === 'worker') ? null : settings
   // The history keeps what was set, as it was kept.
   const detail = Object.fromEntries(Object.entries({ name, color: input?.color ?? null, settings: worker ? { ...settings, worker } : settings }).filter(([, value]) => value !== null))

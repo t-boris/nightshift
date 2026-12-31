@@ -192,10 +192,12 @@ export async function takeLibraryVersion (pool, accountId, id) {
 const FORMAT = 'nightshift-workflow'
 const FORMAT_VERSION = 2
 
-/** The draft as a file that can be shared: the name and the steps. No ids, computers, runs or settings of this account. */
+/** The draft as a file that can be shared: the name, steps and any step agent settings (format 2). No ids, computers, runs or account settings. */
 export async function exportWorkflow (pool, accountId, id) {
   const workflow = await ownedWorkflow(pool, accountId, id)
-  return { format: FORMAT, version: FORMAT_VERSION, name: workflow.name, definition: normalize(workflow.draft) }
+  const definition = normalize(workflow.draft)
+  const hasSettings = definition.steps.some(step => step.settings && Object.keys(step.settings).length > 0)
+  return { format: FORMAT, version: hasSettings ? FORMAT_VERSION : 1, name: workflow.name, definition }
 }
 
 /** A shared file becomes a draft of the library, or of a project. A name that is taken gets a number. */
@@ -274,7 +276,7 @@ export async function runDetail (pool, accountId, id) {
             t.required_commit, t.fallback_agents, t.agent AS requested_agent, t.worker_settings, a.result->'usage'->>'totalTokens' AS tokens, a.cost->>'usd' AS usd,
             (SELECT count(*)::int FROM approval p WHERE p.attempt_id = a.id AND p.status = 'pending') AS questions
      FROM run_step s LEFT JOIN task t ON t.id = s.task_id
-     LEFT JOIN attempt a ON a.task_id = t.id AND (a.id = s.attempt_id OR (s.attempt_id IS NULL AND a.generation = t.generation))
+     LEFT JOIN attempt a ON a.task_id = t.id AND (a.id = s.attempt_id OR (s.attempt_id IS NULL AND t.status <> 'waiting' AND a.generation = t.generation))
      LEFT JOIN device d ON d.id = a.device_id
      WHERE s.run_id = $1 ORDER BY s.started_at, s.iteration`, [id])
   const waiting = await automaticWaits(pool, accountId, steps.filter(s => s.status === 'active')
@@ -460,10 +462,8 @@ async function changeOf (db, run) {
 }
 
 function stepLaunch (run, step) {
-  const options = resolveWorkerSettings(run.worker_defaults, step.settings)
-  if (!Object.keys(options).length && !Object.keys(step.settings ?? {}).length &&
-      !Object.keys(run.worker_defaults ?? {}).length) return {}
   const [agent, ...fallbackAgents] = step.agents ?? []
+  const options = resolveWorkerSettings(run.worker_defaults, step.settings, [agent, ...fallbackAgents].filter(Boolean))
   return { options, agent, fallbackAgents }
 }
 
@@ -478,8 +478,9 @@ async function start (db, run, steps, step, rows) {
   // A later implement step continues the same branch and session.
   if (step.role === 'implement' && change) {
     const { rows: [task] } = await db.query('SELECT * FROM task WHERE id = $1 FOR UPDATE', [change.task_id])
+    const iteration = await iterations(db, run, step) + 1
     await queueAttempt(db, task, {
-      requestKey: `${run.id}-${step.id}`.slice(0, 100), body: step.instruction, mode: 'change', data: {}, by: system('workflow'),
+      requestKey: `${run.id}-${step.id}-${iteration}`.slice(0, 100), body: step.instruction, mode: 'change', data: {}, by: system('workflow'),
       labels: step.labels ?? [], requiredCommit: change.head, ...stepLaunch(run, step)
     })
     return { status: 'active', taskId: task.id }

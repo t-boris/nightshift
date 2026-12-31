@@ -1,4 +1,5 @@
 // Work items with their evidence (F35, F52, F62, F63), review and merge (F60, F61) and usage (F27).
+import { agentInherited, workerAgents, workerFields } from './worker-settings.js'
 const $ = id => document.getElementById(id)
 let ui = null
 let usageGroup = 'project'
@@ -131,19 +132,49 @@ function itemView (item) {
       field('Criterion', el('input', { name: 'body', required: true, maxlength: 2000 })),
       field('Check command (optional)', el('input', { name: 'checkCommand', maxlength: 2000 }))
     ], values => ui.api(`/api/items/${item.id}`, { method: 'PATCH', body: { addCriterion: values } })),
-    ['ready', 'implementing', 'checking', 'review'].includes(item.state) && el('details', { open: item.state === 'ready' },
-      el('summary', {}, 'Start an implementation task'),
-      form(`implement-${item.id}`, 'Start', [
-        field('Agent', el('select', { name: 'agent' }, agents.map(a =>
-          el('option', { value: a.id }, a.blocked ? `${a.name} (blocked)` : a.name)))),
-        field('Computer', el('select', { name: 'computer' }, ui.routingChoices(repository))),
-        field('Required labels', el('input', { name: 'labels', maxlength: 800, placeholder: 'os:linux, tool:docker' })),
-        field('Test command', el('input', {
-          name: 'testCommand', required: true, value: item.criteria.find(c => c.check_command)?.check_command
-        })),
-        field('Extra instruction (optional)', el('textarea', { name: 'instruction', rows: 2 }))
-      ], async ({ computer, labels, ...values }, key) => ui.openTask((await post(`/api/items/${item.id}/implement`,
-        { ...values, routing: ui.routingInput(computer, labels) }, key)).id))),
+    ['ready', 'implementing', 'checking', 'review'].includes(item.state) && (() => {
+      const overview = ui.overview()
+      const clones = overview.repositories.filter(r =>
+        item.project_repository_id ? r.project_repository_id === item.project_repository_id : r.id === item.repository_id)
+      const defaults = overview.projects.find(p => p.id === item.project_id)?.settings?.worker ?? {}
+      const agentSelect = el('select', { name: 'agent' }, agents.map(a =>
+        el('option', { value: a.id }, a.blocked ? `${a.name} (blocked)` : a.name)))
+      const computerSelect = el('select', { name: 'computer' }, ui.routingChoices(repository))
+      const implWorker = workerFields(el, { id: `implement-launch-${item.id}`, inherited: agentInherited(defaults, agentSelect.value) })
+      let lastAgent = agentSelect.value
+      const syncImplWorker = () => {
+        const agentId = agentSelect.value
+        const switched = Boolean(lastAgent && agentId !== lastAgent)
+        const prev = implWorker.value()
+        const saved = switched
+          ? (Object.hasOwn(prev, 'permission') ? { permission: prev.permission } : {})
+          : prev
+        lastAgent = agentId
+        const profiles = workerAgents(overview, clones, { device: computerSelect.value, ids: [agentId] })
+        implWorker.setAgents(profiles, saved, agentInherited(defaults, agentId))
+      }
+      syncImplWorker()
+      agentSelect.addEventListener('change', syncImplWorker)
+      computerSelect.addEventListener('change', syncImplWorker)
+      return el('details', { open: item.state === 'ready' },
+        el('summary', {}, 'Start an implementation task'),
+        form(`implement-${item.id}`, 'Start', [
+          field('Agent', agentSelect),
+          field('Computer', computerSelect),
+          field('Required labels', el('input', { name: 'labels', maxlength: 800, placeholder: 'os:linux, tool:docker' })),
+          implWorker.node,
+          field('Test command', el('input', {
+            name: 'testCommand', required: true, value: item.criteria.find(c => c.check_command)?.check_command
+          })),
+          field('Extra instruction (optional)', el('textarea', { name: 'instruction', rows: 2 }))
+        ], async ({ computer, labels, agent, testCommand, instruction }, key) => {
+          const chosen = implWorker.value()
+          ui.openTask((await post(`/api/items/${item.id}/implement`, {
+            agent, testCommand, instruction, routing: ui.routingInput(computer, labels),
+            ...(Object.keys(chosen).length ? { settings: chosen } : {})
+          }, key)).id)
+        }))
+    })(),
     item.origin?.length > 0 && el('h3', {}, 'Where it came from'),
     item.origin?.length > 0 && el('ul', {}, item.origin.map(line => el('li', {},
       el('strong', {}, line.body), el('small', {}, ` · ${line.kind} from discovery "${line.space}"`),
@@ -195,7 +226,8 @@ export async function renderItems (item) {
       }))
   })
   const identity = item?.project_repository_id ?? item?.repository_id
-  draw('item-detail', [item, item && ui.agentChoices(identity), item && ui.routingChoices(identity).map(o => o.textContent)], () => {
+  const projectDefaults = item && overview.projects.find(p => p.id === item.project_id)?.settings?.worker
+  draw('item-detail', [item, projectDefaults, item && ui.agentChoices(identity), item && ui.routingChoices(identity).map(o => o.textContent)], () => {
     $('item-detail').replaceChildren(...(item ? itemView(item) : [el('p', { class: 'hint' }, 'Select a work item.')]))
   })
 }

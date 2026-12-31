@@ -13,7 +13,7 @@ import { tickCalls } from './callassistant.mjs'
 import { finish as manager_finish, resolve as manager_resolve, route, safely, tickManagers } from './manager.mjs'
 import { folderOfProject } from '../shared/address.mjs'
 import { appendCommand } from './tasks.mjs'
-import { reportedLaunch } from './worker-settings.mjs'
+import { reportedLaunch, settingsForAgent } from './worker-settings.mjs'
 import { conciergeMode, taskMode } from './agents.mjs'
 
 const PING_MS = 10000
@@ -56,6 +56,7 @@ async function dispatchOne (pool, deviceId, leaseSeconds) {
     await recordHolds(db, task, attemptId)
     await db.query(`UPDATE task SET status = 'assigned', status_reason = NULL, generation = $2, repository_id = $3, updated_at = now()
       WHERE id = $1`, [task.id, generation, task.clone_id])
+    const effective = settingsForAgent(task.worker_settings, agent)
     await appendCommand(db, deviceId, attemptId, {
       op: 'start', attempt: attemptId, generation, task: task.id, number: Number(task.number),
       repository: task.clone_id,
@@ -66,8 +67,8 @@ async function dispatchOne (pool, deviceId, leaseSeconds) {
       // The computer still decides whether it allows full access.
       ...(next.mode === 'concierge'
         ? { model: device.concierge_settings.models?.[agent], permission: conciergeMode(device.concierge_settings, device.agents, agent) }
-        : { permission: taskMode(device.agents, agent), ...task.worker_settings,
-            ...(Object.keys(task.worker_settings).length ? { workerSettings: task.worker_settings } : {}) }),
+        : { permission: taskMode(device.agents, agent), ...effective,
+            ...(Object.keys(effective).length ? { workerSettings: effective } : {}) }),
       ...next
     })
     return true

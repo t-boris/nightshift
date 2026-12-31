@@ -341,7 +341,7 @@ export async function createApp ({
       json(response, 201, await projects.create(pool, account, body))),
     route('PATCH', '/api/projects/:project', {
       json: true, body: { 'settings.deviceId': 'device' },
-      fields: ['name', 'color', 'settings.agent', 'settings.model', 'settings.permission', 'settings.worker.model', 'settings.worker.permission', 'settings.worker.skills']
+      fields: ['name', 'color', 'settings.agent', 'settings.model', 'settings.permission', 'settings.worker.model', 'settings.worker.permission', 'settings.worker.skills', 'settings.worker.agents']
     }, async ({ response, account, params, body }) =>
       json(response, 200, await projects.change(pool, account, params.project, body))),
     route('DELETE', '/api/projects/:project', {}, async ({ response, account, params }) =>
@@ -367,7 +367,7 @@ export async function createApp ({
     }),
     route('POST', '/api/tasks', {
       json: true, body: { repositoryId: 'repository', 'routing.device': 'device' },
-      fields: ['instruction', 'testCommand', 'baseRef', 'agent', 'mode', 'priority', 'fallbackAgents', 'routing.computer', 'routing.labels', 'settings.model', 'settings.permission', 'settings.skills']
+      fields: ['instruction', 'testCommand', 'baseRef', 'agent', 'mode', 'priority', 'fallbackAgents', 'routing.computer', 'routing.labels', 'settings.model', 'settings.permission', 'settings.skills', 'settings.agents']
     }, async ({ response, account, key, body }) => {
       const result = await tasks.submitTask(pool, account, key, body, activity.person(account))
       channel.tick()
@@ -445,7 +445,7 @@ export async function createApp ({
       json(response, 200, await work.editItem(pool, account, params.item, body))),
     ...[
       ['state', {}, ['state'], ({ account, params, body }) => work.transition(pool, account, params.item, body.state)],
-      ['implement', { 'routing.device': 'device' }, ['instruction', 'testCommand', 'baseRef', 'agent', 'routing.computer', 'routing.labels'],
+      ['implement', { 'routing.device': 'device' }, ['instruction', 'testCommand', 'baseRef', 'agent', 'routing.computer', 'routing.labels', 'settings.model', 'settings.permission', 'settings.skills'],
         ({ account, params, key, body }) => work.implement(pool, account, params.item, key, body)],
       ['checks', { criterionId: 'criterion' }, ['revision'], ({ account, params, key, body }) => work.runCheck(pool, account, params.item, key, body)],
       ['notes', {}, ['kind', 'body'], ({ account, params, body }) => work.addNote(pool, account, params.item, body)],
@@ -622,7 +622,9 @@ export async function createApp ({
       json(response, 200, await voice.discard(pool, account, params.voice))),
     route('POST', '/api/computers/:device/report', {}, async ({ response, account, params, key }) =>
       json(response, 201, await computers.report(pool, account, params.device, key))),
-    route('POST', '/api/tasks/:task/follow-ups', { json: true, fields: ['instruction', 'agent'] }, async ({ response, account, params, key, body }) => {
+    route('POST', '/api/tasks/:task/follow-ups', {
+      json: true, fields: ['instruction', 'agent', 'settings.model', 'settings.permission', 'settings.skills']
+    }, async ({ response, account, params, key, body }) => {
       const result = await tasks.followUp(pool, account, params.task, key, body)
       channel.tick()
       return json(response, result.existing ? 200 : 201, result)

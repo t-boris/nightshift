@@ -133,7 +133,12 @@ export function createSession ({ binary, args, cwd, resume, permission = 'ask', 
           hooks.progress({ type: 'blocked', text: 'The earlier session could not be resumed. Starting a new one' })
         }
         session ??= (await request('session/new', { cwd, mcpServers: [] })).sessionId
-        hooks.started(session, session, { model: null, permission: permission === 'full' ? 'full' : 'ask', skills: [] })
+        hooks.started(session, session, {
+          model: null,
+          permission: permission === 'full' ? 'full' : 'ask',
+          skills: [],
+          source: { model: 'default', permission: 'requested', skills: 'default' }
+        })
         if (cancelled) return { status: 'interrupted', session, usage: null, summary }
         const done = await request('session/prompt', { sessionId: session, prompt: [{ type: 'text', text: prompt }] })
         flush()

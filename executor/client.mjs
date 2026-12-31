@@ -112,8 +112,8 @@ export class ExecutorClient {
   #repositories () { return readJson(join(this.home, 'repositories.json'), []) }
 
   /** Tell the service which agents this computer offers, when that changed or a connection is new. */
-  async #reportAgents ({ always = false } = {}) {
-    this.#agents = await capabilities(this.home)
+  async #reportAgents ({ always = false, fresh = false } = {}) {
+    this.#agents = await capabilities(this.home, { fresh })
     const agents = this.#agents.map(({ command, controls, ...rest }) => rest)
     const labels = computerLabels(agents)
     const report = JSON.stringify({ agents, labels })
@@ -725,9 +725,9 @@ export class ExecutorClient {
       return this.#decline(invocation, 'failed', 'The exact revision is no longer available in this clone')
     }
 
-    // Checked here as well: the program may have changed since the service was told about it.
+    // Checked here as well: the program, skills or local full-access toggle may have changed since the service last heard.
     const agentId = invocation.command.agent ?? 'codex'
-    await this.#reportAgents().catch(() => {})
+    await this.#reportAgents({ fresh: Boolean(invocation.command.workerSettings) }).catch(() => {})
     // Only work done by an agent needs one.
     if (['change', 'investigate', 'concierge'].includes(invocation.command.mode ?? 'change')) {
       const blocked = blockReason(this.#agents, agentId, destinationsOf(repository, this.#agents), this.pairing.name)

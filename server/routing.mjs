@@ -1,6 +1,7 @@
 // Repository routing uses only clones authorized by the task's starter.
 import { HttpError } from './errors.mjs'
 import { blockReason, workerBlock } from '../shared/agents.mjs'
+import { settingsForAgent } from './worker-settings.mjs'
 
 export const AGENT_MODES = ['change', 'investigate', 'concierge']
 
@@ -44,7 +45,7 @@ export function agentReason (device, agent, destinations, settings) {
   return device.allowed_agents && !device.allowed_agents.includes(agent)
     ? `${agent} is not allowed on ${device.name}`
     : blockReason(device.agents, agent, destinations, device.name) ??
-      workerBlock(device.agents?.find(a => a.id === agent), settings, device.name)
+      workerBlock(device.agents?.find(a => a.id === agent), settingsForAgent(settings, agent), device.name)
 }
 
 function agentBlockOn (clone, task) {

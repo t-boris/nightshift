@@ -146,7 +146,7 @@ test('a workflow is exported as a file without ids and imported as a draft with 
   assert.match(exported.headers.get('content-disposition'), /Shared-one\.nightshift-workflow\.json/)
   assert.deepEqual(Object.keys(exported.body).sort(), ['definition', 'format', 'name', 'version'])
   assert.equal(exported.body.format, 'nightshift-workflow')
-  assert.equal(exported.body.version, 2)
+  assert.equal(exported.body.version, 1)
   const text = JSON.stringify(exported.body)
   assert.ok(!text.includes(id) && !text.includes('account') && !text.includes('wfv_'), 'nothing of this account is in the file')
 

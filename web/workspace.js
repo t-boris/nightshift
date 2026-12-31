@@ -1,4 +1,4 @@
-import { workerAgents, workerFields } from './worker-settings.js'
+import { multiWorkerFields, workerAgents } from './worker-settings.js'
 // The workspace of a project: the project chosen in the header shows everything about it, with what can be started
 // from it and its settings. Tasks, Discovery and Costs are the screens of the site, drawn inside the workspace.
 import { icon } from './icons.js'
@@ -495,10 +495,10 @@ function defaultsCard (project, overview) {
 function workerDefaultsCard (project, overview) {
   const { el, act } = ui
   const clones = overview.repositories.filter(r => r.project_id === project.id)
-  const options = workerFields(el, { id: 'project-worker', defaults: true })
+  const options = multiWorkerFields(el, { id: `project-worker-${project.id}`, defaults: true, agentName: ui.agentName })
   options.setAgents(workerAgents(overview, clones), project.settings?.worker ?? {})
   const form = el('form', { class: 'ws-form' }, options.node,
-    el('p', { class: 'hint' }, 'New tasks and workflow steps in this project inherit these settings. A task or step can override each one.'),
+    el('p', { class: 'hint' }, 'New tasks, work item implementations, MCP tasks and workflow steps in this project inherit these settings. A task or step can override each one.'),
     el('div', { class: 'actions' }, el('button', {}, 'Save task defaults')))
   for (const control of form.querySelectorAll('input, select')) {
     if (control.name) control.dataset.keep = `project-worker-${project.id}.${control.name}`
@@ -584,7 +584,7 @@ export async function render () {
   const shape = {
     overview: [lively, quiet ? summary.manager?.status : summary.manager, overview.tasks.slice(0, 8).map(t => [t.id, t.status, t.pending_approvals]), summary.repositories, summary.projectRepositories, spend.get(project.id)],
     agents: [lively, quiet ? summary.manager?.status : summary.manager, overview.tasks.slice(0, 12).map(t => [t.id, t.status])],
-    settings: [state.section, overview.devices.map(d => [d.id, d.name, d.online, d.revoked_at, d.labels, (d.agents ?? []).map(a => [a.id, a.available, a.models, a.fullAccess, a.skillNames, a.workerSettings])]),
+    settings: [state.section, project.settings, overview.devices.map(d => [d.id, d.name, d.online, d.revoked_at, d.labels, (d.agents ?? []).map(a => [a.id, a.available, a.models, a.fullAccess, a.skillNames, a.workerSettings])]),
       summary.repositories, summary.projectRepositories, overview.everything.filter(r => !r.project_id).map(r => r.id), overview.requests, summary.manager?.device_id,
       budgets.list.filter(b => b.scope === 'project_total').map(b => [b.id, b.scope_key, b.amount, b.per_step, b.buckets.map(x => [x.bucket, x.used, x.held])]),
       costs.projectId === project.id ? costs.totals.map(t => [t.key, t.attempts, t.usd, t.totalTokens]) : null]

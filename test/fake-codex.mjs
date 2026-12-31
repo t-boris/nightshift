@@ -16,12 +16,25 @@ let cwd = process.cwd()
 let turnCount = 0
 let approvalHandler = null
 let steered = null
+let received = { model: null, approvalPolicy: null, sandbox: null }
+let turnModel = null
 const threadId = 'thread-fake'
 
 const complete = (turnId, status) => notify('turn/completed', { threadId, turn: { id: turnId, status, error: null } })
 const fix = () => writeFileSync(join(cwd, 'sum.mjs'), 'export const sum = (a, b) => a + b\n')
 
 function turn (turnId, text, skills = []) {
+  if (text.startsWith('mode')) {
+    const usedSkills = skills.map(s => s.name).join(',') || 'none'
+    notify('item/completed', {
+      threadId,
+      item: {
+        id: 'm1', type: 'agentMessage',
+        text: `Approval: ${received.approvalPolicy ?? 'none'}. Sandbox: ${received.sandbox ?? 'none'}. Model: ${turnModel ?? received.model ?? 'default'}. Skills: ${usedSkills}`
+      }
+    })
+    return complete(turnId, 'completed')
+  }
   // What the turn was told to use, and what is lent in the working folder.
   if (text.startsWith('skills')) {
     const lent = existsSync(join(cwd, '.agents/skills')) ? readdirSync(join(cwd, '.agents/skills')).join(',') : 'none'
@@ -89,8 +102,21 @@ createInterface({ input: process.stdin }).on('line', line => {
     { name: 'fake:docs', description: 'Read documents', path: '/nowhere/docs/SKILL.md', enabled: true, scope: 'user' },
     { name: 'fake:off', description: 'Switched off', path: '/nowhere/off/SKILL.md', enabled: false, scope: 'user' }] }] } })
   else if (method === 'model/list') send({ id, result: { data: [{ id: 'gpt-5.4', isDefault: true }, { id: 'gpt-5.4-mini' }] } })
-  else if (method === 'thread/start' || method === 'thread/resume') { cwd = params.cwd; send({ id, result: { thread: { id: threadId }, model: 'gpt-5.4' } }) }
-  else if (method === 'turn/start') {
+  else if (method === 'thread/start' || method === 'thread/resume') {
+    cwd = params.cwd
+    received = { model: params.model ?? null, approvalPolicy: params.approvalPolicy ?? null, sandbox: params.sandbox ?? null }
+    const effectiveSandbox = process.env.NIGHTSHIFT_FAKE_CODEX_SANDBOX || params.sandbox || 'workspace-write'
+    send({
+      id,
+      result: {
+        thread: { id: threadId },
+        model: process.env.NIGHTSHIFT_FAKE_CODEX_MODEL || params.model || 'gpt-5.4',
+        approvalPolicy: process.env.NIGHTSHIFT_FAKE_CODEX_POLICY || params.approvalPolicy || 'untrusted',
+        sandbox: { type: effectiveSandbox === 'danger-full-access' ? 'dangerFullAccess' : 'workspaceWrite' }
+      }
+    })
+  } else if (method === 'turn/start') {
+    turnModel = params.model ?? null
     const turnId = `turn-${++turnCount}`
     send({ id, result: { turn: { id: turnId } } })
     const full = params.input[0].text
