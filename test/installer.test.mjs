@@ -4,10 +4,11 @@
 import test, { after, before } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { installService, lingerNote, removeService, servicePlan, update } from '../executor/install.mjs'
+import { createBrowser } from './dom-harness.mjs'
 import { createDatabase, root, Service } from './helpers.mjs'
 
 const git = (directory, ...args) => {
@@ -80,6 +81,21 @@ test('the site says which commit it runs, and serves the script as plain text', 
   assert.equal(await answer.text(), readFileSync(join(root, 'web/install.sh'), 'utf8'))
 })
 
+test('the install panel explains pairing and updating before the copy control', async () => {
+  const browser = createBrowser({ baseUrl: service.url })
+  try {
+    const win = await browser.openWindow({ url: '/#/computers', cookie: service.cookie })
+    const add = "Array.from(document.querySelectorAll('button')).find(button => button.textContent.trim() === 'Add a computer')"
+    await win.waitFor(`return !!(${add})`, 'Add a computer')
+    await win.eval(`(${add}).click()`)
+    await win.waitFor("return !!document.querySelector('.install-line')", 'the installation command')
+    const description = await win.eval(`return document.querySelector('.panel.install').textContent`)
+    assert.match(description, /pairs new computers.*updates computers already paired here without changing their pairing.*Copy/)
+  } finally {
+    await browser.close()
+  }
+})
+
 test('an empty computer is set up with one line: the exact commit, the launcher, and a pairing that works once', async () => {
   const home = join(scratch, 'fresh')
   const { body: { code } } = await service.call('/api/pairing-codes', { method: 'POST' })
@@ -115,6 +131,59 @@ test('running it again on a computer that has it changes nothing, and it never t
   assert.notEqual(refused.code, 0)
   assert.match(refused.output, /changes of its own/)
   assert.equal(readFileSync(join(home, 'app/executor/own.txt'), 'utf8'), 'mine\n')
+})
+
+test('repeating the one line updates the installed copy and preserves the existing pairing', async () => {
+  const home = join(scratch, 'repeat')
+  const { body: { code } } = await service.call('/api/pairing-codes', { method: 'POST' })
+  const firstInstall = await install(service.url, ['--code', code, '--name', 'Repeat box'], { home })
+  assert.equal(firstInstall.code, 0, firstInstall.output)
+  const computer = (await service.overview()).devices.find(row => row.name === 'Repeat box')
+
+  await service.stop()
+  service.options.commit = second
+  await service.start()
+  try {
+    const { body: { code: unused } } = await service.call('/api/pairing-codes', { method: 'POST' })
+    const repeated = await install(service.url, ['--code', unused, '--name', 'Repeat box'], { home })
+    assert.equal(repeated.code, 0, repeated.output)
+    assert.match(repeated.output, /kept the existing pairing/i)
+    assert.equal(git(join(home, 'app'), 'rev-parse', 'HEAD'), second)
+    const computers = (await service.overview()).devices.filter(row => row.name === 'Repeat box')
+    assert.deepEqual(computers.map(row => row.id), [computer.id])
+    const fresh = await install(service.url, ['--code', unused, '--name', 'Other box'], { home: join(scratch, 'other') })
+    assert.equal(fresh.code, 0, 'the second code was not consumed')
+  } finally {
+    await service.stop()
+    service.options.commit = first
+    await service.start()
+  }
+
+  const foreign = await install(withoutCommit.url, ['--code', code], { home })
+  assert.notEqual(foreign.code, 0)
+  assert.match(foreign.output, /paired with a different site/)
+  assert.equal(git(join(home, 'app'), 'rev-parse', 'HEAD'), second)
+})
+
+test('a noninteractive machine without Git and Node gets install instructions before any checkout', async () => {
+  const bin = mkdtempSync(join(scratch, 'missing-prerequisites-'))
+  symlinkSync('/bin/sh', join(bin, 'sh'))
+  writeFileSync(join(bin, 'uname'), '#!/bin/sh\necho Linux\n', { mode: 0o755 })
+  writeFileSync(join(bin, 'apt-get'), '#!/bin/sh\nexit 42\n', { mode: 0o755 })
+  const home = join(scratch, 'missing-prerequisites')
+  const result = await install(service.url, [], { home, env: { PATH: bin } })
+  assert.notEqual(result.code, 0)
+  assert.match(result.output, /sudo apt-get update && sudo apt-get install git/)
+  assert.match(result.output, /nodejs\.org\/en\/download/)
+  assert.match(result.output, /node --version/)
+  assert.ok(!existsSync(home))
+})
+
+test('the installer can launch NightShift from a home path containing spaces and an apostrophe', async () => {
+  const home = join(scratch, "Boris's Linux")
+  const result = await install(service.url, [], { home })
+  assert.equal(result.code, 0, result.output)
+  assert.equal((await launcher(home, 'version', '--json')).status, 0)
 })
 
 test('on Linux the script says that bubblewrap is missing, and still installs: it installs nothing itself', async () => {
@@ -156,7 +225,7 @@ test('a script that stops half way does nothing, and an address that is not http
   assert.ok(!existsSync(home), 'a cut download ran nothing')
   const plain = await install('http://example.test', [], { home })
   assert.notEqual(plain.code, 0)
-  assert.match(plain.output, /https/)
+  assert.match(plain.output, /https/i)
 })
 
 test('update moves a checkout to the commit named, and only that one, and only when it has no changes of its own', async () => {

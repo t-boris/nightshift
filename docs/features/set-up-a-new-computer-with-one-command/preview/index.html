@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Computers settings · NightShift</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --surface: light-dark(#f8f9fb, #101419);
+    --panel: light-dark(#fff, #191f27);
+    --ink: light-dark(#202631, #e3eaf4);
+    --muted: light-dark(#47566b, #a9b8cc);
+    --border: light-dark(#d8dfe8, #354355);
+    --accent: light-dark(#194b98, #a7c8ff);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--surface); color: var(--ink); font: 15px/1.55 system-ui, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: clamp(20px, 6vw, 48px); }
+  h1, h2, p { margin: 0; }
+  h1 { font-size: 30px; line-height: 1.15; margin-bottom: 20px; }
+  h2 { font-size: 18px; }
+  section { margin-block: 16px; padding: clamp(16px, 4vw, 24px); border: 1px solid var(--border); border-radius: 14px; background: var(--panel); }
+  p, label { color: var(--muted); }
+  section > * + *, form > * + * { margin-top: 12px; }
+  input[type=text], input[readonly], button { color: var(--ink); background: var(--surface); padding: 10px 12px; border: 1px solid var(--border); border-radius: 7px; min-height: 44px; font: inherit; }
+  input[type=text], input[readonly] { width: 100%; }
+  input[readonly] { font: 13px ui-monospace, monospace; }
+  button { cursor: pointer; color: var(--accent); border-color: var(--accent); font-weight: 600; }
+  .actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  output { display: block; color: var(--muted); overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Computers</h1>
+  <section aria-labelledby="add-heading">
+    <h2 id="add-heading">Add or update a computer</h2>
+    <p>Run this line on the computer. It installs this site's version on a new computer or updates one that is already paired here.</p>
+    <label for="line">Install command</label>
+    <input id="line" readonly>
+    <div class="actions">
+      <button id="copy" type="button">Copy command</button>
+      <label><input id="service" type="checkbox"> Start at login</label>
+    </div>
+    <p>If Git or Node.js 22 or later is missing, the installer offers Homebrew when available or shows installation instructions.</p>
+    <output id="copied" aria-live="polite"></output>
+  </section>
+  <section aria-labelledby="folder-heading">
+    <h2 id="folder-heading">Working folder</h2>
+    <p>New project folders are created here. The computer confirms the path after it receives the change.</p>
+    <form id="folder">
+      <label for="path">Absolute path</label>
+      <input id="path" type="text" value="/home/boris/projects" required>
+      <button type="submit">Save working folder</button>
+      <output id="folder-status" aria-live="polite"></output>
+    </form>
+  </section>
+</main>
+<script>
+  const byId = id => document.getElementById(id)
+  const line = byId('line')
+  const render = () => {
+    const site = 'https://nightshift.example'
+    line.value = 'curl -fsSL ' + site + '/install.sh | sh -s -- --site ' + site + ' --code EXAMPLE' +
+      (byId('service').checked ? ' --service' : '')
+  }
+  byId('service').addEventListener('change', render)
+  byId('copy').addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(line.value)
+      byId('copied').textContent = 'Command copied'
+    } catch {
+      line.select()
+      byId('copied').textContent = 'Command selected. Use your copy shortcut.'
+    }
+  })
+  byId('folder').addEventListener('submit', event => {
+    event.preventDefault()
+    const path = byId('path').value
+    byId('folder-status').textContent = path.startsWith('/')
+      ? 'Waiting for the computer to confirm ' + path
+      : 'Enter an absolute path on the computer.'
+  })
+  render()
+</script>
+</body>
+</html>

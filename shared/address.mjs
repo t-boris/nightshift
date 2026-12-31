@@ -31,3 +31,9 @@ export const projectFolderOf = (name, fallback) => {
 export const folderOfProject = ({ id, name }) => projectFolderOf(name, id.replace(/[^A-Za-z0-9._-]/g, '-'))
 
 export const folderNameOf = url => url.replace(/\/+$/, '').split(/[/:]/).pop().replace(/\.git$/, '')
+
+/** Absolute paths only. Each computer checks the path using its own filesystem before applying it. */
+export function isWorkingFolderPath (path) {
+  return typeof path === 'string' && path.length <= 1024 && !/[\x00-\x1f\x7f]/.test(path) &&
+    (path.startsWith('/') || /^[a-zA-Z]:[\\/]/.test(path))
+}

@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { folderNameOf, isFolderName, isRepositoryAddress, projectFolderOf } from '../shared/address.mjs'
+import { createBrowser } from './dom-harness.mjs'
 import { createDatabase, Executor, fixtureRepository, Service, until } from './helpers.mjs'
 
 let service, executor, source
@@ -209,4 +210,54 @@ test('a repository removed by hand stays away, and a vanished folder is withdraw
   const expected = ['Manual/one', 'Shop/sample', 'loose', 'Мой-магазин/backend'].sort()
   await until(async () => JSON.stringify(await names()) === JSON.stringify(expected), 'the folders to settle').catch(() => {})
   assert.deepEqual(await names(), expected)
+})
+
+test('the working folder saved on Computers waits for the executor and creates the next project there', async () => {
+  const next = realpathSync(mkdtempSync(join(tmpdir(), 'ns-work-next-')))
+  const device = (await overview()).devices[0]
+  const settings = (path, cookie) => service.call('/api/devices/' + device.id + '/workspace', { method: 'PATCH', body: { path }, cookie })
+  const browser = createBrowser({ baseUrl: service.url })
+  try {
+    assert.equal((await settings(next, '')).status, 401)
+    assert.equal((await settings('relative')).status, 400)
+    await executor.stop()
+    const requested = await settings(next)
+    assert.equal(requested.status, 200)
+    const pending = (await overview()).devices[0].workspace_settings.pending
+    assert.equal(pending.path, next)
+    const win = await browser.openWindow({ url: '/#/computers/' + device.id, cookie: service.cookie })
+    const control = "Array.from(document.querySelectorAll('button')).find(button => button.getAttribute('title') === 'Defaults and permissions')"
+    await win.waitFor(`return !!(${control})`, 'computer settings control')
+    await win.eval(`(${control}).click()`)
+    await win.waitFor("return document.querySelector('.settings [role=status]')?.textContent.includes('Waiting for the computer')", 'pending folder hint')
+
+    const project = await service.call('/api/projects', { method: 'POST', body: { name: 'Changed workspace' } })
+    const repository = await service.call('/api/repository-requests', {
+      method: 'POST', body: { deviceId: device.id, projectId: project.body.id, kind: 'create', name: 'clean' }
+    })
+    assert.equal(repository.status, 201)
+    executor.start()
+    const folder = await until(async () => {
+      const row = (await overview()).devices[0].workspace_settings
+      return !row.pending && row.path
+    }, 'the executor to confirm the new folder')
+    assert.equal(folder, next)
+    await win.waitFor("return !!document.querySelector('.settings input[name=path]') && !document.querySelector('.settings [role=status]')", 'the updated computer settings')
+    const made = await until(async () => {
+      const row = await request(repository.body.id)
+      return row?.status !== 'pending' && row
+    }, 'the repository created in the new workspace')
+    assert.equal(made.status, 'done', made.error)
+    assert.deepEqual(readdirSync(join(next, 'Changed-workspace')), ['clean'])
+
+    const bad = await settings(join(next, 'missing'))
+    assert.equal(bad.status, 200)
+    const failed = await until(async () => (await overview()).devices[0].workspace_settings.error, 'the rejected directory')
+    assert.match(failed, /not a folder/)
+    assert.equal((await overview()).devices[0].workspace_settings.path, next)
+  } finally {
+    await browser.close()
+    await executor.cli('workspace', 'set', workspace)
+    rmSync(next, { recursive: true, force: true })
+  }
 })

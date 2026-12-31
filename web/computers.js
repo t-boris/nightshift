@@ -381,6 +381,7 @@ function settingsPanel (computer) {
       tool('x', 'Close', () => { configuring = false; ui.refresh() })),
     nameForm(computer),
     softwareRow(computer),
+    workingFolderForm(computer),
     rulesPanel(computer),
     el('h3', {}, 'Defaults for the agents launched here'),
     el('label', {}, 'Concierge by default',
@@ -406,6 +407,21 @@ function nameForm (computer) {
   return work.form(`name-${computer.id}`, 'Rename', [
     work.field('Name', el('input', { name: 'name', value: computer.name, maxlength: 100, required: true }))
   ], values => ui.api(`/api/devices/${computer.id}/limits`, { method: 'PATCH', body: { name: values.name } }))
+}
+
+function workingFolderForm (computer) {
+  const { el } = ui
+  const settings = computer.workspace_settings ?? {}
+  const stats = computer.stats ?? {}
+  const recent = 'workspace' in stats && (!settings.at || stats.at > settings.at)
+  const path = (recent ? stats.workspace : settings.path) ?? ''
+  return el('div', {}, el('h3', {}, 'Working folder'),
+    el('p', { class: 'hint' }, 'New project folders on this computer are created here. Enter a folder that already exists.'),
+    settings.pending && el('p', { class: 'hint', role: 'status' }, 'Waiting for the computer to confirm ', settings.pending.path),
+    settings.error && el('p', { class: 'hint', role: 'alert' }, settings.error),
+    work.form(`workspace-${computer.id}`, 'Save working folder', [
+      work.field('Absolute path', el('input', { name: 'path', value: settings.pending?.path ?? path, maxlength: 1024, required: true }))
+    ], values => ui.api(`/api/devices/${computer.id}/workspace`, { method: 'PATCH', body: { path: values.path } })))
 }
 
 /** Which version of NightShift runs on the computer, and whether it is the one the site runs. */
@@ -480,12 +496,11 @@ function pairingPanel () {
     el('p', { class: 'hint' }, `The code works once, until ${new Date(pairing.expiresAt).toLocaleTimeString()}.`),
     el('h3', {}, 'A computer without NightShift'),
     siteVersion?.commit
-      ? [el('p', {}, 'Open a terminal on it and run this one line:'),
+      ? [el('p', {}, 'Run the line in a terminal on the computer. It installs the version this site runs, pairs new computers, and updates computers already paired here without changing their pairing.'),
         el('pre', { class: 'install-line' }, line),
         el('div', { class: 'row' }, el('button', { type: 'button', class: 'plain', onclick: () => copy(line) }, icon('copy', 14), ' Copy'),
           el('label', { class: 'check' }, login, ' Start at login')),
-        el('p', { class: 'hint' }, 'It needs Git and Node.js 22. It downloads the code from GitHub at exactly the version this site runs, ' +
-          'checks that Git ended on that version, and pairs the computer with the code above. No sudo, and your shell profile is left alone. ',
+        el('p', { class: 'hint' }, 'If Git or Node.js 22 or later is missing, the installer can offer Homebrew or show the commands to install the tools yourself. ',
         el('a', { href: '/install.sh', target: '_blank', rel: 'noopener' }, 'Read the script first'), '.')]
       : el('p', { class: 'hint' }, 'This site was released without saying which version it runs, so the one line is off. Use the commands below.'),
     el('h3', {}, 'A computer that has NightShift'),
@@ -668,7 +683,7 @@ export async function renderComputers (detail) {
   const health = await ui.api('/api/diagnostics').catch(() => null)
   const minute = Math.floor(Date.now() / 30000)
   draw('computer-agents', [health && { ...health, checkedAt: null }, device, chosen, launching, configuring, clearing, removing, asking, minute, voice.voiceState(), skillLists.get(device)?.at, computer && [computer.online, computer.paused, computer.concierge,
-    computer.name, siteVersion?.commit, computer.concierge_settings, computer.allow_rules, computer.agents, computer.stats, computer.note], shown.map(t => [t.id, t.status, t.steps, t.tail, t.pending_approvals, t.with_manager, t.model, t.works_as, t.result, t.manager_project_name, t.role?.id, t.role?.version]), projects.map(p => [p.id, p.name])], () => {
+    computer.name, siteVersion?.commit, computer.concierge_settings, computer.allow_rules, computer.agents, computer.stats, computer.note, computer.workspace_settings], shown.map(t => [t.id, t.status, t.steps, t.tail, t.pending_approvals, t.with_manager, t.model, t.works_as, t.result, t.manager_project_name, t.role?.id, t.role?.version]), projects.map(p => [p.id, p.name])], () => {
     if (!computer) return $('computer-agents').replaceChildren()
     const active = here.filter(c => ACTIVE.includes(c.status) && c.status !== 'cancelling')
     const stopped = here.filter(c => !ACTIVE.includes(c.status) && c.status !== 'succeeded')
