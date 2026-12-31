@@ -99,6 +99,7 @@ export async function reportStats (pool, deviceId, input) {
     voice: { ready: input?.voice?.ready === true, ...(input?.voice?.ready === true ? {} : { why: short(input?.voice?.why, 200) }) },
     // The operating system, what it cannot do, and the sandbox of the owner's tests (F79).
     system: systemOf(input?.system),
+    outputRedaction: input?.outputRedaction === true,
     ...(input?.workspace === null || isWorkingFolderPath(input?.workspace) ? { workspace: input.workspace } : {}),
     at: new Date().toISOString()
   }

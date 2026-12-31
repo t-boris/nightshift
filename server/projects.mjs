@@ -64,7 +64,7 @@ export async function ownedProject (pool, accountId, id) {
 
 export async function list (pool, accountId) {
   const [projects, requests] = await Promise.all([
-    pool.query('SELECT id, name, color, settings FROM project WHERE account_id = $1 ORDER BY name, created_at', [accountId]),
+    pool.query('SELECT id, name, color, settings, output_policy FROM project WHERE account_id = $1 ORDER BY name, created_at', [accountId]),
     pool.query(`SELECT q.id, q.kind, q.url, q.name, q.status, q.error, q.project_id, q.created_at, d.name AS device
                 FROM repository_request q JOIN device d ON d.id = q.device_id
                 WHERE q.account_id = $1 ORDER BY q.created_at DESC LIMIT 20`, [accountId])

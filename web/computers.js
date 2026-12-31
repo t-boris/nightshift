@@ -109,7 +109,9 @@ const isLive = task => ACTIVE.includes(task.status) || (task.mode === 'concierge
 
 /** Add what the commands printed since the last look. */
 async function outputsOf (task) {
-  const known = printed.get(task.id) ?? { after: 0, bySeq: new Map() }
+  const prior = printed.get(task.id)
+  const cleared = task.output_purged_at ?? null
+  const known = prior?.cleared === cleared ? prior : { after: 0, bySeq: new Map(), cleared }
   printed.set(task.id, known)
   for (let more = true; more;) {
     const page = await ui.api(`/api/tasks/${task.id}/output?after=${known.after}`)

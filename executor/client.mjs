@@ -154,7 +154,7 @@ export class ExecutorClient {
   async #reportStats () {
     const stats = {
       ...await measure(this.home), voice: speechReadiness(this.home), system: describeSystem({ sandbox: await sandboxStatus() }),
-      workspace: workspaceOf(this.home).path
+      workspace: workspaceOf(this.home).path, outputRedaction: true
     }
     await callService(this.pairing.site, '/api/executor/stats',
       { method: 'PUT', credential: this.pairing.credential, body: stats })

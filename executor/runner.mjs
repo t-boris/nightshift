@@ -9,6 +9,7 @@ import { lstatSync, readlinkSync, realpathSync } from 'node:fs'
 import { dirname, isAbsolute, join, parse, resolve, sep } from 'node:path'
 import { AGENTS } from './agents/index.mjs'
 import { runCheck } from './check.mjs'
+import { OutputRedactor, REMOVED } from './output-redaction.mjs'
 import { readChecks, rerunFailed } from './ci.mjs'
 import {
   checkpoint, continueWorktree, createDetached, createWorktree, integrate, mergeBase, publishFile, push, removeWorktree,
@@ -108,6 +109,7 @@ export class Runner {
   #killTimer
   #worktree
   #outcome = null
+  #redactor
 
   constructor ({ journal, invocation, repository, home, authorized }) {
     this.journal = journal
@@ -115,6 +117,7 @@ export class Runner {
     this.repository = repository
     this.home = home
     this.authorized = authorized
+    this.#redactor = new OutputRedactor({ files: invocation.command.outputPolicy?.secretFiles })
   }
 
   get attempt () { return this.invocation.attempt }
@@ -122,6 +125,12 @@ export class Runner {
   get #agent () { return this.invocation.command.agent ?? 'codex' }
 
   #emit (kind, data) {
+    if (kind === 'test_started') data = { ...data, command: this.#redactor.text(data.command) }
+    if (kind === 'said') data = { ...data, text: this.#redactor.text(data.text) }
+    if (kind === 'finished') {
+      data = { ...data, reason: this.#redactor.text(data.reason), summary: this.#redactor.text(data.summary),
+        ...(typeof data.diff === 'string' && { diff: this.#redactor.text(data.diff) }) }
+    }
     record(this.home, this.attempt, kind, data)
     return this.journal.append(this.attempt, this.invocation.generation, kind, data)
   }
@@ -311,6 +320,7 @@ export class Runner {
       // The change is now measured against the new base.
       this.#worktree = { ...this.#worktree, baseCommit: await mergeBase(this.#worktree, this.repository.branch) }
     }
+    this.#redactor.open(this.#worktree.directory)
     this.#update({ worktree: this.#worktree })
     this.#emit('started', {
       invocation: this.invocation.invocation,
@@ -339,6 +349,7 @@ export class Runner {
     const cwd = concierge
       ? (command.call ? callDirectory(this.home, command.call, this.repository.path) : command.manager?.folder ? projectDirectory(this.home, command.manager.folder) : this.repository.path)
       : this.#worktree.directory
+    this.#redactor.open(cwd)
     const { skills, missing } = command.skills?.length ? await chosenSkills(this.#agent, command.skills) : { skills: [], missing: [] }
     if ((!concierge || command.workerSettings?.skills?.length) && missing.length) throw new Error(`Skills no longer available: ${missing.join(', ')}`)
     this.#assertContinuing()
@@ -394,7 +405,7 @@ export class Runner {
   /** Everything the agent said and did goes to the site: the owner follows it there and keeps it for analysis. */
   #progress ({ output, ...item }) {
     const limit = item.type === 'message' ? STEP_LIMIT : item.type === 'command' ? 4000 : TEXT_LIMIT
-    this.#emit('progress', { ...item, text: clip(item.text, limit), ...(output ? { output: ends(String(output)) } : {}) })
+    this.#emit('progress', { ...item, text: clip(this.#redactor.text(item.text), limit), ...(output ? { output: ends(this.#redactor.text(String(output))) } : {}) })
   }
 
   #approve (kind, detail, cwd) {
@@ -404,6 +415,10 @@ export class Runner {
     if (kind === 'file_change' && Array.isArray(detail?.files) && detail.files.length &&
         !pathsRealInside(detail.cwd ?? cwd, detail.files)) {
       checked = { ...detail, outsideWorktree: true }
+    }
+    if (JSON.stringify(this.#redactor.detail(checked)) !== JSON.stringify(checked)) {
+      this.#emit('progress', { type: 'blocked', text: 'Declined an approval containing information ' + REMOVED })
+      return Promise.resolve(refused)
     }
     if (JSON.stringify(checked).length > APPROVAL_LIMIT) {
       this.#emit('progress', { type: 'blocked', text: 'Declined a request too large to show in full' })
@@ -432,7 +447,8 @@ export class Runner {
     try {
       const { exitCode, output, refused } = await this.#check.promise
       // `refused`: this computer could not make the sandbox, so the command did not run at all.
-      const test = { command: testCommand, exitCode, output: tail(output, OUTPUT_LIMIT), ...(refused ? { refused: true } : {}) }
+      const test = { command: this.#redactor.text(testCommand), exitCode,
+        output: output.length >= 1024 * 1024 ? REMOVED : tail(this.#redactor.text(output), OUTPUT_LIMIT), ...(refused ? { refused: true } : {}) }
       this.#emit('test_finished', test)
       return test
     } finally {
@@ -481,7 +497,7 @@ export class Runner {
       branch: this.#worktree?.branch ?? null,
       baseCommit: this.#worktree?.baseCommit ?? null,
       worktree: this.#worktree?.directory ?? null,
-      summary: clip(this.#outcome?.summary ?? ''),
+      summary: clip(this.#redactor.text(this.#outcome?.summary ?? '')),
       test,
       usage: this.#outcome?.usage ?? null,
       ...changes,
@@ -503,9 +519,14 @@ export async function recoverInvocation (journal, invocation) {
       reason += `. Could not checkpoint the worktree: ${error.message}`
     }
   }
+  const redactor = new OutputRedactor({ files: invocation.command.outputPolicy?.secretFiles })
+  if (worktree && !changes.worktreeRemoved) {
+    try { redactor.open(worktree.directory) } catch {}
+  }
+  if (typeof changes.diff === 'string') changes.diff = redactor.text(changes.diff)
   journal.append(invocation.attempt, invocation.generation, 'finished', {
     status: invocation.cancelRequested ? 'cancelled' : 'interrupted',
-    reason,
+    reason: redactor.text(reason),
     invocation: invocation.invocation,
     threadId: invocation.threadId ?? null,
     branch: worktree?.branch ?? null,

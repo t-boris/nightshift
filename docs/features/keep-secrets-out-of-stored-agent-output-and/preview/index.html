@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent output · NightShift</title>
+<style>
+  :root { color-scheme: light dark; --panel: light-dark(#fff,#1b232c); --line: light-dark(#d1dbe6,#3b4a5b); }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: light-dark(#f5f7fb,#10151b); color: light-dark(#172432,#e5edf7); font: 15px/1.55 system-ui, sans-serif; }
+  main { max-width: 720px; margin: auto; padding: clamp(20px,6vw,40px); }
+  h1 { margin: 0 0 12px; line-height: 1.2; }
+  section { padding: 20px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); margin: 16px 0; }
+  form { display: grid; gap: 10px; }
+  input, textarea, button { font: inherit; padding: 8px 11px; min-height: 44px; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 7px; }
+  label { display: grid; gap: 4px; }
+  button { justify-self: start; cursor: pointer; font-weight: 600; }
+  pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+  output { display: block; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Agent output</h1>
+  <section>
+    <h2>Project settings</h2>
+    <form id="policy">
+      <label>Keep output for (days)<input id="days" type="number" min="1" max="3650" value="30"></label>
+      <label>Secret files (one relative path per line)<textarea rows="3">.env.local</textarea></label>
+      <button type="submit">Save output settings</button>
+      <output id="saved" aria-live="polite"></output>
+    </form>
+  </section>
+  <section>
+    <h2>Task output</h2>
+    <pre id="output">Starting check
+Credential: [removed on the computer]
+Check passed</pre>
+    <button id="erase" type="button">Erase stored output</button>
+    <p>Result: passed. Diff and cost are available.</p>
+  </section>
+</main>
+<script>
+  document.querySelector('#policy').addEventListener('submit', event => {
+    event.preventDefault()
+    document.querySelector('#saved').textContent = 'Output settings saved'
+  })
+  document.querySelector('#erase').addEventListener('click', () => {
+    document.querySelector('#output').textContent = 'Stored output cleared'
+    document.querySelector('#erase').disabled = true
+  })
+</script>
+</body>
+</html>
