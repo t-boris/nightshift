@@ -327,9 +327,8 @@ function workflowView (workflow, { items, inProject, projects }) {
     configured.length > 0 && el('section', { class: 'step-settings-summary' },
       el('h3', {}, 'Step agent settings'),
       el('ul', {}, configured.map(({ step, hasFull, items }) => el('li', {},
-        el('strong', {}, step.name || step.id), ' ',
-        hasFull && el('span', { class: 'badge failed' }, 'Full access'),
-        ' · ', items.join(' · '))))),
+        ...[el('strong', {}, step.name || step.id), hasFull && ' ', hasFull && el('span', { class: 'badge failed' }, 'Full access'),
+          ' · ', items.join(' · ')].filter(Boolean))))),
     on && !editing && el('p', { class: 'hint' }, 'Click a step to change it.'),
     on && el('div', { class: 'actions' }, el('button', { type: 'button', class: 'plain', onclick: () => { editing = 'new'; ui.refresh() } }, icon('plus', 14), ' Add a step')),
     on && editing && stepEditor(workflow, open),
@@ -406,16 +405,15 @@ function importer (projectId) {
       await finishImport(document, projectId)
     })
   })
-  const preview = pendingImport && el('section', { class: 'import-preview note', role: 'region', 'aria-label': 'Review workflow settings before import' },
+  const preview = pendingImport && el('section', { class: 'import-preview', role: 'region', 'aria-label': 'Review workflow settings before import' },
     el('h3', { tabindex: '-1' }, `Review before importing: ${pendingImport.document.name || 'Workflow'}`),
     pendingImport.configured.some(e => e.hasFull) && el('p', { class: 'import-warning', role: 'status' },
       el('span', { class: 'badge failed' }, 'Full access'),
       ' One or more steps request full access. The workflow is imported as a draft, and full access runs only where your computer allows it.'),
     el('p', { class: 'hint' }, 'This file includes step agent settings (models, permission modes or skills):'),
     el('ul', {}, pendingImport.configured.map(({ step, hasFull, items }) => el('li', {},
-      el('strong', {}, step.name || step.id), ' ',
-      hasFull && el('span', { class: 'badge failed' }, 'Full access'),
-      ' · ', items.join(' · ')))),
+      ...[el('strong', {}, step.name || step.id), hasFull && ' ', hasFull && el('span', { class: 'badge failed' }, 'Full access'),
+        ' · ', items.join(' · ')].filter(Boolean)))),
     el('div', { class: 'actions' },
       el('button', {
         type: 'button', class: 'confirm-import',
