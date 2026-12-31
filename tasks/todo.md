@@ -1368,7 +1368,7 @@ Supervisor decisions applied (ticket `0F867736-FD41-4869-B562-A391F4057C82`):
 
 ### P2.04 · F82 · Agent settings in tasks and workflow steps
 
-Acceptance ran on `89a3a5f30373617e98bf603c905b6cdbdefcac3c` for handoff to independent review. The feature starts from `ccb8381b4e177383e7c2c4586090153fe121bcd5`. The workflow library and its project copies use the same step editor. Project task defaults are separate from the manager's existing preferences. An unset field inherits. Explicit Agent default, Computer default or No skills clear the corresponding project choice. Defaults are resolved when a task or run is submitted, and published steps use the saved version. An executor reports its launch configuration only after an agent session starts.
+[PR #81](https://github.com/t-boris/nightshift/pull/81) is open and MarkView records F82 as in-review. Acceptance ran on `89a3a5f30373617e98bf603c905b6cdbdefcac3c` for handoff to independent review. The feature starts from `ccb8381b4e177383e7c2c4586090153fe121bcd5`. The workflow library and its project copies use the same step editor. Project task defaults are separate from the manager's existing preferences. An unset field inherits. Explicit Agent default, Computer default or No skills clear the corresponding project choice. Defaults are resolved when a task or run is submitted, and published steps use the saved version. An executor reports its launch configuration only after an agent session starts.
 
 | Criterion | Tests and live evidence |
 | --- | --- |
