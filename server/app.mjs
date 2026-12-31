@@ -481,6 +481,8 @@ export async function createApp ({
       json: true, fields: ['index', 'revision', 'action'], body: { projectId: 'project' }
     }, async ({ response, account, params, body }) =>
       json(response, 200, await tasks.changeRule(pool, account, params.device, body))),
+    route('PATCH', '/api/devices/:device/workspace', { json: true, fields: ['path'] }, async ({ response, account, params, body }) =>
+      json(response, 200, await projects.requestWorkingFolder(pool, account, params.device, body.path))),
     route('PATCH', '/api/devices/:device/limits', {
       json: true, fields: ['slots', 'hours', 'allowedAgents', 'paused', 'name', 'concierge', 'allowRules']
     }, async ({ response, account, params, body }) => {
@@ -703,6 +705,10 @@ export async function createApp ({
       await auth.requireActiveDevice(pool, deviceId)
       if (path === '/api/executor/repository-requests' && method === 'GET') {
         return json(response, 200, await projects.pending(pool, deviceId))
+      }
+      const workingFolder = path.match(/^\/api\/executor\/working-folder\/([\w-]+)$/)
+      if (workingFolder && method === 'POST') {
+        return json(response, 200, await projects.finishWorkingFolder(pool, deviceId, workingFolder[1], body))
       }
       const asked = path.match(/^\/api\/executor\/repository-requests\/([\w-]+)$/)
       if (asked && method === 'POST') return json(response, 200, await projects.finish(pool, deviceId, asked[1], body))

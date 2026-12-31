@@ -1,3 +1,4 @@
+import { isWorkingFolderPath } from '../shared/address.mjs'
 import { labelsOf } from './routing.mjs'
 // What the computers report about their agents, and whether a task can start on one (F15, F16, F26).
 import { HttpError } from './errors.mjs'
@@ -98,6 +99,7 @@ export async function reportStats (pool, deviceId, input) {
     voice: { ready: input?.voice?.ready === true, ...(input?.voice?.ready === true ? {} : { why: short(input?.voice?.why, 200) }) },
     // The operating system, what it cannot do, and the sandbox of the owner's tests (F79).
     system: systemOf(input?.system),
+    ...(input?.workspace === null || isWorkingFolderPath(input?.workspace) ? { workspace: input.workspace } : {}),
     at: new Date().toISOString()
   }
   await pool.query('UPDATE device SET stats = $2 WHERE id = $1', [deviceId, JSON.stringify(stats)])

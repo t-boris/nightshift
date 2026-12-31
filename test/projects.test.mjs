@@ -210,3 +210,45 @@ test('a repository removed by hand stays away, and a vanished folder is withdraw
   await until(async () => JSON.stringify(await names()) === JSON.stringify(expected), 'the folders to settle').catch(() => {})
   assert.deepEqual(await names(), expected)
 })
+
+test('the working folder saved on Computers waits for the executor and creates the next project there', async () => {
+  const next = realpathSync(mkdtempSync(join(tmpdir(), 'ns-work-next-')))
+  const device = (await overview()).devices[0]
+  const settings = (path, cookie) => service.call('/api/devices/' + device.id + '/workspace', { method: 'PATCH', body: { path }, cookie })
+  try {
+    assert.equal((await settings(next, '')).status, 401)
+    assert.equal((await settings('relative')).status, 400)
+    await executor.stop()
+    const requested = await settings(next)
+    assert.equal(requested.status, 200)
+    const pending = (await overview()).devices[0].workspace_settings.pending
+    assert.equal(pending.path, next)
+
+    const project = await service.call('/api/projects', { method: 'POST', body: { name: 'Changed workspace' } })
+    const repository = await service.call('/api/repository-requests', {
+      method: 'POST', body: { deviceId: device.id, projectId: project.body.id, kind: 'create', name: 'clean' }
+    })
+    assert.equal(repository.status, 201)
+    executor.start()
+    const folder = await until(async () => {
+      const row = (await overview()).devices[0].workspace_settings
+      return !row.pending && row.path
+    }, 'the executor to confirm the new folder')
+    assert.equal(folder, next)
+    const made = await until(async () => {
+      const row = await request(repository.body.id)
+      return row?.status !== 'pending' && row
+    }, 'the repository created in the new workspace')
+    assert.equal(made.status, 'done', made.error)
+    assert.deepEqual(readdirSync(join(next, 'Changed-workspace')), ['clean'])
+
+    const bad = await settings(join(next, 'missing'))
+    assert.equal(bad.status, 200)
+    const failed = await until(async () => (await overview()).devices[0].workspace_settings.error, 'the rejected directory')
+    assert.match(failed, /not a folder/)
+    assert.equal((await overview()).devices[0].workspace_settings.path, next)
+  } finally {
+    await executor.cli('workspace', 'set', workspace)
+    rmSync(next, { recursive: true, force: true })
+  }
+})

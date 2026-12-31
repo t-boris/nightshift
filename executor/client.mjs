@@ -1,7 +1,7 @@
 // The outbound connection to the paired service: cursors, lease renewal and the one local slot.
 // It runs over a WebSocket, or over authenticated HTTPS requests with the same frames when the upgrade is blocked.
 import { existsSync } from 'node:fs'
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import { EXCHANGE_FRAMES_MAX, CHANNEL_PATH, CLOSE_REVOKED, PROTOCOL_VERSION, assertSafeSite, sha256 } from '../shared/protocol.mjs'
 import { repositoryAddress } from '../shared/address.mjs'
 import { blockReason, workerBlock } from '../shared/agents.mjs'
@@ -20,7 +20,7 @@ import { describeFailure } from './outage.mjs'
 import { Journal, readJson, writeJson } from './state.mjs'
 import { measure } from './stats.mjs'
 import { describeSystem } from './system.mjs'
-import { addToWorkspace, destinationsOf, reconcile } from './workspace.mjs'
+import { addToWorkspace, destinationsOf, reconcile, setWorkspace, workspaceOf } from './workspace.mjs'
 
 const BATCH_EVENTS = 20
 const BATCH_BYTES = 1024 * 1024
@@ -152,7 +152,10 @@ export class ExecutorClient {
 
   /** What this computer measures about itself, so the site can show it. A miss is not worth a message. */
   async #reportStats () {
-    const stats = { ...await measure(this.home), voice: speechReadiness(this.home), system: describeSystem({ sandbox: await sandboxStatus() }) }
+    const stats = {
+      ...await measure(this.home), voice: speechReadiness(this.home), system: describeSystem({ sandbox: await sandboxStatus() }),
+      workspace: workspaceOf(this.home).path
+    }
     await callService(this.pairing.site, '/api/executor/stats',
       { method: 'PUT', credential: this.pairing.credential, body: stats })
   }
@@ -443,8 +446,20 @@ export class ExecutorClient {
     this.#asking = true
     const service = { credential: this.pairing.credential }
     try {
-      const { requests } = await callService(this.pairing.site, '/api/executor/repository-requests',
+      const { requests, workingFolder } = await callService(this.pairing.site, '/api/executor/repository-requests',
         { ...service, method: 'GET' })
+      if (workingFolder) {
+        let body
+        try {
+          if (!isAbsolute(workingFolder.path)) throw new Error('Use an absolute path on this computer')
+          body = { path: setWorkspace(this.home, workingFolder.path) }
+        } catch (error) {
+          body = { error: error.message }
+        }
+        await callService(this.pairing.site, `/api/executor/working-folder/${workingFolder.id}`, { ...service, body })
+        if (body.path) await this.#syncRepositories()
+        return
+      }
       for (const request of requests) {
         let answer
         try {

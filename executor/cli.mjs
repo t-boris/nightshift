@@ -711,6 +711,13 @@ const commands = {
       await removeService(plan)
       console.log('The executor no longer starts at login')
     } else {
+      if (rest.includes('--if-installed')) {
+        if (!serviceInstalled(plan)) {
+          if (runningPid(home)) console.log('The executor in the terminal still runs the earlier version. Restart it when its work finishes')
+          return
+        }
+        if ((await readStatus(false)).active) return console.log('The executor is working. Run service restart when it finishes')
+      }
       await restartService(plan)
       console.log('Restart requested')
     }

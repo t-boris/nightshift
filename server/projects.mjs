@@ -1,9 +1,9 @@
 import { workerSettings } from './worker-settings.mjs'
 import { scopedRole } from './roles.mjs'
 // Projects group repositories. New repositories are cloned or created by the owner's computer on request.
-import { folderNameOf, folderOfProject, isFolderName, isRepositoryAddress } from '../shared/address.mjs'
+import { folderNameOf, folderOfProject, isFolderName, isRepositoryAddress, isWorkingFolderPath } from '../shared/address.mjs'
 import { newId } from '../shared/protocol.mjs'
-import { person, record } from './activity.mjs'
+import { computer, person, record } from './activity.mjs'
 import { transaction } from './db.mjs'
 import { HttpError } from './errors.mjs'
 import { scopeLabels } from './rules.mjs'
@@ -170,10 +170,15 @@ export async function request (pool, accountId, input) {
 }
 
 export async function pending (pool, deviceId) {
+  const { rows: [device] } = await pool.query('SELECT workspace_settings FROM device WHERE id = $1 AND revoked_at IS NULL', [deviceId])
+  const change = device?.workspace_settings.pending
+  if (change) return { requests: [], workingFolder: change }
   const { rows } = await pool.query(
     `SELECT q.id, q.kind, q.url, q.name, q.project_id, p.name AS project FROM repository_request q
+     JOIN device d ON d.id = q.device_id AND d.revoked_at IS NULL
      LEFT JOIN project p ON p.id = q.project_id
-     WHERE q.device_id = $1 AND q.status = 'pending' ORDER BY q.created_at LIMIT 5`, [deviceId])
+     WHERE q.device_id = $1 AND q.status = 'pending'
+       AND NOT (d.workspace_settings ? 'pending') ORDER BY q.created_at LIMIT 5`, [deviceId])
   // The folder of the project, when there is one: the repository goes into it.
   return { requests: rows.map(({ project, project_id: id, ...request }) => ({
     ...request, ...(id ? { folder: folderOfProject({ id, name: project }) } : {})
@@ -197,4 +202,40 @@ export async function finish (pool, deviceId, id, input) {
     await pool.query('UPDATE repository SET project_id = $2 WHERE id = $1', [repositoryId, done.project_id])
   }
   return {}
+}
+
+/** Keep the request until this paired executor confirms it. New repository requests wait meanwhile. */
+export async function requestWorkingFolder (pool, accountId, deviceId, path) {
+  if (!isWorkingFolderPath(path)) throw new HttpError(400, 'Enter an absolute path on the computer')
+  return transaction(pool, async db => {
+    const { rows: [device] } = await db.query(
+      'SELECT workspace_settings FROM device WHERE id = $1 AND account_id = $2 AND revoked_at IS NULL FOR UPDATE',
+      [deviceId, accountId])
+    if (!device) throw new HttpError(404, 'Unknown computer')
+    const current = device.workspace_settings
+    if (current.pending?.path === path) return { id: current.pending.id }
+    const id = newId('folder')
+    const settings = { ...current, pending: { id, path }, error: null }
+    await db.query('UPDATE device SET workspace_settings = $2 WHERE id = $1', [deviceId, JSON.stringify(settings)])
+    await record(db, { owner: accountId, by: person(accountId), subject: 'device', id: deviceId,
+      action: 'working_folder_requested', detail: { requestId: id } })
+    return { id }
+  })
+}
+
+export async function finishWorkingFolder (pool, deviceId, id, input) {
+  const error = typeof input?.error === 'string' ? input.error.trim().slice(0, 500) : ''
+  if (!error && !isWorkingFolderPath(input?.path)) throw new HttpError(400, 'Report an absolute path or an error')
+  return transaction(pool, async db => {
+    const { rows: [device] } = await db.query(
+      'SELECT account_id, workspace_settings FROM device WHERE id = $1 AND revoked_at IS NULL FOR UPDATE', [deviceId])
+    if (!device) throw new HttpError(403, 'This device has been revoked')
+    const current = device.workspace_settings
+    if (current.pending?.id !== id) return {}
+    const settings = { path: error ? current.path ?? null : input.path, error: error || null, at: new Date().toISOString() }
+    await db.query('UPDATE device SET workspace_settings = $2 WHERE id = $1', [deviceId, JSON.stringify(settings)])
+    await record(db, { owner: device.account_id, by: computer(deviceId), subject: 'device', id: deviceId,
+      action: 'working_folder_answered', detail: { requestId: id, applied: !error } })
+    return {}
+  })
 }
