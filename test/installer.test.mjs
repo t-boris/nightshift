@@ -8,6 +8,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, st
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { installService, lingerNote, removeService, servicePlan, update } from '../executor/install.mjs'
+import { createBrowser } from './dom-harness.mjs'
 import { createDatabase, root, Service } from './helpers.mjs'
 
 const git = (directory, ...args) => {
@@ -78,6 +79,21 @@ test('the site says which commit it runs, and serves the script as plain text', 
   assert.equal(answer.status, 200)
   assert.match(answer.headers.get('content-type'), /^text\/plain/)
   assert.equal(await answer.text(), readFileSync(join(root, 'web/install.sh'), 'utf8'))
+})
+
+test('the install panel explains pairing and updating before the copy control', async () => {
+  const browser = createBrowser({ baseUrl: service.url })
+  try {
+    const win = await browser.openWindow({ url: '/#/computers', cookie: service.cookie })
+    const add = "Array.from(document.querySelectorAll('button')).find(button => button.textContent.trim() === 'Add a computer')"
+    await win.waitFor(`return !!(${add})`, 'Add a computer')
+    await win.eval(`(${add}).click()`)
+    await win.waitFor("return !!document.querySelector('.install-line')", 'the installation command')
+    const description = await win.eval(`return document.querySelector('.panel.install').textContent`)
+    assert.match(description, /pairs new computers.*updates computers already paired here without changing their pairing.*Copy/)
+  } finally {
+    await browser.close()
+  }
 })
 
 test('an empty computer is set up with one line: the exact commit, the launcher, and a pairing that works once', async () => {

@@ -702,6 +702,7 @@ const commands = {
     }
     if (action === 'install') {
       requirePairing()
+      if (rest.includes('--if-missing') && serviceInstalled(plan)) return console.log('The executor service is already installed')
       const installed = await installService(plan)
       console.log(`The executor now starts at login. File: ${plan.file}. Log: ${plan.log}`)
       const boot = lingerNote(plan, installed.linger)

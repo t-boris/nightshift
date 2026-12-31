@@ -180,7 +180,11 @@ main() {
   if [ "$service" = 1 ]; then
     [ -n "$code" ] || [ -f "$home/pairing.json" ] || fail "Pair this computer first (--code), then start it at login."
     say "Starting NightShift at login"
-    "$launcher" service install || fail "Could not set up starting at login."
+    if [ "$paired" = 1 ]; then
+      "$launcher" service install --if-missing || fail "Could not set up starting at login."
+    else
+      "$launcher" service install || fail "Could not set up starting at login."
+    fi
   fi
 
   echo

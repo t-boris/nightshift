@@ -2,7 +2,7 @@
 type: feature
 id: set-up-a-new-computer-with-one-command
 title: P2.08 · F80 Finish setting up a computer with one command
-status: backlog
+status: in-progress
 owner: Boris Tsekinovsky
 created: 2026-12-30
 provenance: Created by an AI agent through MarkView from Second-wave review 2026-12-30; stage 5 of the concierge plan in tasks/todo.md (unticked); F11 and F12 "Later"
@@ -21,6 +21,7 @@ understanding:
 schema: 1
 ui_change: yes
 priority: critical
+updated: 2026-12-31
 ---
 
 # P2.08 · F80 Finish setting up a computer with one command
@@ -42,3 +43,7 @@ priority: critical
 ## Problem
 
 ## Scope
+
+## Preview
+
+[Open the HTML preview](preview/index.html)
