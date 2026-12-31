@@ -26,7 +26,7 @@ export function usageOf (usage) {
   }
 }
 
-export function createSession ({ binary, args, cwd, resume, permission = 'ask', hooks }) {
+export function createSession ({ binary, args, cwd, resume, systemPrompt, permission = 'ask', hooks }) {
   let child
   let session = null
   let cancelled = false
@@ -132,6 +132,7 @@ export function createSession ({ binary, args, cwd, resume, permission = 'ask', 
         if (resume && !session) {
           hooks.progress({ type: 'blocked', text: 'The earlier session could not be resumed. Starting a new one' })
         }
+        if (!session && systemPrompt) prompt = systemPrompt + '\n\n' + prompt
         session ??= (await request('session/new', { cwd, mcpServers: [] })).sessionId
         hooks.started(session, session, {
           model: null,

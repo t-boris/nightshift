@@ -9,6 +9,7 @@ import { HttpError } from './errors.mjs'
  * A refusal is the same for a thing of another account and for one that does not exist, so it tells nobody what exists.
  */
 const OWNERS = {
+  role: ['role', 'SELECT id, account_id FROM agent_role WHERE id = ANY($1) AND removed_at IS NULL'],
   approval: ['approval', `SELECT a.id, k.account_id FROM approval a JOIN attempt t ON t.id = a.attempt_id
     JOIN task k ON k.id = t.task_id WHERE a.id = ANY($1)`],
   budget: ['limit', 'SELECT id, account_id FROM budget WHERE id = ANY($1)'],

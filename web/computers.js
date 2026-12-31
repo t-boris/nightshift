@@ -1,3 +1,4 @@
+import { rolePicker } from './roles.js'
 // The computers and the agents on them, as a control centre: every computer, all of its agents at once with their
 // state, the measurements of the computer with the concierge's comment, and a terminal for the agent chosen.
 import * as inbox from './inbox.js'
@@ -173,7 +174,7 @@ function openLaunch (open, computer) {
   launching = open
   configuring = false
   if (open) {
-    Object.assign(draft, { agent: null, model: null, mode: null })
+    Object.assign(draft, { agent: null, model: null, mode: null, profile: null })
     draft.skills.clear()
     skillLists.delete(computer.id)
   }
@@ -215,6 +216,7 @@ function skillPicker (computer, agentId) {
   })
   return el('div', { class: 'skills' },
     el('span', { class: 'hint' }, own.length || others.length ? 'Skills: what this agent can do, beyond what it knows' : 'This agent has no skills on this computer.'),
+    [...draft.skills].filter(n => !known.some(s => s.name === n)).map(n => choice({ name: n, description: 'Unavailable on this computer' })),
     own.length > 0 && el('div', { class: 'skill-own' }, own.map(choice)),
     others.length > 0 && el('details', { open: [...draft.skills].some(n => others.some(s => s.name === n)) },
       el('summary', {}, `More skills of ${ui.agentName(agentId)} (${others.length})`), filter, list))
@@ -233,6 +235,7 @@ function launchForm (computer, projects) {
   const fill = () => {
     const found = agents.find(a => a.id === agent.value)
     model.replaceChildren(el('option', { value: '' }, 'Default model'), ...(found?.models ?? []).map(m => el('option', { value: m }, m)))
+    if (draft.model && !found?.models?.includes(draft.model)) model.append(el('option', { value: draft.model }, draft.model + ' · unavailable'))
     model.value = draft.model ?? saved.models?.[found?.id] ?? ''
     mode.replaceChildren(...MODES.map(([id, text]) => el('option', { value: id, disabled: id === 'full' && !found?.fullAccess }, text)))
     const wanted = draft.mode ?? saved.modes?.[found?.id] ?? (found?.fullAccess ? 'full' : 'ask')
@@ -260,17 +263,31 @@ function launchForm (computer, projects) {
   role.value = draft.role === 'manager' && projects.length ? 'manager' : 'concierge'
   project.value = projects.some(p => p.id === draft.project) ? draft.project : projects[0]?.id ?? ''
   const manager = () => role.value === 'manager'
+  const profiles = el('div')
+  function setProfile (reset = true) {
+    const apply = values => {
+      draft.profile = field.value()
+      draft.model = values.model
+      draft.mode = values.permission
+      draft.skills = new Set(values.skills)
+      fill()
+    }
+    const field = rolePicker(ui, manager() ? project.value : null, reset ? null : draft.profile, apply, manager() ? 'Project manager' : 'Concierge')
+    profiles.replaceChildren(field.node)
+    if (reset) apply({})
+  }
+  setProfile(false)
   const arrange = () => {
     projectField.hidden = !manager(); message.hidden = manager(); text.required = !manager()
     for (const option of mode.options) if (option.value === 'full') option.disabled = !agents.find(a => a.id === agent.value)?.fullAccess
   }
-  role.addEventListener('change', () => { draft.role = role.value; arrange(); draft.mode = mode.value })
-  project.addEventListener('change', () => { draft.project = project.value })
+  role.addEventListener('change', () => { draft.role = role.value; arrange(); setProfile() })
+  project.addEventListener('change', () => { draft.project = project.value; setProfile() })
   arrange()
   const form = el('form', { class: 'panel launch' },
     el('div', { class: 'row' }, el('b', {}, 'Launch an agent'), tool('x', 'Close', () => { launching = false; ui.refresh() })),
-    el('label', {}, 'Role', role),
-    projectField,
+    el('label', {}, 'Conversation', role),
+    projectField, profiles,
     el('div', { class: 'fields' }, el('label', {}, 'Agent', agent), el('label', {}, 'Model', model), el('label', {}, 'Mode', mode)),
     picker,
     message,
@@ -281,8 +298,8 @@ function launchForm (computer, projects) {
     event.preventDefault()
     act(async () => {
       const { id } = await post(`/api/computers/${computer.id}/concierge`, {
-        ...(manager() ? { manager: { project: project.value } } : { text: text.value }), fresh: true, agent: agent.value, model: model.value || undefined, permission: mode.value,
-        skills: skillLists.get(computer.id)?.agents?.[agent.value]?.length ? [...draft.skills] : undefined
+        ...(manager() ? { manager: { project: project.value } } : { text: text.value }), fresh: true, roleId: draft.profile, agent: agent.value, model: model.value || (draft.profile ? null : undefined), permission: mode.value,
+        skills: draft.profile || skillLists.get(computer.id)?.agents?.[agent.value]?.length ? [...draft.skills] : undefined
       })
       launching = false
       draft.skills.clear()

@@ -1,6 +1,6 @@
 import test, { after, before } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createDatabase, Executor, fixtureRepository, root, Service, until } from './helpers.mjs'
 import { createBrowser } from './dom-harness.mjs'
@@ -36,6 +36,13 @@ async function start (workflow, title = 'Agent options') {
 async function runEnded (runId) {
   return until(async () => {
     const result = await call(`runs/${runId}`)
+    const change = result.steps.find(s => s.step_id === 'implement')
+    if (change?.task_id && change.status === 'active') {
+      const task = await service.task(change.task_id)
+      for (const q of task.approvals.filter(q => q.status === 'pending')) {
+        await call('approvals/' + q.id, 'POST', { decision: 'accept', revision: q.revision }, 200)
+      }
+    }
     return result.status !== 'running' && result
   }, 'run to end', 25000)
 }
@@ -46,6 +53,7 @@ before(async () => {
   await service.signIn()
   executor = new Executor()
   executor.env.ROLE_LOG = join(executor.home, 'roles.jsonl')
+  mkdirSync(join(executor.home, 'workspace'))
   await executor.cli('workspace', 'set', join(executor.home, 'workspace'))
   executor.env.NIGHTSHIFT_CLAUDE_BIN = join(root, 'test/fake-claude.mjs')
   executor.env.NIGHTSHIFT_COPILOT_BIN = join(root, 'test/fake-acp.mjs')
@@ -105,6 +113,24 @@ test('001.2–4, 002.2–5, 003.2: edit, launch once, reset, historical author a
     settings: { model: 'haiku', permission: 'ask', skills: ['computer-check'] } })
   assert.equal(tester.version, 2)
   await call('roles/' + first.id, 'PUT', first, 409)
+  const browser = createBrowser({ baseUrl: service.url })
+  try {
+    const win = await browser.openWindow({ url: '/#/projects/' + project + '/tasks', cookie: service.cookie })
+    await win.waitFor("return document.querySelectorAll('#task-worker-settings select[name=roleId] option').length >= 10", 'roles offered')
+    await win.eval(`
+      const field = name => document.querySelector('#task-worker-settings [name=' + name + ']')
+      const agent = document.getElementById('agent')
+      agent.value = 'claude'
+      agent.dispatchEvent(new Event('change', { bubbles: true }))
+    `)
+    await win.waitFor("return document.querySelectorAll('#task-worker-settings select[name=roleId] option').length >= 10", 'roles reloaded')
+    assert.deepEqual(await win.eval(`
+      const field = name => document.querySelector('#task-worker-settings [name=' + name + ']')
+      field('roleId').value = arg
+      field('roleId').dispatchEvent(new Event('change', { bubbles: true }))
+      return ['workerModel','workerPermission','workerSkillNames'].map(n => field(n).value)
+    `, tester.id), ['haiku','ask','computer-check'])
+  } finally { await browser.close() }
   const id = await taskFor('skills', undefined, { roleId: first.id })
   const task = await completed(id)
   assert.equal(task.status, 'succeeded')
@@ -147,7 +173,7 @@ test('001.3,004.1–2 owner: create, duplicate into a project, isolate, remove',
   assert.equal((await completed(id)).role.version, changed.version)
   assert.match(logs().at(-1).system, /Changed for project only/)
   const other = (await call('projects', 'POST', { name: 'Other project' })).id
-  await call('tasks', 'POST', { repositoryId: repository, instruction: 'mode', roleId: (await find('Tester', other)).id }, 404)
+  await call('tasks', 'POST', { repositoryId: repository, instruction: 'mode', mode: 'investigate', roleId: (await find('Tester', other)).id }, 404)
   await call('roles/' + privateRole.id, 'DELETE')
   await call('roles/' + privateRole.id, 'GET', undefined, 404)
   await call('roles/' + (await find('Tester')).id, 'DELETE', undefined, 409)
@@ -182,6 +208,16 @@ test('002.1, 003.1, 004.3–4: library, copy, step override, terminal verdict an
   assert.match(logs().at(-1).system, /Review as Tester.*VERDICT: approve.*VERDICT: changes/s)
 })
 
+test('002.2–3 ACP: role and fixed rules prefix the first message only', async () => {
+  const role = await custom('ACP tester')
+  const id = await taskFor('mode', { permission: 'full' }, { roleId: role.id, agent: 'copilot' })
+  assert.equal((await completed(id)).status, 'succeeded')
+  assert.ok(logs().at(-1).given.startsWith(role.prompt + '\n\n' + role.fixed))
+  await call('tasks/' + id + '/follow-ups', 'POST', { instruction: 'continue' })
+  assert.equal((await completed(id)).attempts.length, 2)
+  assert.doesNotMatch(logs().at(-1).given, /ACP tester|NightShift rules/)
+})
+
 test('002,003: concierge role and empty project manager still receive fixed rules', async () => {
   const talk = body => call('computers/' + device + '/concierge', 'POST', { agent: 'claude', fresh: true, ...body })
   const role = await custom('Desk role', { model: 'sonnet', permission: 'ask' })
@@ -194,6 +230,14 @@ test('002,003: concierge role and empty project manager still receive fixed rule
   assert.match(logs().at(-1).system, /ANSWER.*ACCEPT.*DECLINE.*ESCALATE/s)
   const answer = await completed(await taskFor('question', { permission: 'ask' }))
   assert.equal(answer.approvals[0].answered_by, 'manager')
+  for (const decision of ['accept', 'decline']) {
+    const worker = await completed(await taskFor('run: npm test' + (decision === 'decline' ? ' --decline' : ''), { permission: 'ask' }))
+    assert.equal(worker.approvals[0].answered_by, 'manager')
+    assert.equal(worker.approvals[0].decision, decision)
+  }
+  const escalated = await taskFor('question (escalate)', { permission: 'ask' })
+  await until(async () => (await service.task(escalated)).approvals.some(q => !q.routed_to && q.manager_note?.includes('owner')), 'owner escalation')
+  await call('tasks/' + escalated + '/cancel', 'POST', {}, 200)
 })
 
 test('002.4,003.3: missing requirements and local full access veto give zero attempts', async () => {

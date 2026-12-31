@@ -777,3 +777,39 @@ strong.code { font: 600 1.3rem var(--mono); letter-spacing: .15em; color: var(--
 @media (max-width: 800px) {
   .worker-settings select, .worker-settings input { min-block-size: 2.75rem; }
 }
+
+/* Agent role library */
+.roles-page { container-type: inline-size; max-width: 70rem; margin: 0 auto 20px; }
+.role-heading { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.role-heading :is(h2,h3) { font-size: 15px; margin: 0 auto 0 0; overflow-wrap: anywhere; }
+.role-heading select, .role-form .actions select { width: auto; max-width: 100%; flex: 0 1 13rem; }
+.roles-page [role=status] { min-height: 25px; padding: 4px 0; color: var(--bright); }
+.roles-page[aria-busy] .roles-grid { opacity: .65; pointer-events: none; }
+.roles-grid { display: grid; grid-template-columns: minmax(11rem, 23%) minmax(0,1fr); gap: 18px; align-items: start; }
+.role-list, .role-form { display: grid; min-width: 0; gap: 5px; }
+.role-list button { display: flex; justify-content: space-between; text-align: left; gap: 8px; border: 1px solid transparent; min-height: 38px; align-items: center; padding: 8px 10px; white-space: normal; overflow-wrap: anywhere; }
+.role-list button[aria-pressed=true] { background: color-mix(in srgb,var(--blue) 14%,var(--bg-side)); color: var(--bright); border-color: var(--blue); font-weight: 600; }
+.role-editor { min-width: 0; }
+.roles-page small, .role-picker small { color: color-mix(in srgb,var(--text) 80%,var(--dim)); font-size: 12px; }
+.role-form { background: color-mix(in srgb,var(--bg-side) 90%,transparent); border: 1px solid var(--line); padding: 18px; border-radius: 12px; gap: 14px; margin: 0; }
+.role-form label, .role-picker { display: grid; gap: 5px; margin: 0; min-width: 0; color: var(--text); font-size: 12px; font-weight: 500; }
+.role-picker { margin-block: 10px; }
+.role-picker small:empty { display:none; }
+#stage .role-form :is(input,textarea,select), .role-picker select { min-width: 0; max-width: 100%; min-height: 36px; font-weight: 400; font-size: 13px; line-height: 1.5; }
+.role-form textarea { width: 100%; resize: vertical; line-height: 1.55; font-size: 14px; padding: 12px; }
+.role-fixed, .role-stamp { background: color-mix(in srgb,var(--blue) 9%,var(--bg)); border-radius: 8px; padding: 12px; color: var(--text); }
+.role-fixed { white-space: pre-wrap; line-height: 1.6; font-size: 13px; }
+.role-fixed b { color: var(--bright); display: block; margin-bottom: 5px; }
+.role-defaults { display: grid; grid-template-columns: 1fr 1fr 1.5fr; gap: 10px; }
+.role-form :is(details,pre), .role-import :is(details,pre) { overflow-wrap: anywhere; white-space: pre-wrap; min-width: 0; }
+.role-form summary, .role-import summary { padding: 8px 0; cursor: pointer; }
+.role-form .actions { flex-wrap: wrap; }
+.role-form button, .role-heading button { min-height: 36px; }
+@container (max-width: 620px) {
+  .roles-grid, .role-defaults { grid-template-columns: minmax(0,1fr); gap: 12px; }
+  .role-list { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .role-list button { min-width: 0; min-height: 42px; font-size: 12px; padding: 8px; }
+  .role-heading select { flex: 1 1 8rem; }
+  .role-form { padding: 12px; }
+  .role-form button, .role-heading button { min-height: 42px; }
+}

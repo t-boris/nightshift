@@ -38,7 +38,7 @@ export async function nextEligible (db, device, attemptId) {
     .filter(a => a.available && a.destination && a.destination !== 'unknown' &&
       (!device.allowed_agents || device.allowed_agents.includes(a.id)))
     .map(a => ({ id: a.id, destination: a.destination, models: a.models ?? [], skills: (a.skills ?? []).map(s => s.name),
-      full_access: a.fullAccess === true, worker_settings: a.workerSettings === true }))
+      full_access: a.fullAccess === true, agent_roles: a.agentRoles === true, worker_settings: a.workerSettings === true }))
 
   let cursor = null
   for (let page = 0; page < MAX_PAGES; page++) {
@@ -67,9 +67,9 @@ export async function nextEligible (db, device, attemptId) {
              coalesce((SELECT mode FROM task_message m WHERE m.task_id = t.id ORDER BY m.created_at DESC, m.id DESC LIMIT 1), t.mode)
                NOT IN ('change', 'investigate', 'concierge')
              OR EXISTS (
-               SELECT 1 FROM jsonb_to_recordset($5::jsonb) AS a(id text, destination text, models text[], skills text[], full_access boolean, worker_settings boolean)
+               SELECT 1 FROM jsonb_to_recordset($5::jsonb) AS a(id text, destination text, models text[], skills text[], full_access boolean, worker_settings boolean, agent_roles boolean)
                WHERE (a.id = t.agent OR a.id = ANY(t.fallback_agents))
-                 AND a.destination = ANY(r.destinations)
+                 AND a.destination = ANY(r.destinations) AND (t.agent_role IS NULL OR a.agent_roles)
                  AND (
                    (
                      NOT (t.worker_settings ? 'permission')
@@ -123,7 +123,7 @@ export async function nextEligible (db, device, attemptId) {
       if (AGENT_MODES.includes(mode)) {
         agent = null
         for (const candidate of [task.agent, ...task.fallback_agents]) {
-          const reason = agentReason(device, candidate, task.destinations, task.worker_settings)
+          const reason = agentReason(device, candidate, task.destinations, task.worker_settings, task.agent_role)
           if (!reason) {
             agent = candidate
             break

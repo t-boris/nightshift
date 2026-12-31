@@ -50,9 +50,9 @@ async function dispatchOne (pool, deviceId, leaseSeconds) {
         `SELECT d.id, d.title, p.id AS project_id, p.name AS project FROM discovery d LEFT JOIN project p ON p.id = d.project_id WHERE d.id = $1`, [next.call.id])
       if (found) next.call = { id: found.id, title: found.title, folder: found.project_id ? folderOfProject({ id: found.project_id, name: found.project }) : null }
     }
-    await db.query(`INSERT INTO attempt (id, task_id, device_id, generation, lease_expires_at, agent, mode, reason, repository_id)
-      VALUES ($1,$2,$3,$4, now() + make_interval(secs => $5), $6, $7, $8, $9)`,
-    [attemptId, task.id, deviceId, generation, leaseSeconds, agent, next.mode, why, task.clone_id])
+    await db.query(`INSERT INTO attempt (id, task_id, device_id, generation, lease_expires_at, agent, mode, reason, repository_id, agent_role)
+      VALUES ($1,$2,$3,$4, now() + make_interval(secs => $5), $6, $7, $8, $9, $10)`,
+    [attemptId, task.id, deviceId, generation, leaseSeconds, agent, next.mode, why, task.clone_id, task.agent_role])
     await recordHolds(db, task, attemptId)
     await db.query(`UPDATE task SET status = 'assigned', status_reason = NULL, generation = $2, repository_id = $3, updated_at = now()
       WHERE id = $1`, [task.id, generation, task.clone_id])
@@ -69,7 +69,8 @@ async function dispatchOne (pool, deviceId, leaseSeconds) {
         ? { model: device.concierge_settings.models?.[agent], permission: conciergeMode(device.concierge_settings, device.agents, agent) }
         : { permission: taskMode(device.agents, agent), ...effective,
             ...(Object.keys(effective).length ? { workerSettings: effective } : {}) }),
-      ...next
+      ...next,
+      ...(task.agent_role && { agentRole: task.agent_role, ...effective, workerSettings: effective })
     })
     return true
   })
@@ -87,11 +88,13 @@ async function continuation (db, task, clone) {
   const latest = messages.at(-1)
   if (!latest) return { mode: task.mode, instruction: task.instruction, ...task.data }
   const { rows: attempts } = await db.query(
-    `SELECT id, agent, branch, base_commit, thread_id, result, repository_id FROM attempt
+    `SELECT id, agent, branch, base_commit, thread_id, result, repository_id, agent_role FROM attempt
      WHERE task_id = $1 AND (branch IS NOT NULL OR mode = 'concierge') AND mode IN ('change','investigate','refresh','concierge')
      ORDER BY generation DESC`, [task.id])
   const previous = attempts[0]
-  const session = attempts.find(a => a.thread_id && (!a.repository_id || a.repository_id === clone))
+  const session = attempts.find(a => a.thread_id && (!a.repository_id || a.repository_id === clone) &&
+    a.agent_role?.id === task.agent_role?.id && a.agent_role?.version === task.agent_role?.version &&
+    a.agent_role?.purpose === task.agent_role?.purpose)
   const test = previous?.result?.test
   const instructions = messages.filter(m => m.mode === 'change' || m.mode === 'investigate').map(m => m.body)
   // A conversation continues with the message alone: the agent's session remembers the rest.

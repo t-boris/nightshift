@@ -1,5 +1,6 @@
 // The owner's conversations with the agents on their computers: the concierge of each computer, and a word
 // into any agent that is working.
+import { listRoles, scopedRole, snapshot } from './roles.mjs'
 import { folderOfProject } from '../shared/address.mjs'
 import { blockReason } from '../shared/agents.mjs'
 import { newId, sha256 } from '../shared/protocol.mjs'
@@ -80,6 +81,7 @@ export async function talk (pool, accountId, deviceId, requestKey, input) {
     if (input?.task && !input?.fresh && !task) throw new HttpError(404, 'Unknown agent on this computer')
     // The computer's concierge, unless this message names another. Left undecided, the conversation keeps its agent.
     const agent = input?.agent || (task ? undefined : desk.settings.agent) || undefined
+    if (task && input.roleId && task.agent_role?.id !== input.roleId) throw new HttpError(409, 'Start a new conversation to change roles')
     const lead = manager ? await managerLaunch(db, accountId, requestKey, manager, { desk, agent }) : null
     // The assistant of a call is launched for one call and keeps it.
     const call = input?.call && !task ? await callLaunch(db, accountId, input.call) : null
@@ -89,8 +91,16 @@ export async function talk (pool, accountId, deviceId, requestKey, input) {
     for (const key of Object.keys(data)) if (data[key] === undefined) delete data[key]
     const by = person(accountId)
     if (!task) {
+      const purpose = lead ? 'manager' : call ? 'call' : 'concierge'
+      const scope = lead?.project ?? null
+      const role = input.roleId
+        ? await scopedRole(db, accountId, input.roleId, scope)
+        : (await listRoles(db, accountId, scope)).find(r => r.starter === purpose)
       const created = await insertTask(db, accountId, requestKey,
-        { repositoryId: desk.id, instruction: text, mode: 'concierge', agent, data }, by)
+        { repositoryId: desk.id, instruction: text, mode: 'concierge', agent, data,
+          roleId: role.id, snapshot: snapshot(role, purpose),
+          settings: !input.roleId && !Object.keys(role.settings).length ? {} : { ...chosen, ...(input.skills !== undefined && { skills: input.skills }),
+            ...(input.model === null && { model: null }), ...(input.permission === null && { permission: null }) } }, by)
       return { id: created.id }
     }
     if (task.status === 'running') {

@@ -41,7 +41,8 @@ export const revisionOnClone = commit => `(r.head_commit = ${commit} OR EXISTS (
   SELECT 1 FROM attempt a WHERE a.repository_id = r.id AND a.result->>'headCommit' = ${commit}
 ))`
 
-export function agentReason (device, agent, destinations, settings) {
+export function agentReason (device, agent, destinations, settings, role) {
+  if (role && !device.agents?.find(a => a.id === agent)?.agentRoles) return 'Update the executor on ' + device.name + ' to use roles'
   return device.allowed_agents && !device.allowed_agents.includes(agent)
     ? `${agent} is not allowed on ${device.name}`
     : blockReason(device.agents, agent, destinations, device.name) ??
@@ -51,7 +52,7 @@ export function agentReason (device, agent, destinations, settings) {
 function agentBlockOn (clone, task) {
   const skipped = []
   for (const candidate of [task.agent, ...(task.fallback_agents ?? [])]) {
-    const reason = agentReason({ ...clone, name: clone.device_name }, candidate, clone.destinations, task.worker_settings)
+    const reason = agentReason({ ...clone, name: clone.device_name }, candidate, clone.destinations, task.worker_settings, task.role ?? task.agent_role)
     if (!reason) return null
     skipped.push(reason)
   }
@@ -174,7 +175,7 @@ export async function moveOptions (db, task, computer) {
   const computers = new Map()
   for (const row of rows) {
     const canRun = !['change', 'investigate'].includes(task.mode) || [task.agent, ...task.fallback_agents].some(agent =>
-      !agentReason(row, agent, row.destinations, task.worker_settings))
+      !agentReason(row, agent, row.destinations, task.worker_settings, task.role ?? task.agent_role))
     if (canRun && !computers.has(row.id)) computers.set(row.id, { id: row.id, name: row.name, clone: row.clone })
   }
   return [...computers.values()]

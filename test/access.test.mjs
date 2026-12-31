@@ -92,12 +92,13 @@ async function seed (t) {
   await q(`INSERT INTO pairing_request (id, secret_hash, user_code, name, platform, account_id, expires_at)
     VALUES ($1,$2,$3,'Laptop','darwin',$4, now() + interval '1 hour')`, [id('preq'), `secret-f86${t}`, `F86${t}`.toUpperCase(), owner])
   const { rows: [session] } = await q('SELECT id FROM session WHERE account_id = $1 ORDER BY created_at LIMIT 1', [owner])
+  await q('INSERT INTO agent_role (id, account_id) VALUES ($1,$2)', [id('role'), owner])
   const { rows: [prrepo] } = await q('SELECT project_repository_id AS id FROM repository WHERE id = $1', [id('repo')])
   return {
     approval: id('appr'), budget: id('bud'), callNotice: id('cn'), candidate: id('cand'), criterion: id('crit'), device: id('dev'),
     discovery: id('disc'), evidence: id('evi'), expense: id('exp'), file: id('file'), item: id('item'), note: id('note'),
     pairRequest: id('preq'), passage: id('pas'), project: id('prj'), projectRepository: prrepo.id, pushSubscription: pushEndpoint, rate: id('rate'),
-    repository: id('repo'), run: id('run'), session: session.id, share: id('shr'), source: id('src'),
+    role: id('role'), repository: id('repo'), run: id('run'), session: session.id, share: id('shr'), source: id('src'),
     subscription: id('sub'), task: id('task'), voice: id('vox'), workflow: id('wf')
   }
 }

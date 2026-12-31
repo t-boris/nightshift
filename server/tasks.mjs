@@ -7,6 +7,7 @@ import { assessRisk } from './risk.mjs'
 import { lockDevice, PRIORITIES } from './scheduler.mjs'
 import { automaticWait, automaticWaits, moveOptions, routingOf } from './routing.mjs'
 import { repositoryDefaults, resolveWorkerSettings, settingsForAgent, workerSettings } from './worker-settings.mjs'
+import { roleOptions, snapshot, scopedRole } from './roles.mjs'
 import { conciergeMode } from './agents.mjs'
 
 const text = (value, name, max) => {
@@ -196,6 +197,7 @@ export async function insertTask (db, accountId, requestKey, input, by = person(
     workItemId: input?.workItemId ?? undefined,
     priority: priorityOf(input?.priority) || undefined,
     fallbackAgents: input?.fallbackAgents?.length ? input.fallbackAgents.map(agentId).filter(Boolean) : undefined,
+    ...(input?.roleId && { roleId: input.roleId }),
     data: input?.data
   }
   if (payload.baseRef && !/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(payload.baseRef)) {
@@ -218,15 +220,22 @@ export async function insertTask (db, accountId, requestKey, input, by = person(
   const candidates = [payload.agent ?? 'codex', ...(payload.fallbackAgents ?? [])]
   const defaults = input?.defaults ??
     (input?.inheritWorkerSettings ? await repositoryDefaults(db, accountId, input?.projectRepository ?? payload.repositoryId) : {})
-  const selected = resolveWorkerSettings(defaults, choices, candidates)
+  let role = input.snapshot ?? null
+  if (input.roleId && !role) {
+    const { rows: [repo] } = await db.query(`SELECT project_id FROM project_repository WHERE id = $1 AND account_id = $2
+      UNION ALL SELECT r.project_id FROM repository r JOIN device d ON d.id = r.device_id
+        WHERE r.id = $1 AND d.account_id = $2`, [payload.repositoryId, accountId])
+    role = snapshot(await scopedRole(db, accountId, input.roleId, repo?.project_id))
+  }
+  const selected = roleOptions(defaults, role, choices, candidates)
   const authorAccount = by.actor === 'person' ? by.account : null
   const authorDevice = by.actor === 'computer' ? by.device : null
   const inserted = await db.query(
     `INSERT INTO task (id, account_id, request_key, request_hash, repository_id, instruction, test_command, base_ref,
        agent, mode, data, work_item_id, criteria, priority, fallback_agents, author_account, author_device,
-       project_repository_id, routing, required_labels, required_commit, routing_request, worker_settings)
+       project_repository_id, routing, required_labels, required_commit, routing_request, worker_settings, agent_role)
      SELECT $1,$8,$2,$3,clone.id,$5,$6,$7,$9,$10,$11,$12,$13,$14,$15,$17,$18,
-       anchor.logical, $20, $21, $23, $24, $25
+       anchor.logical, $20, $21, $23, $24, $25, $26
      FROM (
        SELECT r.id, coalesce($19, r.project_repository_id) AS logical FROM repository r
        JOIN device d ON d.id = r.device_id WHERE r.id = $4 AND d.account_id = $8
@@ -250,7 +259,7 @@ export async function insertTask (db, accountId, requestKey, input, by = person(
         repositoryId: payload.repositoryId, instruction: payload.instruction, testCommand: payload.testCommand,
         baseRef: payload.baseRef, agent: payload.agent, mode, priority: PRIORITIES[payload.priority ?? 0],
         fallbackAgents: payload.fallbackAgents, routing, settings: selected
-      } : null, selected])
+      } : null, selected, role])
   if (inserted.rowCount) {
     const id = inserted.rows[0].id
     await record(db, { owner: accountId, by, subject: 'task', id, action: 'create', detail: { mode, repositoryId: payload.repositoryId } })
@@ -270,7 +279,7 @@ export function submitTaskIn (db, accountId, requestKey, input, by = person(acco
   }
   return insertTask(db, accountId, requestKey, {
     repositoryId, instruction, testCommand, baseRef, agent, priority, fallbackAgents, routing,
-    mode: mode === 'investigate' ? mode : 'change', settings, inheritWorkerSettings: true
+    mode: mode === 'investigate' ? mode : 'change', roleId: input?.roleId, settings, inheritWorkerSettings: true
   }, by)
 }
 
@@ -282,7 +291,7 @@ export async function submitTask (pool, accountId, requestKey, input, by = perso
 export const FINISHED = ['succeeded', 'failed', 'cancelled', 'interrupted']
 
 /** Queue one more attempt of an ended task, inside the caller's transaction. */
-export async function queueAttempt (db, task, { requestKey, hash = sha256(requestKey), body, mode, data, agent = null, fallbackAgents = null, options = null, by = null, labels = null, requiredCommit = null }) {
+export async function queueAttempt (db, task, { requestKey, hash = sha256(requestKey), body, mode, data, agent = null, fallbackAgents = null, options = null, role = undefined, by = null, labels = null, requiredCommit = null }) {
   const authorAccount = by?.actor === 'person' ? by.account : null
   await db.query(
     `INSERT INTO task_message (id, task_id, account_id, request_key, request_hash, body, after_generation, mode, data, author_account)
@@ -292,8 +301,9 @@ export async function queueAttempt (db, task, { requestKey, hash = sha256(reques
     agent = coalesce($2, agent),
     routing = CASE WHEN cardinality($3::text[]) > 0 THEN 'any' WHEN routing IS NOT NULL THEN 'named' END,
     required_labels = coalesce($3, required_labels), required_commit = $4,
+    agent_role = CASE WHEN $7 THEN $8::jsonb ELSE agent_role END,
     worker_settings = coalesce($5, worker_settings), fallback_agents = coalesce($6, fallback_agents), updated_at = now() WHERE id = $1`,
-  [task.id, agent, labels, requiredCommit, options, fallbackAgents])
+  [task.id, agent, labels, requiredCommit, options, fallbackAgents, role !== undefined, role ?? null])
 }
 
 /**
@@ -338,6 +348,7 @@ export async function followUp (pool, accountId, taskId, requestKey, input) {
       const defaults = await repositoryDefaults(db, accountId, task.project_repository_id ?? task.repository_id)
       const base = {
         ...settingsForAgent(defaults, nextAgent),
+        ...task.agent_role?.settings,
         // Preserve the task's permission when switching agents so a follow-up never silently escalates it.
         ...(task.worker_settings?.permission ? { permission: task.worker_settings.permission } : {})
       }
@@ -615,7 +626,7 @@ export async function overview (pool, accountId) {
                 WHERE d.account_id = $1 AND r.removed_at IS NULL AND d.revoked_at IS NULL AND r.kind = 'git'
                 ORDER BY r.name, d.name`, [accountId]),
     pool.query(`SELECT t.id, t.number, t.instruction, t.status, t.status_reason, t.priority, t.created_at,
-                  t.routing, t.project_repository_id, t.required_labels, t.required_commit, t.agent, t.fallback_agents, t.mode, t.worker_settings,
+                  t.agent_role - 'prompt' - 'settings' AS role, t.routing, t.project_repository_id, t.required_labels, t.required_commit, t.agent, t.fallback_agents, t.mode, t.worker_settings,
                   r.name AS repository, CASE WHEN p.id IS NULL THEN r.project_id ELSE p.project_id END AS project_id, t.repository_id,
                   d.name AS device_name, (d.revoked_at IS NULL AND coalesce(d.connected_until > now(), false)) AS device_online,
                   (SELECT mode FROM task_message m WHERE m.task_id = t.id ORDER BY m.created_at DESC, m.id DESC LIMIT 1) AS queued_mode,
@@ -757,7 +768,7 @@ export async function taskDetailOn (db, accountId, taskId) {
     `SELECT t.id, t.number, t.request_key, t.instruction, t.test_command, t.base_ref, t.status, t.status_reason,
             t.created_at, t.updated_at, t.cancel_requested_at, t.repository_id, t.agent, t.mode, t.work_item_id,
             t.criteria, t.priority, t.fallback_agents, t.account_id, t.routing, t.required_labels, t.required_commit,
-            t.project_repository_id, t.routing_request, t.worker_settings, t.integrated_commit, t.integrated_at, r.name AS repository, r.path, r.default_branch,
+            t.project_repository_id, t.routing_request, t.worker_settings, t.agent_role - 'prompt' - 'settings' AS role, t.integrated_commit, t.integrated_at, r.name AS repository, r.path, r.default_branch,
             r.head_commit, r.ci, CASE WHEN p.id IS NULL THEN r.project_id ELSE p.project_id END AS project_id,
             (SELECT mode FROM task_message m WHERE m.task_id = t.id ORDER BY m.created_at DESC, m.id DESC LIMIT 1) AS queued_mode
      FROM task t JOIN repository r ON r.id = t.repository_id
@@ -765,7 +776,7 @@ export async function taskDetailOn (db, accountId, taskId) {
     [taskId, accountId])
   if (!task) throw new HttpError(404, 'Unknown task')
   const attempts = await db.query(`SELECT id, generation, state, mode, agent, reason, cost, invocation_id, thread_id, turn_id, branch, base_commit, worktree, device_id, launch_granted_at,
-                  result, launch, created_at, finished_at FROM attempt WHERE task_id = $1 ORDER BY generation`, [taskId])
+                  result, launch, agent_role - 'prompt' - 'settings' AS role, created_at, finished_at FROM attempt WHERE task_id = $1 ORDER BY generation`, [taskId])
   const approvals = await db.query(`SELECT a.id, a.question, a.revision, a.kind, a.detail, a.status, a.decision, a.answers, a.applied, a.created_at,
                   a.answered_by, a.answered_account, a.routed_to, a.manager_note
                 FROM approval a JOIN attempt p ON p.id = a.attempt_id WHERE p.task_id = $1 ORDER BY a.created_at`, [taskId])

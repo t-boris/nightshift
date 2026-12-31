@@ -30,7 +30,7 @@ function permissionFromCodex (approvalPolicy, sandbox) {
   return null
 }
 
-export function createSession ({ cwd, resume, model: chosen, permission = 'ask', skills = [], hooks }) {
+export function createSession ({ cwd, resume, systemPrompt, model: chosen, permission = 'ask', skills = [], hooks }) {
   let codex
   let threadId
   let turnId
@@ -153,7 +153,7 @@ export function createSession ({ cwd, resume, model: chosen, permission = 'ask',
         if (!thread) hooks.progress({ type: 'blocked', text: 'The earlier Codex session could not be resumed. Starting a new one' })
       }
       if (!thread) {
-        const started = await codex.request('thread/start', policy)
+        const started = await codex.request('thread/start', systemPrompt ? { ...policy, developerInstructions: systemPrompt } : policy)
         thread = started.thread
         threadInfo = started
         model = started.model

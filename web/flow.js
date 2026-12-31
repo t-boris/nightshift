@@ -1,4 +1,5 @@
 // Workflows and their runs (F53).
+import { rolePicker } from './roles.js'
 import { icon } from './icons.js'
 import { agentInherited, launchDetails, multiWorkerFields, summarizeStepSettings, workerAgents, workerFields } from './worker-settings.js'
 import { field, form, dollars } from './work.js'
@@ -120,11 +121,13 @@ function stepEditor (workflow, step) {
     if (value !== undefined) node.value = value
     return node
   }
+  const profile = rolePicker(ui, workflow.projectId, step?.roleId, settings => updateOptions(settings))
   const node = form(`step-${workflow.id}-${step?.id ?? 'new'}`, step ? 'Save step' : 'Add step', [
     !step && field('Step id', el('input', { name: 'id', required: true, pattern: '[a-z][a-z0-9-]{0,30}', placeholder: 'tests' })),
     field('Name', el('input', { name: 'name', value: step?.name, maxlength: 100 })),
     field('Kind', select('kind', [['agent', 'agent'], ['check', 'check'], ['approval', 'approval']], step?.kind)),
-    field('Agent role', select('role', [['plan', 'plan'], ['implement', 'implement'], ['review', 'review']], step?.role)),
+    profile.node,
+    field('Step purpose', select('role', [['plan', 'plan'], ['implement', 'implement'], ['review', 'review']], step?.role)),
     el('fieldset', {}, el('legend', {}, 'Eligible agents, first preferred'), agents.map(a => el('label', { class: 'check' },
       el('input', { type: 'checkbox', name: 'agents', value: a, checked: step?.agents?.includes(a) }), ` ${ui.agentName(a)}`))),
     optionsWrap,
@@ -144,7 +147,7 @@ function stepEditor (workflow, step) {
       kind: values.kind,
       role: values.role,
       agents: chosen,
-      ...(values.kind === 'agent' ? { settings: options?.value() ?? {} } : {}),
+      ...(values.kind === 'agent' ? { roleId: profile.value(), settings: options?.value() ?? {} } : {}),
       instruction: values.instruction,
       command: values.command,
       ...(values.kind !== 'approval' && values.labels?.trim() ? { labels: values.labels.split(',').map(label => label.trim().toLowerCase()).filter(Boolean) } : {}),
@@ -188,6 +191,7 @@ function stepEditor (workflow, step) {
         : workerFields(el, { id: `step-launch-${workflow.id}`, inherited: agentInherited(inherited, ids[0]) })
       optionsWrap.replaceChildren(options.node)
     }
+    profile.node.hidden = !isAgent
     optionsWrap.hidden = !isAgent
     options.node.hidden = !isAgent
     options.node.disabled = !isAgent
@@ -377,7 +381,7 @@ function importer (projectId) {
   const { el, act } = ui
   const input = el('input', { type: 'file', accept: '.json,application/json', hidden: true, 'aria-label': 'Workflow file' })
   const finishImport = async (document, targetProject) => {
-    const { id } = await send('/api/workflows/import', { document, projectId: targetProject || undefined })
+    const { id } = await send('/api/workflows/import', { document, projectId: targetProject || undefined, confirmRoles: pendingImport?.document === document })
     pendingImport = null
     ui.openObject('workflow', id)
     editMode = null
@@ -398,7 +402,7 @@ function importer (projectId) {
       const configured = document?.format === 'nightshift-workflow' && document.version >= 2
         ? steps.map(step => ({ step, ...summarizeStepSettings(step, ui.agentName) })).filter(e => e.items.length > 0)
         : []
-      if (configured.length) {
+      if (configured.length || document?.version === 3) {
         pendingImport = { document, projectId: projectId || undefined, configured }
         return
       }
@@ -407,10 +411,16 @@ function importer (projectId) {
   })
   const preview = pendingImport && el('section', { class: 'import-preview', role: 'region', 'aria-label': 'Review workflow settings before import' },
     el('h3', { tabindex: '-1' }, `Review before importing: ${pendingImport.document.name || 'Workflow'}`),
-    pendingImport.configured.some(e => e.hasFull) && el('p', { class: 'import-warning', role: 'status' },
+    pendingImport.document.version === 3 && el('div', { class: 'role-import' },
+      el('b', {}, 'Import these roles as new copies?'),
+      (Array.isArray(pendingImport.document.roles) ? pendingImport.document.roles : []).map(r =>
+        el('details', {}, el('summary', {}, String(r?.name || 'Unnamed role')),
+          el('pre', {}, String(r?.prompt ?? '')), el('code', {}, JSON.stringify(r?.settings ?? {}))))),
+    (pendingImport.configured.some(e => e.hasFull) || (Array.isArray(pendingImport.document.roles) &&
+      pendingImport.document.roles.some(r => r?.settings?.permission === 'full'))) && el('p', { class: 'import-warning', role: 'status' },
       el('span', { class: 'badge failed' }, 'Full access'),
       ' One or more steps request full access. The workflow is imported as a draft, and full access runs only where your computer allows it.'),
-    el('p', { class: 'hint' }, 'This file includes step agent settings (models, permission modes or skills):'),
+    pendingImport.configured.length > 0 && el('p', { class: 'hint' }, 'This file includes step agent settings (models, permission modes or skills):'),
     el('ul', {}, pendingImport.configured.map(({ step, hasFull, items }) => el('li', {},
       ...[el('strong', {}, step.name || step.id), hasFull && ' ', hasFull && el('span', { class: 'badge failed' }, 'Full access'),
         ' · ', items.join(' · ')].filter(Boolean)))),

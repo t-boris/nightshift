@@ -27,7 +27,7 @@ export function normalize (definition, withSettings = true) {
         name: string(step?.name, 100) || string(step?.id, 40),
         kind: step?.kind,
         ...(step?.kind === 'agent'
-          ? { role: step.role, agents: (Array.isArray(step.agents) ? step.agents : []).map(a => string(a, 40)).filter(Boolean) }
+          ? { role: step.role, ...(step.roleId && { roleId: step.roleId }), agents: (Array.isArray(step.agents) ? step.agents : []).map(a => string(a, 40)).filter(Boolean) }
           : {}),
         ...(Object.keys(settings).length ? { settings } : {}),
         ...(step?.kind === 'check' || step?.role === 'implement' ? { command: string(step.command, 2000) } : {}),
