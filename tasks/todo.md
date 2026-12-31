@@ -1522,3 +1522,4 @@ The full text of the step-19 review became available in the recovery assignment 
 - **Carried over, agreed**: members editing and seeing project roles (F05), removal of a member (F07), guest computers (F23), redaction of output (F87), keeping of finished commands (BUG-017). None leaves an F115 criterion or a confirmed security finding open.
 - CI: GitHub `main` has no branch protection and no workflow, so no required check exists; the local suite above is the gate.
 
+- **Merged and done (2026-12-31)**: PR #82 merged once into `main` at `e2ebbcc54276b7f5f789ed567de52a1d64ff3afe` with the `Feature:` line; `main` contains `4378a0e`. MarkView records `done`, verified completion, with all 17 criteria ticked: REQ-004.1 and 004.2 hold for the owner and against other accounts, and their part for other members of a project is carried to F05 as the stage plan agreed.
