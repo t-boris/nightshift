@@ -118,6 +118,7 @@ function stepEditor (workflow, step) {
     el('fieldset', {}, el('legend', {}, 'Eligible agents, first preferred'), agents.map(a => el('label', { class: 'check' },
       el('input', { type: 'checkbox', name: 'agents', value: a.id, checked: step?.agents?.includes(a.id) }), ` ${a.name}`))),
     field('Instruction', el('textarea', { name: 'instruction', rows: 2 }, step?.instruction ?? '')),
+    field('Required labels', el('input', { name: 'labels', value: step?.labels?.join(', '), maxlength: 800, placeholder: 'os:linux, tool:docker' })),
     field('Command (check or implement)', el('input', { name: 'command', value: step?.command, maxlength: 2000 })),
     el('fieldset', {}, el('legend', {}, 'Runs after'), others.map(o => el('div', {},
       el('label', { class: 'check' }, el('input', { type: 'checkbox', name: `after-${o.id}`, checked: after.has(o.id) }), ` ${o.name}`),
@@ -134,6 +135,7 @@ function stepEditor (workflow, step) {
       agents: chosen,
       instruction: values.instruction,
       command: values.command,
+      ...(values.kind !== 'approval' && values.labels?.trim() ? { labels: values.labels.split(',').map(label => label.trim().toLowerCase()).filter(Boolean) } : {}),
       after: others.filter(o => values[`after-${o.id}`]).map(o => ({ step: o.id, on: values[`failed-${o.id}`] ? 'failed' : 'passed' })),
       retry: values.retry ? { step: values.retry, max: Number(values.max) } : undefined
     }

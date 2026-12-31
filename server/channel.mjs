@@ -37,7 +37,7 @@ async function dispatchOne (pool, deviceId, leaseSeconds) {
     if (!chosen) return false
     const { task, agent, why } = chosen
     const generation = task.generation + 1
-    const next = await continuation(db, task)
+    const next = await continuation(db, task, task.clone_id)
     // A manager works in the folder its project has now, which follows a rename of the project.
     if (next.manager) {
       const { rows: [project] } = await db.query('SELECT id, name FROM project WHERE id = $1', [next.manager.project])
@@ -49,15 +49,17 @@ async function dispatchOne (pool, deviceId, leaseSeconds) {
         `SELECT d.id, d.title, p.id AS project_id, p.name AS project FROM discovery d LEFT JOIN project p ON p.id = d.project_id WHERE d.id = $1`, [next.call.id])
       if (found) next.call = { id: found.id, title: found.title, folder: found.project_id ? folderOfProject({ id: found.project_id, name: found.project }) : null }
     }
-    await db.query(`INSERT INTO attempt (id, task_id, device_id, generation, lease_expires_at, agent, mode, reason)
-      VALUES ($1,$2,$3,$4, now() + make_interval(secs => $5), $6, $7, $8)`,
-    [attemptId, task.id, deviceId, generation, leaseSeconds, agent, next.mode, why])
+    await db.query(`INSERT INTO attempt (id, task_id, device_id, generation, lease_expires_at, agent, mode, reason, repository_id)
+      VALUES ($1,$2,$3,$4, now() + make_interval(secs => $5), $6, $7, $8, $9)`,
+    [attemptId, task.id, deviceId, generation, leaseSeconds, agent, next.mode, why, task.clone_id])
     await recordHolds(db, task, attemptId)
-    await db.query(`UPDATE task SET status = 'assigned', status_reason = NULL, generation = $2, updated_at = now()
-      WHERE id = $1`, [task.id, generation])
+    await db.query(`UPDATE task SET status = 'assigned', status_reason = NULL, generation = $2, repository_id = $3, updated_at = now()
+      WHERE id = $1`, [task.id, generation, task.clone_id])
     await appendCommand(db, deviceId, attemptId, {
       op: 'start', attempt: attemptId, generation, task: task.id, number: Number(task.number),
-      repository: task.repository_id, testCommand: task.test_command, baseRef: task.base_ref, agent,
+      repository: task.clone_id,
+      ...(task.routing ? { gitAddress: task.git_address, requiredCommit: task.required_commit } : {}),
+      testCommand: task.test_command, baseRef: task.base_ref, agent,
       maxSeconds: secondsAllowed(task) ?? undefined,
       // How the owner wants an agent to work, unless the launch of this one said otherwise (full access, by default).
       // The computer still decides whether it allows full access.
@@ -76,17 +78,17 @@ const CHECK_TAIL = 4000
  * What the newest queued instruction adds to the start command: its mode and data and, for a follow-up,
  * the previous failed check and the branch and agent session to continue.
  */
-async function continuation (db, task) {
+async function continuation (db, task, clone) {
   const { rows: messages } = await db.query(
     'SELECT body, mode, data FROM task_message WHERE task_id = $1 ORDER BY created_at, id', [task.id])
   const latest = messages.at(-1)
   if (!latest) return { mode: task.mode, instruction: task.instruction, ...task.data }
   const { rows: attempts } = await db.query(
-    `SELECT id, agent, branch, base_commit, thread_id, result FROM attempt
+    `SELECT id, agent, branch, base_commit, thread_id, result, repository_id FROM attempt
      WHERE task_id = $1 AND (branch IS NOT NULL OR mode = 'concierge') AND mode IN ('change','investigate','refresh','concierge')
      ORDER BY generation DESC`, [task.id])
   const previous = attempts[0]
-  const session = attempts.find(a => a.thread_id)
+  const session = attempts.find(a => a.thread_id && (!a.repository_id || a.repository_id === clone))
   const test = previous?.result?.test
   const instructions = messages.filter(m => m.mode === 'change' || m.mode === 'investigate').map(m => m.body)
   // A conversation continues with the message alone: the agent's session remembers the rest.
@@ -108,7 +110,8 @@ async function continuation (db, task) {
       ? {
           continueFrom: {
             attempt: previous.id, agent: session?.agent, branch: previous.branch,
-            baseCommit: previous.base_commit, session: session?.thread_id
+            baseCommit: previous.base_commit, session: session?.thread_id,
+            ...(previous.repository_id && previous.repository_id !== clone ? { transferredHead: task.required_commit } : {})
           }
         }
       : {})

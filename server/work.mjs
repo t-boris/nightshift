@@ -39,7 +39,9 @@ export async function createItem (pool, accountId, input) {
     const inserted = await db.query(
       `INSERT INTO work_item (id, account_id, repository_id, kind, title, description, author_account)
        SELECT $1, $2, r.id, $4, $5, $6, $2 FROM repository r JOIN device d ON d.id = r.device_id
-       WHERE r.id = $3 AND d.account_id = $2 AND r.removed_at IS NULL AND d.revoked_at IS NULL`,
+       WHERE (r.id = $3 OR r.project_repository_id = $3) AND d.account_id = $2
+         AND r.removed_at IS NULL AND d.revoked_at IS NULL
+       ORDER BY r.id LIMIT 1`,
       [id, accountId, repositoryId, kind, title, description])
     if (!inserted.rowCount) throw new HttpError(400, 'The repository is not permitted')
     for (const criterion of criteria) await addCriterion(db, id, criterion, accountId)
@@ -86,8 +88,8 @@ export async function linkTask (pool, accountId, itemId, taskId) {
     const item = await owned(db, accountId, itemId, true)
     const result = await db.query(
       `UPDATE task SET work_item_id = $1, updated_at = now()
-       WHERE id = $2 AND account_id = $3 AND repository_id = $4 AND (work_item_id IS NULL OR work_item_id = $1)`,
-      [itemId, taskId, accountId, item.repository_id])
+       WHERE id = $2 AND account_id = $3 AND CASE WHEN $5::text IS NOT NULL THEN project_repository_id = $5 ELSE repository_id = $4 END AND (work_item_id IS NULL OR work_item_id = $1)`,
+      [itemId, taskId, accountId, item.repository_id, item.project_repository_id])
     if (!result.rowCount) {
       throw new HttpError(409, 'The task is unknown, belongs to another folder or is linked to another item')
     }
@@ -213,6 +215,8 @@ export async function implement (pool, accountId, itemId, requestKey, input) {
       testCommand: input?.testCommand,
       baseRef: input?.baseRef,
       agent: input?.agent,
+      routing: input?.routing,
+      projectRepository: item.project_repository_id,
       workItemId: itemId,
       criteria: criteria.map(c => c.id)
     })
@@ -327,8 +331,11 @@ export async function acceptNote (pool, accountId, noteId, input) {
 
 export async function listItems (pool, accountId) {
   const { rows } = await pool.query(
-    `SELECT w.id, w.number, w.kind, w.title, w.state, w.repository_id, r.name AS repository, r.project_id
+    `SELECT w.id, w.number, w.kind, w.title, w.state, w.repository_id, w.project_repository_id,
+       coalesce(p.name, r.name) AS repository,
+       CASE WHEN p.id IS NULL THEN r.project_id ELSE p.project_id END AS project_id
      FROM work_item w JOIN repository r ON r.id = w.repository_id
+     LEFT JOIN project_repository p ON p.id = w.project_repository_id
      WHERE w.account_id = $1 ORDER BY w.number DESC LIMIT 200`, [accountId])
   return { items: rows }
 }
@@ -337,7 +344,9 @@ const STATES = ['draft', 'ready', 'implementing', 'checking', 'review', 'done', 
 
 export async function itemDetail (pool, accountId, itemId) {
   const { rows: [item] } = await pool.query(
-    `SELECT w.*, r.project_id FROM work_item w JOIN repository r ON r.id = w.repository_id
+    `SELECT w.*, CASE WHEN p.id IS NULL THEN r.project_id ELSE p.project_id END AS project_id
+     FROM work_item w JOIN repository r ON r.id = w.repository_id
+     LEFT JOIN project_repository p ON p.id = w.project_repository_id
      WHERE w.id = $1 AND w.account_id = $2`, [itemId, accountId])
   if (!item) throw new HttpError(404, 'Unknown work item')
   const proof = await criteriaWithProof(pool, itemId)

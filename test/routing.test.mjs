@@ -57,13 +57,16 @@ test('one repository on three executors routes an item, enforces labels and move
   assert.equal((await post(service, 'items/' + item.id + '/state', { state: 'ready' })).status, 200)
   await setLimits(one, true)
   await setLimits(three, true)
-  const { body: change } = await post(service, 'items/' + item.id + '/implement', {
-    testCommand: 'true', routing: route(null, ['cpu:' + process.arch, 'tool:git'])
+  const result = await post(service, 'items/' + item.id + '/implement', {
+    instruction: 'amend a portable item', testCommand: 'true', routing: route(null, ['cpu:' + process.arch, 'tool:git'])
   }, 'routing-item')
+  assert.equal(result.status, 200, JSON.stringify(result.body))
+  const change = result.body
   const chosen = await until(async () => {
     const task = await service.task(change.id)
-    return task.status === 'succeeded' && task
+    return ['succeeded', 'failed', 'interrupted'].includes(task.status) && task
   }, 'item launched on the only free clone')
+  assert.equal(chosen.status, 'succeeded', JSON.stringify(chosen.attempts.map(a => a.result)))
   assert.equal(chosen.computer.id, two)
   assert.match(chosen.attempts[0].reason, /free slot.*tool:git/i)
   assert.equal((await service.call('/api/items/' + item.id)).body.project_repository_id, logical.id)
@@ -79,7 +82,7 @@ test('one repository on three executors routes an item, enforces labels and move
   assert.equal(missing.attempts.length, 0)
 
   const submitted = await service.submit('routing-transfer', {
-    repositoryId: hosts[0].clone.id, instruction: 'inspect after transfer', mode: 'investigate', routing: route(one)
+    repositoryId: hosts[0].clone.id, instruction: 'inspect after transfer [usage 1]', mode: 'investigate', routing: route(one)
   })
   assert.equal(submitted.status, 201)
   await hosts[0].executor.stop()
@@ -91,13 +94,14 @@ test('one repository on three executors routes an item, enforces labels and move
   const before = hosts.reduce((n, h) => n + h.executor.turns(), 0)
   const transfer = () => post(service, 'tasks/' + offer.id + '/move', { device: two })
   const responses = await Promise.all([transfer(), transfer()])
-  assert(responses.every(r => [200, 409].includes(r.status)))
+  assert(responses.every(r => [200, 409].includes(r.status)), JSON.stringify(responses.map(r => [r.status, r.body])))
   assert(responses.some(r => r.status === 200))
   hosts[0].executor.start()
   const moved = await until(async () => {
     const task = await service.task(offer.id)
-    return task.status === 'succeeded' && task
+    return ['succeeded', 'failed', 'interrupted'].includes(task.status) && task
   }, 'the transferred task result')
+  assert.equal(moved.status, 'succeeded', JSON.stringify(moved.attempts.map(a => a.result)))
   assert.equal(moved.computer.id, two)
   assert.equal(moved.attempts.length, 1)
   assert.equal(hosts.reduce((n, h) => n + h.executor.turns(), 0), before + 1)

@@ -20,7 +20,7 @@ export async function lockDevice (db, deviceId) {
        WHEN hours_from IS NULL THEN true
        WHEN hours_from <= hours_to THEN (now() AT TIME ZONE hours_zone)::time BETWEEN hours_from AND hours_to
        ELSE (now() AT TIME ZONE hours_zone)::time >= hours_from OR (now() AT TIME ZONE hours_zone)::time <= hours_to
-     END AS in_hours
+     END AS in_hours, coalesce(connected_until > now(), false) AS online
      FROM device WHERE id = $1 AND revoked_at IS NULL FOR UPDATE`, [deviceId])
   return device
 }
@@ -34,13 +34,23 @@ const waiting = (db, task, reason) => task.status_reason !== reason &&
  */
 export async function nextEligible (db, device, attemptId) {
   const { rows } = await db.query(
-    `SELECT t.*, r.destinations, r.name AS repository_name,
+    `SELECT t.*, r.destinations, r.name AS repository_name, r.id AS clone_id, r.git_address,
        -- A project manager works at the computer's desk, and still counts as work of the project it manages.
        coalesce(r.project_id, t.data->'manager'->>'project') AS project_id,
+       (t.required_commit IS NULL OR t.required_commit = r.head_commit OR EXISTS (
+         SELECT 1 FROM attempt a WHERE a.repository_id = r.id AND a.result->>'headCommit' = t.required_commit
+       )) AS has_commit,
        (SELECT mode FROM task_message m WHERE m.task_id = t.id ORDER BY m.created_at DESC, m.id DESC LIMIT 1) AS queued_mode
-     FROM task t JOIN repository r ON r.id = t.repository_id
-     WHERE t.status = 'waiting' AND r.device_id = $1 AND r.removed_at IS NULL
-     ORDER BY t.priority DESC, t.number LIMIT 50 FOR UPDATE OF t SKIP LOCKED`, [device.id])
+     FROM task t
+     CROSS JOIN LATERAL (
+       SELECT r.* FROM repository r
+       WHERE r.device_id = $1 AND r.removed_at IS NULL AND
+         CASE WHEN t.routing = 'any' THEN r.kind = 'git' AND r.project_repository_id = t.project_repository_id
+           ELSE r.id = t.repository_id END
+       ORDER BY (r.id = t.repository_id) DESC, r.id LIMIT 1
+     ) r
+     WHERE t.status = 'waiting' AND t.account_id = $2 AND (t.routing IS DISTINCT FROM 'any' OR $3)
+     ORDER BY t.priority DESC, t.number LIMIT 50 FOR UPDATE OF t SKIP LOCKED`, [device.id, device.account_id, device.online])
 
   const busy = await db.query(
     `SELECT count(*)::int AS n FROM attempt WHERE device_id = $1 AND state = 'open' AND mode <> 'concierge'`, [device.id])
@@ -53,6 +63,14 @@ export async function nextEligible (db, device, attemptId) {
     const held = mode === 'concierge' ? (device.paused || !device.accepting_work ? closedReason(device) : null) : closed
     if (held) {
       await waiting(db, task, held)
+      continue
+    }
+    if (task.required_labels.some(label => !device.labels.includes(label))) {
+      await waiting(db, task, `Waiting for required labels: ${task.required_labels.join(', ')}`)
+      continue
+    }
+    if (!task.has_commit) {
+      await waiting(db, task, `Waiting for a matching clone that has commit ${task.required_commit.slice(0, 12)}`)
       continue
     }
     let agent = task.agent
@@ -83,6 +101,11 @@ export async function nextEligible (db, device, attemptId) {
     const why = [
       `${PRIORITIES[task.priority]} priority, task #${task.number} in submission order`,
       AGENT_MODES.includes(mode) ? `${agent} on ${device.name}, which holds ${task.repository_name}` : `${mode} on ${device.name}`,
+      ...(task.routing ? [
+        task.routing === 'any' ? 'Available clone with a free slot' :
+          task.routing === 'moved' ? 'Moved here by the task owner' : 'Computer selected by the task owner',
+        ...(task.required_labels.length ? [`Required labels: ${task.required_labels.join(', ')}`] : [])
+      ] : []),
       ...skipped.map(reason => `skipped: ${reason}`)
     ].join('. ')
     return { task, agent: agent ?? task.agent, why, run: AGENT_MODES.includes(mode) }

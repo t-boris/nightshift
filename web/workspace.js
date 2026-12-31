@@ -24,7 +24,6 @@ export const isFacet = name => FACETS.some(([id]) => id === name) || name in MOV
 
 const SPEND_MS = 30000
 const BUDGET_MS = 4000
-const DESTINATIONS = { openai: 'OpenAI', anthropic: 'Anthropic', local: 'Local' }
 const UNITS = { usd: 'USD (API equivalent)', tokens: 'tokens', requests: 'requests', seconds: 'seconds' }
 const MODES = [['ask', 'Ask: every command and change'], ['auto', 'Auto: only risky ones'], ['full', 'Full access: never']]
 const DAY = 86400000
@@ -144,27 +143,22 @@ function openSection (name) {
   ui.setFacet('settings', name)
 }
 
-/** What a folder lets agents of each company see, in words. */
-const destinations = list => (list.length ? list.map(d => chip(DESTINATIONS[d] ?? d)) : [chip('no one')])
-
-/** The repositories of a project once each, with the computers that have it. */
-function grouped (repositories) {
-  const groups = new Map()
-  for (const r of repositories) groups.set(r.name, [...(groups.get(r.name) ?? []), r])
-  return [...groups.entries()].map(([name, rows]) => ({ name, rows }))
-}
-
 function repositoryList (project, summary, { editable = false } = {}) {
   const { el, act } = ui
-  const groups = grouped(summary.repositories)
+  const groups = summary.projectRepositories ?? []
   if (!groups.length) return el('p', { class: 'hint' }, 'No repository yet. Start → Add repository.')
-  return el('ul', { class: 'ws-list' }, groups.map(({ name, rows }) => el('li', {},
+  return el('ul', { class: 'ws-list repository-list' }, groups.map(({ name, clones, git_address: address }) => el('li', {},
     icon('git-branch', 16),
     el('div', { class: 'g' }, el('b', {}, name),
-      el('small', {}, `${rows.map(r => r.device).join(', ')} · ${rows[0].default_branch}${rows[0].head_commit ? ` · ${rows[0].head_commit.slice(0, 7)}` : ''}`)),
-    destinations([...new Set(rows.flatMap(r => r.destinations))]),
-    editable && el('button', { class: 'ib', title: `Take ${name} out of the project`, 'aria-label': `Take ${name} out of the project`,
-      onclick: () => act(async () => { for (const r of rows) await ui.api(`/api/repositories/${r.id}/project`, { method: 'PUT', body: { projectId: '' } }) }) }, icon('trash-2', 14)))))
+      address && el('small', { class: 'repository-address' }, address),
+      clones.length ? el('ul', { class: 'clone-list', 'aria-label': 'Clones' }, clones.map(r => {
+        const device = ui.overview().devices.find(d => d.id === r.device_id)
+        return el('li', {}, el('span', {}, r.device), el('small', {},
+          [r.owner, ...(device?.labels ?? []).map(label => label.replace(/^(os|cpu|tool):/, '')), device?.online ? '' : 'Offline']
+            .filter(Boolean).join(' · ')), el('small', {}, `Agent destinations: ${r.destinations.join(', ') || 'none'}`))
+      })) : el('small', {}, 'No permitted clones')),
+    editable && clones.length > 0 && el('button', { class: 'ib', title: `Take ${name} out of the project`, 'aria-label': `Take ${name} out of the project`,
+      onclick: () => act(async () => { for (const r of clones) await ui.api(`/api/repositories/${r.id}/project`, { method: 'PUT', body: { projectId: '' } }) }) }, icon('trash-2', 14)))))
 }
 
 function chipFor (item) {
@@ -302,7 +296,7 @@ function tiles (project, summary, overview) {
     tile('bot', 'Agents working', String(summary.working), `on ${new Set(summary.active.map(a => a.device)).size} computers`),
     tile('list-checks', 'Tasks this week', String(week.length), `${done} done · ${failed} failed`),
     tile('wallet', 'Spend so far', dollars(money.usd), 'API equivalent, all of the project'),
-    tile('git-branch', 'Repositories', String(new Set(summary.repositories.map(r => r.name)).size), `on ${summary.computers.length} computers`))
+    tile('git-branch', 'Repositories', String(summary.projectRepositories.length), `on ${summary.computers.length} computers`))
 }
 
 function overviewPage (project, summary, overview) {

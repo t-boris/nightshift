@@ -366,8 +366,8 @@ export async function createApp ({
       return json(response, 200, {})
     }),
     route('POST', '/api/tasks', {
-      json: true, body: { repositoryId: 'repository' },
-      fields: ['instruction', 'testCommand', 'baseRef', 'agent', 'mode', 'priority', 'fallbackAgents']
+      json: true, body: { repositoryId: 'repository', 'routing.device': 'device' },
+      fields: ['instruction', 'testCommand', 'baseRef', 'agent', 'mode', 'priority', 'fallbackAgents', 'routing.computer', 'routing.labels']
     }, async ({ response, account, key, body }) => {
       const result = await tasks.submitTask(pool, account, key, body, activity.person(account))
       channel.tick()
@@ -445,7 +445,8 @@ export async function createApp ({
       json(response, 200, await work.editItem(pool, account, params.item, body))),
     ...[
       ['state', {}, ['state'], ({ account, params, body }) => work.transition(pool, account, params.item, body.state)],
-      ['implement', {}, ['instruction', 'testCommand', 'baseRef', 'agent'], ({ account, params, key, body }) => work.implement(pool, account, params.item, key, body)],
+      ['implement', { 'routing.device': 'device' }, ['instruction', 'testCommand', 'baseRef', 'agent', 'routing.computer', 'routing.labels'],
+        ({ account, params, key, body }) => work.implement(pool, account, params.item, key, body)],
       ['checks', { criterionId: 'criterion' }, ['revision'], ({ account, params, key, body }) => work.runCheck(pool, account, params.item, key, body)],
       ['notes', {}, ['kind', 'body'], ({ account, params, body }) => work.addNote(pool, account, params.item, body)],
       ['tasks', { taskId: 'task' }, [], ({ account, params, body }) => work.linkTask(pool, account, params.item, body.taskId)]
@@ -477,6 +478,12 @@ export async function createApp ({
       json: true, fields: ['slots', 'hours', 'allowedAgents', 'paused', 'name', 'concierge', 'allowRules']
     }, async ({ response, account, params, body }) => {
       const result = await tasks.setLimits(pool, account, params.device, body)
+      channel.tick()
+      return json(response, 200, result)
+    }),
+    route('POST', '/api/tasks/:task/move', { json: true, body: { device: 'device' } }, async ({ response, account, params, body }) => {
+      if (!body.device) throw new HttpError(400, 'Choose a computer')
+      const result = await tasks.moveTask(pool, account, params.task, body.device)
       channel.tick()
       return json(response, 200, result)
     }),

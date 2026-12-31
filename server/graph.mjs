@@ -1,3 +1,4 @@
+import { labelsOf } from './routing.mjs'
 // Validation of a workflow graph before it is published (F53). Every path is bounded and keeps its checks.
 export const KINDS = ['agent', 'check', 'approval']
 export const ROLES = ['plan', 'implement', 'review']
@@ -27,6 +28,7 @@ export function normalize (definition) {
         : {}),
       ...(step?.kind === 'check' || step?.role === 'implement' ? { command: string(step.command, 2000) } : {}),
       instruction: string(step?.instruction, 4000),
+      ...(step?.labels === undefined ? {} : { labels: labelsOf(step.labels) }),
       after: (Array.isArray(step?.after) ? step.after : []).map(edge =>
         ({ step: string(edge?.step ?? edge, 40), on: edge?.on === 'failed' ? 'failed' : 'passed' })),
       ...(step?.retry?.step ? { retry: { step: string(step.retry.step, 40), max: step.retry.max } } : {})

@@ -109,10 +109,11 @@ function draw (key, data, build) {
 function narrow (result) {
   const inside = view === 'projects' ? project : ''
   const repositories = result.repositories.filter(r => !inside || r.project_id === inside)
+  const projectRepositories = (result.projectRepositories ?? []).filter(r => !inside || r.project_id === inside)
   const ids = new Set(repositories.map(r => r.id))
   const within = list => inside ? list.filter(entry => entry.project_id !== undefined ? entry.project_id === inside : ids.has(entry.repository_id)) : list
   // `allActive` and `allTasks` are kept whole, so that the list of projects can say what each one is doing.
-  return { ...result, everything: result.repositories, repositories, tasks: within(result.tasks), active: within(result.active),
+  return { ...result, everything: result.repositories, repositories, projectRepositories, tasks: within(result.tasks), active: within(result.active),
     allActive: result.active, allTasks: result.tasks, project: inside, within }
 }
 
@@ -444,20 +445,53 @@ async function refresh ({ fresh = true } = {}) {
 const AGENT_NAMES = { codex: 'Codex', claude: 'Claude Code', copilot: 'GitHub Copilot', antigravity: 'Antigravity', cline: 'Cline' }
 const agentName = id => AGENT_NAMES[id] ?? id ?? 'The agent'
 
-/** The agents of the computer that holds the chosen folder, with why one cannot be used there. */
-function agentChoices (repositoryId) {
-  const repository = overview.repositories.find(r => r.id === repositoryId)
-  const agents = overview.devices.find(d => d.id === repository?.device_id)?.agents ?? []
-  return agents.filter(a => a.found).map(a => ({
-    ...a,
-    blocked: !a.available
-      ? a.reason
-      : repository.destinations.includes(a.destination) ? null : `the folder does not permit "${a.destination}"`
-  }))
+function clonesOf (id) {
+  return overview.projectRepositories?.find(r => r.id === id)?.clones ?? overview.repositories.filter(r => r.id === id)
+}
+
+function cloneComputers (id) {
+  const devices = new Set(clonesOf(id).map(c => c.device_id))
+  return overview.devices.filter(d => devices.has(d.id))
+}
+
+function routingChoices (id) {
+  return [el('option', { value: '' }, 'Any of my computers that fits'), ...cloneComputers(id).map(d =>
+    el('option', { value: d.id }, `${d.name}${d.online ? '' : ' (offline)'}`))]
+}
+
+const routingInput = (device, labels) => ({
+  computer: device ? 'named' : 'any', ...(device ? { device } : {}),
+  labels: labels.split(',').map(label => label.trim().toLowerCase()).filter(Boolean)
+})
+
+/** Combine the agents offered by the permitted clones, or show those on the named computer. */
+function agentChoices (repositoryId, target = '') {
+  const choices = new Map()
+  for (const clone of clonesOf(repositoryId)) {
+    if (target && clone.device_id !== target) continue
+    const agents = overview.devices.find(d => d.id === clone.device_id)?.agents ?? []
+    for (const agent of agents.filter(a => a.found)) {
+      const blocked = !agent.available ? (agent.reason || 'the agent is unavailable')
+        : clone.destinations.includes(agent.destination) ? null : `the folder does not permit "${agent.destination}"`
+      if (!choices.has(agent.id) || !blocked) choices.set(agent.id, { ...agent, blocked })
+    }
+  }
+  return [...choices.values()]
+}
+
+function renderRouting () {
+  const id = $('repository').value
+  const computers = cloneComputers(id)
+  draw('task-computers', [id, computers.map(d => [d.id, d.name, d.online])], () => {
+    const previous = $('task-computer').value
+    $('task-computer').replaceChildren(...routingChoices(id))
+    if (computers.some(d => d.id === previous)) $('task-computer').value = previous
+  })
 }
 
 function renderAgents () {
-  const choices = agentChoices($('repository').value)
+  renderRouting()
+  const choices = agentChoices($('repository').value, $('task-computer').value)
   draw('agents', [$('repository').value, choices], () => {
     const current = $('agent').value
     $('agent').replaceChildren(...(choices.length ? choices : [{ id: 'codex', name: 'Codex' }]).map(a =>
@@ -469,7 +503,7 @@ function renderAgents () {
 }
 
 function agentNote () {
-  const chosen = agentChoices($('repository').value).find(a => a.id === $('agent').value)
+  const chosen = agentChoices($('repository').value, $('task-computer').value).find(a => a.id === $('agent').value)
   const text = chosen && (chosen.blocked
     ? `${chosen.name} cannot start here: ${chosen.blocked}. A task stays queued until that changes.`
     : `${chosen.name} sends project material to ${chosen.destination}.${chosen.limited ? ` ${chosen.limited}.` : ''}`)
@@ -513,7 +547,8 @@ function activityCard (item) {
 }
 
 function renderOverview () {
-  const { repositories, tasks, active } = overview
+  const { projectRepositories, tasks, active } = overview
+  const repositories = projectRepositories.filter(r => r.clones.length)
   draw('now', active, () => {
     $('now').replaceChildren(
       el('h2', {}, 'Running now'),
@@ -522,7 +557,7 @@ function renderOverview () {
   draw('repositories', repositories, () => {
     const current = $('repository').value
     $('repository').replaceChildren(...repositories.map(r =>
-      el('option', { value: r.id }, `${r.name} (${r.default_branch}) on ${r.device} — ${r.path}`)))
+      el('option', { value: r.id }, r.git_address ? r.git_address.replace(/^https:\/\//, '').replace(/\.git$/, '') : r.name)))
     if (current && !loading && !repositories.some(r => r.id === current)) {
       $('repository').value = ''
       $('task-error').textContent = 'That repository is no longer available. Choose another repository.'
@@ -562,13 +597,21 @@ const alertLine = message => { $('notice').textContent = message }
 
 function waitingNote (task) {
   if (task.status !== 'waiting') return null
-  const online = overview.devices.some(d => d.online)
-  const paused = overview.devices.some(d => d.online && !d.accepting)
-  return el('p', { class: 'note' }, paused
-    ? 'Waiting: new work is paused on the computer. Resume it in the NightShift menu.'
-    : online
-    ? 'Queued. It starts when the executor slot is free.'
-    : 'Waiting for the paired computer. Nothing has been sent to any model.')
+  if (task.routing === 'any') return task.status_reason ? null : el('p', { class: 'note' }, 'Waiting for a matching computer with a free slot.')
+  if (!task.computer.online) return el('p', { class: 'note offline', role: 'status' }, `${task.computer.name} is offline. This task is waiting.`)
+  return task.status_reason ? null : el('p', { class: 'note' }, `Waiting for a free slot on ${task.computer.name}.`)
+}
+
+function moveOffer (task) {
+  if (!task.moveOptions?.length) return null
+  return el('section', { class: 'move-offer', 'aria-label': 'Move waiting task' },
+    el('h3', {}, 'Move this task'),
+    el('p', { class: 'hint' }, 'Choose another computer that has a matching clone.'),
+    el('div', { class: 'actions' }, task.moveOptions.map(target =>
+      el('button', { type: 'button', class: 'plain', onclick: () => act(async () => {
+        await api(`/api/tasks/${task.id}/move`, { method: 'POST', body: { device: target.id } })
+        alertLine(`Task moved to ${target.name}`)
+      }) }, `Move to ${target.name}`))))
 }
 
 function resend (task) {
@@ -576,7 +619,7 @@ function resend (task) {
     const result = await api('/api/tasks', {
       method: 'POST',
       headers: { 'Idempotency-Key': task.request_key },
-      body: {
+      body: task.routing_request ?? {
         repositoryId: task.repository_id, instruction: task.instruction,
         testCommand: task.test_command, baseRef: task.base_ref,
         ...(task.mode === 'investigate' ? { mode: 'investigate' } : {}),
@@ -656,12 +699,13 @@ function renderTask (task, items) {
           el('p', { class: 'note offline', role: 'status' }, `${task.computer.name} is offline. This is the last status it confirmed` +
             `${task.computer.last_seen_at ? `, ${new Date(task.computer.last_seen_at).toLocaleString()}` : ''}. It may be out of date.`),
         waitingNote(task),
+        moveOffer(task),
         ...pending.map(a => inbox.card(a, agentName(task.agent), 'task')),
         el('div', { class: 'actions' },
           ACTIVE.includes(task.status) && el('button', {
             class: 'danger', onclick: () => act(() => api(`/api/tasks/${task.id}/cancel`, { method: 'POST' }))
           }, 'Cancel task'),
-          el('button', { class: 'plain', onclick: () => resend(task) }, 'Resend same request')),
+          !task.work_item_id && el('button', { class: 'plain', onclick: () => resend(task) }, 'Resend same request')),
         work.linkSection(task, items),
         work.changeSection(task),
         followUpForm(task),
@@ -992,7 +1036,7 @@ async function showAccount () {
 
 $('open-account').addEventListener('click', () => open(view === 'account' ? 'work' : 'account'))
 
-const draftFields = ['repository', 'agent', 'instruction', 'investigate', 'test-command', 'base-ref', 'priority']
+const draftFields = ['repository', 'task-computer', 'task-labels', 'agent', 'instruction', 'investigate', 'test-command', 'base-ref', 'priority']
 function saveDraft () {
   const fields = Object.fromEntries(draftFields.map(id => [id, id === 'investigate' ? $(id).checked : $(id).value]))
   panel.put('draft', fields)
@@ -1003,17 +1047,20 @@ function restoreDraft () {
   if (draft) {
     for (const id of draftFields) {
       if (id === 'investigate') $(id).checked = draft[id]
-      else $(id).value = draft[id]
+      else if (id === 'repository') $(id).value = overview.repositories.find(r => r.id === draft[id])?.project_repository_id ?? draft[id] ?? ''
+      else if (draft[id] !== undefined) $(id).value = draft[id]
       if (id === 'repository') {
         if (draft[id] && !$(id).value) $('task-error').textContent = 'That repository is no longer available. Choose another repository.'
-        renderAgents()
+        renderRouting()
       }
     }
+    renderAgents()
     agentNote()
   }
   $('investigate').dispatchEvent(new Event('change'))
 }
 
+$('task-computer').addEventListener('change', renderAgents)
 $('task-form').addEventListener('input', saveDraft)
 $('task-form').addEventListener('change', saveDraft)
 
@@ -1053,6 +1100,7 @@ $('task-form').addEventListener('submit', async event => {
     baseRef: $('base-ref').value.trim() || null,
     agent: $('agent').value,
     priority: $('priority').value,
+    routing: routingInput($('task-computer').value, $('task-labels').value),
     ...($('investigate').checked ? { mode: 'investigate', testCommand: null } : {})
   }
   const signature = JSON.stringify(body)
@@ -1086,7 +1134,7 @@ function open (view) { navigate(nav.address({ view })) }
 for (const button of $('views').querySelectorAll('button')) button.addEventListener('click', () => open(button.dataset.view))
 
 const helpers = {
-  el, api, act, draw, refresh, open, agentChoices, agentName, activityCard, notice: message => alertLine(message),
+  el, api, act, draw, refresh, open, agentChoices, routingChoices, routingInput, agentName, activityCard, notice: message => alertLine(message),
   overview: () => overview,
   project: () => project,
   facet: () => facet,

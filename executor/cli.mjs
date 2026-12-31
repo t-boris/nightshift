@@ -18,7 +18,7 @@ import { callState } from './callwatch.mjs'
 import { dictating, startDictation, stopDictation } from './dictation.mjs'
 import { callService, ExecutorClient, pauseFile, repositoryId } from './client.mjs'
 import { serveMcp } from './mcp.mjs'
-import { git, inspectRepository, removeWorktree } from './git.mjs'
+import { git, gitAddress, inspectRepository, removeWorktree } from './git.mjs'
 import { githubRepository } from './ci.mjs'
 import { measure } from './stats.mjs'
 import { appDirectory, commitOf, installedDirectory, installService, removeService, restartService, serviceInstalled, servicePlan, serviceRunning, siteVersion, update } from './install.mjs'
@@ -439,6 +439,7 @@ const commands = {
         body: {
           id, name: repository.name, path: repository.path, defaultBranch: repository.branch,
           destinations: destinationsOf(repository, await capabilities(home)),
+          gitAddress: await gitAddress(found.path),
           headCommit: await git(found.path, ['rev-parse', `refs/heads/${repository.branch}`]).catch(() => null)
         }
       })

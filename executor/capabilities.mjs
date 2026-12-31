@@ -13,6 +13,14 @@ import { readJson, writeJson } from './state.mjs'
 const PROBE_TIMEOUT_MS = 180000
 const capabilitiesFile = home => join(home, 'capabilities.json')
 
+export function computerLabels (agents) {
+  const tools = ['git', 'docker', 'podman', 'npm', 'python3', 'go', 'cargo', 'make'].filter(resolveBinary)
+  return [
+    `os:${process.platform}`, `cpu:${process.arch}`, 'tool:node',
+    ...new Set([...tools, ...agents.filter(a => a.found).map(a => a.id)].map(tool => `tool:${tool}`))
+  ]
+}
+
 function resolveBinary (binary) {
   if (isAbsolute(binary)) return existsSync(binary) ? realpathSync(binary) : null
   for (const directory of (process.env.PATH ?? '').split(delimiter)) {

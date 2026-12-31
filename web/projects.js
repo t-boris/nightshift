@@ -29,6 +29,7 @@ export function summaryOf (project, overview) {
   const manager = overview.conversations.find(c => c.manager_project === project.id && LIVE.includes(c.status)) ?? null
   return {
     repositories, active, manager,
+    projectRepositories: (overview.projectRepositories ?? []).filter(r => r.project_id === project.id),
     computers: [...new Set(repositories.map(r => r.device_id))],
     working: active.length,
     waiting: active.filter(a => a.approvals.some(p => !p.routed_to)).length
