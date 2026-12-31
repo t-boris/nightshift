@@ -734,6 +734,8 @@ export class ExecutorClient {
       if (blocked) return this.#decline(invocation, 'failed', blocked)
       const reason = workerBlock(this.#agents.find(a => a.id === agentId), invocation.command.workerSettings, this.pairing.name)
       if (reason) {
+        // Force a fresh capability report so a stale server never re-dispatches this attempt in a loop.
+        await this.#reportAgents({ always: true, fresh: true }).catch(() => {})
         this.journal.append(invocation.attempt, invocation.generation, 'launch_blocked', { reason })
         this.journal.update(invocation.attempt, { state: 'finished' })
         return

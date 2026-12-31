@@ -490,6 +490,11 @@ test('З6: missing model/skill waits, old executor waits on settings, launch_blo
     assert.match(blockedTask.status_reason, /Full access.*not allowed/)
     assert.equal(blockedTask.attempts[0].result.status, 'not started')
     assert.equal(blockedTask.attempts[0].invocation_id ?? null, null)
+    // Verify the forced capability refresh prevents the server from re-dispatching in a loop.
+    await new Promise(resolve => setTimeout(resolve, 400))
+    const settled = await service.task(racedId)
+    assert.equal(settled.status, 'waiting')
+    assert.equal(settled.attempts.length, 1)
     await call(`tasks/${racedId}/cancel`, 'POST', {}, 200)
 
     // Direct Runner defense-in-depth checks: missing skills & locally disallowed full access fail closed before session launch.
