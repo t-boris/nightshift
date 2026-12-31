@@ -1,5 +1,7 @@
 // The owner's conversations with the agents on their computers: the concierge of each computer, and a word
 // into any agent that is working.
+import { listRoles, scopedRole, snapshot } from './roles.mjs'
+import { resolveWorkerSettings, settingsForAgent } from './worker-settings.mjs'
 import { folderOfProject } from '../shared/address.mjs'
 import { blockReason } from '../shared/agents.mjs'
 import { newId, sha256 } from '../shared/protocol.mjs'
@@ -7,6 +9,7 @@ import { person, record } from './activity.mjs'
 import { transaction } from './db.mjs'
 import { HttpError } from './errors.mjs'
 import { appendCommand, FINISHED, insertTask, lockComputerOf, queueAttempt } from './tasks.mjs'
+import { managerBlock } from './routing.mjs'
 
 const words = value => {
   const text = typeof value === 'string' ? value.trim() : ''
@@ -65,7 +68,7 @@ export async function talk (pool, accountId, deviceId, requestKey, input) {
     // The computer first: a message to a running agent writes a command for it (see appendCommand).
     await db.query('SELECT id FROM device WHERE id = $1 AND account_id = $2 AND revoked_at IS NULL FOR UPDATE', [deviceId, accountId])
     const { rows: [desk] } = await db.query(
-      `SELECT r.id, d.concierge_settings AS settings, d.agents, d.name AS computer FROM repository r JOIN device d ON d.id = r.device_id
+      `SELECT r.id, r.device_id, d.concierge_settings AS settings, d.agents, d.name AS computer FROM repository r JOIN device d ON d.id = r.device_id
        WHERE d.id = $1 AND d.account_id = $2 AND d.revoked_at IS NULL AND r.kind = 'concierge' AND r.removed_at IS NULL
        FOR UPDATE OF r`, [deviceId, accountId])
     if (!desk) throw new HttpError(409, 'This computer offers no concierge: it is forbidden there, or NightShift there has not connected since it was updated')
@@ -80,24 +83,55 @@ export async function talk (pool, accountId, deviceId, requestKey, input) {
     if (input?.task && !input?.fresh && !task) throw new HttpError(404, 'Unknown agent on this computer')
     // The computer's concierge, unless this message names another. Left undecided, the conversation keeps its agent.
     const agent = input?.agent || (task ? undefined : desk.settings.agent) || undefined
+    if (task && input.roleId && task.agent_role?.id !== input.roleId) throw new HttpError(409, 'Start a new conversation to change roles')
     const lead = manager ? await managerLaunch(db, accountId, requestKey, manager, { desk, agent }) : null
     // The assistant of a call is launched for one call and keeps it.
     const call = input?.call && !task ? await callLaunch(db, accountId, input.call) : null
     // A conversation keeps the model, mode and skills it was launched with, and a manager its project.
     const data = { ...(task ? { model: task.data?.model, permission: task.data?.permission, skills: task.data?.skills, manager: task.data?.manager, call: task.data?.call } : {}), ...chosen,
       ...(lead ? { manager: lead } : {}), ...(call ? { call } : {}), ...(input?.note === true ? { note: true } : {}) }
+    if (input?.model === null) delete data.model
+    if (input?.permission === null) delete data.permission
+    if (Array.isArray(input?.skills) && !input.skills.length) delete data.skills
     for (const key of Object.keys(data)) if (data[key] === undefined) delete data[key]
     const by = person(accountId)
     if (!task) {
+      const purpose = lead ? 'manager' : call ? 'call' : 'concierge'
+      const scope = lead?.project ?? call?.project ?? null
+      const role = input.roleId
+        ? await scopedRole(db, accountId, input.roleId, scope)
+        : (await listRoles(db, accountId, scope)).find(r => r.starter === purpose)
       const created = await insertTask(db, accountId, requestKey,
-        { repositoryId: desk.id, instruction: text, mode: 'concierge', agent, data }, by)
+        { repositoryId: desk.id, instruction: text, mode: 'concierge', agent, data,
+          roleId: role.id, snapshot: snapshot(role, purpose),
+          settings: !input.roleId && !Object.keys(role.settings).length ? {} : { ...chosen, ...(input.skills !== undefined && { skills: input.skills }),
+            ...(input.model === null && { model: null }), ...(input.permission === null && { permission: null }) } }, by)
       return { id: created.id }
     }
     if (task.status === 'running') {
       await deliver(db, task.id, text)
       await record(db, { owner: accountId, by, subject: 'task', id: task.id, action: 'say' })
     } else if (FINISHED.includes(task.status)) {
-      await queueAttempt(db, task, { requestKey, hash: sha256(text), body: text, mode: 'concierge', data, agent, by })
+      // A manager that continues, with its own agent or another, still needs every folder of its project to permit it.
+      if (task.data?.manager?.project) {
+        const reason = await managerBlock(db, task.data.manager.project, desk.device_id, agent ?? task.agent, desk)
+        if (reason) throw new HttpError(400, reason)
+      }
+      let options = null
+      if (Object.keys(task.worker_settings ?? {}).length) {
+        const nextAgent = agent ?? task.agent
+        const switched = Boolean(agent && agent !== task.agent)
+        const current = settingsForAgent(task.worker_settings, task.agent)
+        const base = switched ? (current.permission ? { permission: current.permission } : {}) : current
+        const nextChoices = {
+          ...chosen,
+          ...(input?.model === null && { model: null }),
+          ...(input?.permission === null && { permission: null }),
+          ...(input?.skills !== undefined && { skills: chosen.skills ?? [] })
+        }
+        options = resolveWorkerSettings(base, nextChoices, [nextAgent])
+      }
+      await queueAttempt(db, task, { requestKey, hash: sha256(text), body: text, mode: 'concierge', data, agent, options, by })
       await record(db, { owner: accountId, by, subject: 'task', id: task.id, action: 'follow_up' })
     } else {
       throw new HttpError(409, 'The concierge has not started on the earlier message yet. Try again in a moment')
@@ -110,13 +144,13 @@ export async function talk (pool, accountId, deviceId, requestKey, input) {
 async function callLaunch (db, accountId, input) {
   const id = String(input?.id ?? '')
   const { rows: [call] } = await db.query(
-    'SELECT id, title FROM discovery WHERE id = $1 AND account_id = $2 AND removed_at IS NULL FOR UPDATE', [id, accountId])
+    'SELECT id, title, project_id FROM discovery WHERE id = $1 AND account_id = $2 AND removed_at IS NULL FOR UPDATE', [id, accountId])
   if (!call) throw new HttpError(404, 'Unknown call')
   const { rows: [existing] } = await db.query(
     `SELECT id FROM task WHERE account_id = $1 AND mode = 'concierge' AND data->'call'->>'id' = $2 AND NOT ${GONE}
        AND status IN ('assigned', 'running', 'waiting', 'succeeded') LIMIT 1`, [accountId, id])
   if (existing) throw new HttpError(409, 'This call has an assistant already')
-  return { id: call.id, title: call.title }
+  return { id: call.id, title: call.title, ...(call.project_id ? { project: call.project_id } : {}) }
 }
 
 const MANAGER_START = 'You are now the manager of this project. Wait for requests from its workers.'
@@ -133,14 +167,8 @@ async function managerLaunch (db, accountId, requestKey, input, { desk, agent })
        AND t.status IN ('assigned', 'running', 'waiting', 'succeeded') AND t.request_key IS DISTINCT FROM $3 LIMIT 1`,
     [accountId, project.id, requestKey])
   if (existing) throw new HttpError(409, `${project.name} already has a manager, on ${existing.name}. Stop or delete it first`)
-  // The manager reads the repositories of the project on its computer, so each of them must allow its agent.
-  const { rows: repositories } = await db.query(
-    `SELECT name, destinations FROM repository WHERE project_id = $1 AND device_id = (SELECT device_id FROM repository WHERE id = $2) AND removed_at IS NULL`,
-    [project.id, desk.id])
-  for (const repository of repositories) {
-    const reason = agent ? blockReason(desk.agents, agent, repository.destinations, desk.computer) : null
-    if (reason) throw new HttpError(400, `${repository.name}: ${reason}`)
-  }
+  const reason = await managerBlock(db, project.id, desk.device_id, agent ?? 'codex', desk)
+  if (reason) throw new HttpError(400, reason)
   return { project: project.id, folder: folderOfProject(project) }
 }
 

@@ -1,3 +1,4 @@
+import { rolesPage, rolePicker } from './roles.js'
 import { multiWorkerFields, workerAgents } from './worker-settings.js'
 // The workspace of a project: the project chosen in the header shows everything about it, with what can be started
 // from it and its settings. Tasks, Discovery and Costs are the screens of the site, drawn inside the workspace.
@@ -16,7 +17,7 @@ export const FACETS = [
 /** The sections that are drawn by a screen of the site, and which one. */
 export const BORROWED = { tasks: 'work', items: 'items', flows: 'flows', discovery: 'discovery' }
 /** The sections of Settings, the page where the project is configured. */
-const SECTIONS = [['general', 'sliders-horizontal', 'General'], ['repositories', 'git-branch', 'Repositories'], ['computers', 'monitor', 'Computers'], ['costs', 'wallet', 'Costs']]
+const SECTIONS = [['general', 'sliders-horizontal', 'General'], ['roles', 'bot', 'Roles'], ['repositories', 'git-branch', 'Repositories'], ['computers', 'monitor', 'Computers'], ['costs', 'wallet', 'Costs']]
 /** Sections that moved into Settings: a choice saved in this browser, or an old link, goes there. */
 const MOVED = { repositories: 'repositories', computers: 'computers', costs: 'costs' }
 /** The section of the list that a saved name stands for. */
@@ -199,7 +200,7 @@ function managerCard (project, summary, overview) {
   return el('section', { class: 'ws-card ws-manager' }, icon('bot', 22),
     el('div', { class: 'who' },
       el('div', {}, el('b', {}, 'Project manager'), ' ', chip(projects.managerState(manager), manager.status === 'running' ? 'run' : 'ok')),
-      el('p', {}, `${ui.agentName(manager.agent)} on ${computer?.name ?? 'a computer'} · ${manager.works_as ?? 'ask'}${manager.started_at ? ` · started ${agoOf(manager.started_at)}` : ''}`),
+      el('p', {}, `${ui.agentName(manager.agent)} on ${computer?.name ?? 'a computer'} · ${manager.works_as ?? 'ask'}${manager.role ? ` · ${manager.role.name}, v${manager.role.version}` : ''}${manager.started_at ? ` · started ${agoOf(manager.started_at)}` : ''}`),
       last && el('p', { class: 'last' }, last.replace(/\s+/g, ' ').slice(0, 200))),
     el('button', { class: 'ib', title: 'Open it on the computer', 'aria-label': 'Open it on the computer', onclick: () => ui.openComputer(manager.device_id, manager.id) }, icon('maximize-2', 15)),
     el('button', { class: 'ib stop', title: 'Stop the project manager', 'aria-label': 'Stop the project manager',
@@ -237,7 +238,10 @@ function managerForm (project, summary, overview) {
     const models = found?.models ?? []
     model.replaceChildren(el('option', { value: '' }, 'Default model'), ...models.map(m => el('option', { value: m }, m)))
     model.value = [draft.model, settings.model, own.models?.[found?.id]].find(m => models.includes(m)) ?? ''
-    mode.value = [draft.permission, settings.permission, own.modes?.[found?.id]].find(m => MODES.some(([id]) => id === m)) ?? 'full'
+    const full = [...mode.options].find(o => o.value === 'full')
+    if (full) full.disabled = !found?.fullAccess
+    mode.value = [draft.permission, settings.permission, own.modes?.[found?.id], 'full', 'ask']
+      .find(m => (m !== 'full' || found?.fullAccess) && MODES.some(([id]) => id === m))
   }
   computer.addEventListener('change', () => { draft.deviceId = computer.value; draft.agent = null; draft.model = null; fill() })
   agent.addEventListener('change', () => { draft.agent = agent.value; draft.model = null; fill() })
@@ -246,11 +250,27 @@ function managerForm (project, summary, overview) {
   remember.checked = draft.remember
   remember.addEventListener('change', () => { draft.remember = remember.checked })
   fill()
+  const skills = el('input', { placeholder: 'Comma-separated names', value: (draft.skills ?? settings.skills ?? []).join(', ') })
+  skills.addEventListener('input', () => { draft.skills = skills.value.split(',').map(s => s.trim()).filter(Boolean) })
+  const profile = rolePicker(ui, project.id, draft.roleId ?? settings.roleId ?? null, (values, initial) => {
+    if (initial) return
+    draft.roleId = profile.value() ?? ''
+    draft.model = values.model
+    draft.permission = values.permission
+    draft.skills = values.skills ?? []
+    skills.value = draft.skills.join(', ')
+    fill()
+    if (values.model && model.value !== values.model) {
+      model.append(el('option', { value: values.model }, values.model + ' · unavailable'))
+      model.value = values.model
+    }
+  }, 'Project manager')
   const ready = Boolean(online.length && agent.value)
   const form = el('form', { class: 'ws-panel ws-form' },
     el('div', { class: 'ws-row' }, el('b', {}, 'Start the project manager'), el('span', { class: 'grow' }),
       el('button', { type: 'button', class: 'ib', title: 'Close', 'aria-label': 'Close', onclick: () => { state.manager = false; render() } }, icon('x', 14))),
-    el('p', { class: 'hint' }, `It works in the folder "${project.folder}" of that computer and never has full access: it reads what other agents write.`),
+    el('p', { class: 'hint' }, `It works in the folder "${project.folder}" of that computer and uses the permissions allowed on that computer.`),
+    profile.node, el('label', {}, 'Skills', skills),
     !online.length && el('p', { class: 'note' }, 'No computer of yours is online. Start the NightShift app on one.'),
     el('div', { class: 'ws-fields' }, el('label', {}, 'Computer', computer), el('label', {}, 'Agent', agent), el('label', {}, 'Model', model), el('label', {}, 'Mode', mode)),
     el('div', { class: 'ws-row' }, el('label', { class: 'check' }, remember, ' Remember these for the project'), el('span', { class: 'grow' }),
@@ -258,10 +278,20 @@ function managerForm (project, summary, overview) {
   form.addEventListener('submit', event => {
     event.preventDefault()
     act(async () => {
+      const chosenSkills = skills.value.split(',').map(s => s.trim()).filter(Boolean)
       await post(`/api/computers/${computer.value}/concierge`, {
-        manager: { project: project.id }, fresh: true, agent: agent.value, model: model.value || undefined, permission: mode.value
+        manager: { project: project.id }, fresh: true, agent: agent.value, roleId: profile.value(),
+        skills: chosenSkills.length || profile.value() ? chosenSkills : undefined,
+        model: model.value || (profile.value() ? null : undefined), permission: mode.value
       })
-      if (remember.checked) await patch(project.id, { settings: { deviceId: computer.value, agent: agent.value, model: model.value, permission: mode.value } })
+      if (remember.checked) {
+        await patch(project.id, {
+          settings: {
+            deviceId: computer.value, agent: agent.value, model: model.value, permission: mode.value,
+            roleId: profile.value() ?? '', skills: chosenSkills
+          }
+        })
+      }
       state.manager = false
       draft.remember = false
     })
@@ -524,6 +554,7 @@ function sectionTabs () {
 function settingsPage (project, summary, overview) {
   const { el, act } = ui
   const tabs = sectionTabs()
+  if (state.section === 'roles') return [tabs, rolesPage(ui, project.id, overview.projects)]
   if (state.section === 'repositories') return [tabs, ...repositoriesSection(project, summary, overview)]
   if (state.section === 'computers') return [tabs, ...computersSection(project, summary, overview)]
   if (state.section === 'costs') return [tabs, spendCard(project), limitsCard(project)]
@@ -589,7 +620,9 @@ export async function render () {
       budgets.list.filter(b => b.scope === 'project_total').map(b => [b.id, b.scope_key, b.amount, b.per_step, b.buckets.map(x => [x.bucket, x.used, x.held])]),
       costs.projectId === project.id ? costs.totals.map(t => [t.key, t.attempts, t.usd, t.totalTokens]) : null]
   }[facet]
-  draw(`ws-${facet}`, [base, shape, overview.devices.map(d => [d.id, d.online])], () => {
+  const signature = facet === 'settings' && section === 'roles' ? [project.id, section, overview.projects.map(p => [p.id, p.name])]
+    : [base, shape, overview.devices.map(d => [d.id, d.online])]
+  draw(`ws-${facet}`, signature, () => {
     const page = PAGES[facet](project, summary, overview).filter(Boolean)
     $('projects').replaceChildren(topBar(project, TITLES[facet], summary, { start: facet !== 'settings' }), ...page)
     // The form for a repository is shown for one computer once, when asked for.

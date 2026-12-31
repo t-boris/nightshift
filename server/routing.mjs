@@ -41,17 +41,34 @@ export const revisionOnClone = commit => `(r.head_commit = ${commit} OR EXISTS (
   SELECT 1 FROM attempt a WHERE a.repository_id = r.id AND a.result->>'headCommit' = ${commit}
 ))`
 
-export function agentReason (device, agent, destinations, settings) {
+export function agentReason (device, agent, destinations, settings, role) {
+  if (role && !role.builtin && !device.agents?.find(a => a.id === agent)?.agentRoles) return 'Update the executor on ' + device.name + ' to use roles'
   return device.allowed_agents && !device.allowed_agents.includes(agent)
     ? `${agent} is not allowed on ${device.name}`
     : blockReason(device.agents, agent, destinations, device.name) ??
       workerBlock(device.agents?.find(a => a.id === agent), settingsForAgent(settings, agent), device.name)
 }
 
+/**
+ * Why this agent may not manage the project on this computer, or null. The manager reads the repositories of the
+ * project there, so each of them must permit the agent's service. Asked before every command to a manager: at the
+ * launch, when its conversation continues (also with another agent), and again when the command is handed out.
+ */
+export async function managerBlock (db, projectId, deviceId, agent, device) {
+  const { rows } = await db.query(
+    'SELECT name, destinations FROM repository WHERE project_id = $1 AND device_id = $2 AND removed_at IS NULL ORDER BY name, id',
+    [projectId, deviceId])
+  for (const repository of rows) {
+    const reason = blockReason(device.agents, agent, repository.destinations, device.computer ?? device.name)
+    if (reason) return `${repository.name}: ${reason}`
+  }
+  return null
+}
+
 function agentBlockOn (clone, task) {
   const skipped = []
   for (const candidate of [task.agent, ...(task.fallback_agents ?? [])]) {
-    const reason = agentReason({ ...clone, name: clone.device_name }, candidate, clone.destinations, task.worker_settings)
+    const reason = agentReason({ ...clone, name: clone.device_name }, candidate, clone.destinations, task.worker_settings, task.role ?? task.agent_role)
     if (!reason) return null
     skipped.push(reason)
   }
@@ -174,7 +191,7 @@ export async function moveOptions (db, task, computer) {
   const computers = new Map()
   for (const row of rows) {
     const canRun = !['change', 'investigate'].includes(task.mode) || [task.agent, ...task.fallback_agents].some(agent =>
-      !agentReason(row, agent, row.destinations, task.worker_settings))
+      !agentReason(row, agent, row.destinations, task.worker_settings, task.role ?? task.agent_role))
     if (canRun && !computers.has(row.id)) computers.set(row.id, { id: row.id, name: row.name, clone: row.clone })
   }
   return [...computers.values()]

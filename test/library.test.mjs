@@ -173,7 +173,7 @@ test('a file that is not a workflow, is too new, or has nothing in it is refused
   await refuse({ steps: [] }, 400, /not a NightShift workflow file/)
   await refuse({ format: 'other', version: 1, name: 'x', definition: APPROVAL }, 400, /not a NightShift workflow file/)
   await refuse({ format: 'nightshift-workflow', name: 'x', definition: APPROVAL }, 400, /format version/)
-  await refuse({ format: 'nightshift-workflow', version: 3, name: 'x', definition: APPROVAL }, 422, /format 3.*update it/)
+  await refuse({ format: 'nightshift-workflow', version: 4, name: 'x', definition: APPROVAL }, 422, /format 4.*update it/)
   await refuse({ format: 'nightshift-workflow', version: 1, name: 'x', definition: { steps: [] } }, 400, /no steps/)
   await refuse({ format: 'nightshift-workflow', version: 1, name: 'x', definition: { steps: Array.from({ length: 31 }, (_, n) => ({ id: `s${n}`, kind: 'approval' })) } }, 400, /1 to 30 steps/)
   assert.equal((await call('workflows/import', 'POST', { document: { format: 'nightshift-workflow', version: 1, name: 'x', definition: APPROVAL }, projectId: 'prj_nowhere' })).status, 404)

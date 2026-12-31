@@ -757,6 +757,9 @@ export class ExecutorClient {
     this.#status()
     this.log(`Starting task ${invocation.command.number} in ${repository.path}`)
     await slot.runner.run()
+    // Stop advertising this agent immediately. Repository synchronization can outlive its final event.
+    slot.runner = null
+    this.#status()
     // A merge or a publication moved a branch.
     await this.#syncRepositories().catch(() => {})
     this.log(`Task ${invocation.command.number} ended`)

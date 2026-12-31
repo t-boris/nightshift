@@ -1,5 +1,6 @@
 // One invocation of the fixed sequence: edit with the chosen agent, run the test command, return the evidence.
 import { callDirectory } from './callfiles.mjs'
+import { fixedRules } from '../shared/roles.mjs'
 import { CALL_PROMPT, fullAccessAllowed, MANAGER_PROMPT, PROMPT } from './concierge.mjs'
 import { chosen as chosenSkills, claudePlugin, lendToCodex } from './skills.mjs'
 import { record } from './live.mjs'
@@ -277,14 +278,22 @@ export class Runner {
       ? (command.call ? callDirectory(this.home, command.call, this.repository.path) : command.manager?.folder ? projectDirectory(this.home, command.manager.folder) : this.repository.path)
       : this.#worktree.directory
     const { skills, missing } = command.skills?.length ? await chosenSkills(this.#agent, command.skills) : { skills: [], missing: [] }
-    if (!concierge && missing.length) throw new Error(`Skills no longer available: ${missing.join(', ')}`)
+    if ((!concierge || command.workerSettings?.skills?.length) && missing.length) throw new Error(`Skills no longer available: ${missing.join(', ')}`)
     this.#assertContinuing()
     for (const name of missing) this.#emit('progress', { type: 'blocked', text: `The skill ${name} is not available on this computer` })
     const permission = this.#permission()
-    if (!concierge && command.workerSettings?.permission === 'full' && permission !== 'full') {
+    if ((!concierge || command.agentRole) && command.workerSettings?.permission === 'full' && permission !== 'full') {
       throw new Error('Full access is no longer allowed on this computer')
     }
+    // Derive fixed-rule purpose from actual execution context, never trusting a role's starter name.
+    const rolePurpose = command.manager ? 'manager'
+      : command.call ? 'call'
+        : concierge ? 'concierge'
+          : command.agentRole?.purpose === 'reviewer' ? 'reviewer' : 'worker'
     this.#session = AGENTS[this.#agent].session({
+      systemPrompt: command.agentRole
+        ? [typeof command.agentRole.prompt === 'string' ? command.agentRole.prompt : '', fixedRules(rolePurpose)].filter(Boolean).join('\n\n')
+        : null,
       model: command.model,
       permission,
       // Claude Code is given a folder with the chosen skills; Codex finds them in its working folder and is told their names.
@@ -311,7 +320,7 @@ export class Runner {
     // A continued conversation already knows who it is.
     const resumed = command.continueFrom?.agent === this.#agent && command.continueFrom.session
     const given = skills.length ? `\n\nSkills given to you: ${skills.map(s => s.name).join(', ')}. Use one whenever its description fits what is asked.` : ''
-    const prompt = !concierge ? task + given : resumed ? command.instruction : `${command.call ? CALL_PROMPT : command.manager ? MANAGER_PROMPT : PROMPT}${given}\n\n${command.instruction}`
+    const prompt = !concierge ? task + given : command.agentRole ? command.instruction + (resumed ? '' : given) : resumed ? command.instruction : `${command.call ? CALL_PROMPT : command.manager ? MANAGER_PROMPT : PROMPT}${given}\n\n${command.instruction}`
     const stopCheckpoints = concierge ? async () => {} : this.#startCheckpoints()
     try {
       return await this.#session.run(prompt)

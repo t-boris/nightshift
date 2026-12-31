@@ -50,15 +50,16 @@ function parseAgentMap (input, { stripClears = false } = {}) {
  * Missing fields inherit. Null model/permission and an empty skills list reset their defaults.
  * Project defaults require per-agent `agents[id]` for models and skills so one agent's model never blocks another.
  */
-export function workerSettings (input, { project = false, singleAgent = false } = {}) {
+export function workerSettings (input, { project = false, singleAgent = false, stripClears = false } = {}) {
   if (input === undefined) return {}
   if (!isPlainObject(input)) throw new HttpError(400, 'Agent settings must be an object')
   const settings = {}
+  const omitClears = project || stripClears
   if (input.permission !== undefined) {
     if (input.permission !== null && !PERMISSIONS.includes(input.permission)) {
       throw new HttpError(400, 'The mode is ask, auto or full')
     }
-    if (!project || input.permission !== null) settings.permission = input.permission
+    if (!omitClears || input.permission !== null) settings.permission = input.permission
   }
   if (project) {
     if (input.model !== undefined) throw new HttpError(400, 'Choose a default model per agent')
@@ -69,11 +70,17 @@ export function workerSettings (input, { project = false, singleAgent = false } 
     }
     return settings
   }
-  if (input.model !== undefined) settings.model = parseModel(input.model)
-  if (input.skills !== undefined) settings.skills = parseSkills(input.skills)
+  if (input.model !== undefined) {
+    const model = parseModel(input.model)
+    if (!omitClears || model !== null) settings.model = model
+  }
+  if (input.skills !== undefined) {
+    const skills = parseSkills(input.skills)
+    if (!omitClears || skills.length > 0) settings.skills = skills
+  }
   if (input.agents !== undefined) {
     if (singleAgent) throw new HttpError(400, 'Use model and skills directly for a single agent')
-    const agents = parseAgentMap(input.agents)
+    const agents = parseAgentMap(input.agents, { stripClears: omitClears })
     if (Object.keys(agents).length) settings.agents = agents
   }
   return settings

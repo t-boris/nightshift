@@ -1,4 +1,5 @@
 // Workflows and their runs (F53).
+import { rolePicker } from './roles.js'
 import { icon } from './icons.js'
 import { agentInherited, launchDetails, multiWorkerFields, summarizeStepSettings, workerAgents, workerFields } from './worker-settings.js'
 import { field, form, dollars } from './work.js'
@@ -12,9 +13,10 @@ let editing = null
 let armed = { id: null, at: 0 }
 // A v2 workflow file carrying step settings waits for the owner's confirmation before import.
 let pendingImport = null
+let pendingExport = null
 
 export function setup (helpers) { ui = helpers }
-export function reset () { editMode = null; editing = null; armed = { id: null, at: 0 }; pendingImport = null }
+export function reset () { editMode = null; editing = null; armed = { id: null, at: 0 }; pendingImport = null; pendingExport = null }
 
 const newKey = () => crypto.randomUUID()
 const send = (path, body = {}, method = 'POST', key) => ui.api(path,
@@ -120,11 +122,17 @@ function stepEditor (workflow, step) {
     if (value !== undefined) node.value = value
     return node
   }
+  let roleDefaults = {}
+  const profile = rolePicker(ui, workflow.projectId, step?.roleId, values => {
+    roleDefaults = values ?? {}
+    updateOptions()
+  })
   const node = form(`step-${workflow.id}-${step?.id ?? 'new'}`, step ? 'Save step' : 'Add step', [
     !step && field('Step id', el('input', { name: 'id', required: true, pattern: '[a-z][a-z0-9-]{0,30}', placeholder: 'tests' })),
     field('Name', el('input', { name: 'name', value: step?.name, maxlength: 100 })),
     field('Kind', select('kind', [['agent', 'agent'], ['check', 'check'], ['approval', 'approval']], step?.kind)),
-    field('Agent role', select('role', [['plan', 'plan'], ['implement', 'implement'], ['review', 'review']], step?.role)),
+    profile.node,
+    field('Step purpose', select('role', [['plan', 'plan'], ['implement', 'implement'], ['review', 'review']], step?.role)),
     el('fieldset', {}, el('legend', {}, 'Eligible agents, first preferred'), agents.map(a => el('label', { class: 'check' },
       el('input', { type: 'checkbox', name: 'agents', value: a, checked: step?.agents?.includes(a) }), ` ${ui.agentName(a)}`))),
     optionsWrap,
@@ -144,7 +152,7 @@ function stepEditor (workflow, step) {
       kind: values.kind,
       role: values.role,
       agents: chosen,
-      ...(values.kind === 'agent' ? { settings: options?.value() ?? {} } : {}),
+      ...(values.kind === 'agent' ? { roleId: profile.value(), settings: options?.value() ?? {} } : {}),
       instruction: values.instruction,
       command: values.command,
       ...(values.kind !== 'approval' && values.labels?.trim() ? { labels: values.labels.split(',').map(label => label.trim().toLowerCase()).filter(Boolean) } : {}),
@@ -176,24 +184,43 @@ function stepEditor (workflow, step) {
       ...(Object.keys(perAgent).length ? { agents: perAgent } : {})
     }
   }
+  const effectiveInherited = (ids, multi) => {
+    if (!multi) return { ...agentInherited(inherited, ids[0]), ...roleDefaults }
+    const agentsMap = { ...(inherited.agents ?? {}) }
+    const first = ids[0]
+    if (first && (roleDefaults.model || roleDefaults.skills?.length)) {
+      agentsMap[first] = {
+        ...agentInherited(inherited, first),
+        ...(roleDefaults.model ? { model: roleDefaults.model } : {}),
+        ...(roleDefaults.skills?.length ? { skills: roleDefaults.skills } : {})
+      }
+    }
+    return {
+      ...inherited,
+      ...(roleDefaults.permission ? { permission: roleDefaults.permission } : {}),
+      ...(Object.keys(agentsMap).length ? { agents: agentsMap } : {})
+    }
+  }
   const updateOptions = (saved = options?.value() ?? {}) => {
     const isAgent = node.querySelector('[name=kind]').value === 'agent'
     const ids = selected()
     const multi = ids.length > 1 || Boolean(saved?.agents && Object.keys(saved.agents).length > 1)
     const mode = multi ? 'multi' : 'single'
+    const nextInherited = effectiveInherited(ids, multi)
     if (mode !== optionsMode) {
       optionsMode = mode
       options = multi
-        ? multiWorkerFields(el, { id: `step-launch-${workflow.id}`, inherited, agentName: ui.agentName })
-        : workerFields(el, { id: `step-launch-${workflow.id}`, inherited: agentInherited(inherited, ids[0]) })
+        ? multiWorkerFields(el, { id: `step-launch-${workflow.id}`, inherited: nextInherited, agentName: ui.agentName })
+        : workerFields(el, { id: `step-launch-${workflow.id}`, inherited: nextInherited })
       optionsWrap.replaceChildren(options.node)
     }
+    profile.node.hidden = !isAgent
     optionsWrap.hidden = !isAgent
     options.node.hidden = !isAgent
     options.node.disabled = !isAgent
     const profiles = workerAgents(overview, clones, { ids })
-    if (multi) options.setAgents(profiles, toMulti(saved, ids), { order: ids })
-    else options.setAgents(profiles, toSingle(saved, ids[0]), agentInherited(inherited, ids[0]))
+    if (multi) options.setAgents(profiles, toMulti(saved, ids), { order: ids, inherited: nextInherited })
+    else options.setAgents(profiles, toSingle(saved, ids[0]), nextInherited)
   }
   updateOptions(step?.settings ?? {})
   for (const control of node.querySelectorAll('[name=kind], [name=agents]')) {
@@ -212,14 +239,50 @@ function stepEditor (workflow, step) {
     }, 'Remove step'))
 }
 
-/** The file of a workflow, saved by the browser so it can be sent to someone. */
-async function download (workflow) {
-  const file = await ui.api(`/api/workflows/${workflow.id}/export`)
+/** Hand the exported file to the browser to save. */
+function save (workflow, file) {
   const link = document.createElement('a')
   link.href = URL.createObjectURL(new Blob([`${JSON.stringify(file, null, 2)}\n`], { type: 'application/json' }))
   link.download = `${workflow.name.replace(/[^\w.-]+/g, '-').slice(0, 60) || 'workflow'}.nightshift-workflow.json`
   link.click()
   setTimeout(() => URL.revokeObjectURL(link.href), 10000)
+}
+
+/**
+ * The file of a workflow, saved by the browser so it can be sent to someone. A file that carries the full text of
+ * roles is shown first: which roles, and which of them are personal, so nothing private leaves unnoticed.
+ */
+async function download (workflow) {
+  const file = await ui.api(`/api/workflows/${workflow.id}/export`)
+  if (!Array.isArray(file.roles) || !file.roles.length) return save(workflow, file)
+  const personal = new Set((await ui.api('/api/roles')).roles.map(role => role.id))
+  const steps = workflow.draft?.steps ?? []
+  const roles = file.roles.map((role, index) => ({
+    name: role.name,
+    personal: file.definition.steps.some(step => step.roleIndex === index && personal.has(steps.find(own => own.id === step.id)?.roleId)),
+    full: role.settings?.permission === 'full'
+  }))
+  pendingExport = { id: workflow.id, file, roles }
+  ui.refresh()
+}
+
+/** What an export will contain, with the choice to save it or not. */
+function exportPreview (workflow) {
+  const { el } = ui
+  if (pendingExport?.id !== workflow.id) return null
+  const close = () => { pendingExport = null; ui.refresh() }
+  const section = el('section', { class: 'import-preview export-preview', role: 'region', 'aria-label': 'Review roles before exporting' },
+    el('h3', { tabindex: '-1' }, `Review before exporting: ${workflow.name}`),
+    el('p', {}, 'The file will contain the full text and default settings of these roles. Anyone you send it to can read them.'),
+    el('ul', {}, pendingExport.roles.map(role => el('li', {},
+      ...[el('strong', {}, role.name), role.personal && ' ', role.personal && el('span', { class: 'badge waiting' }, 'Personal role'),
+        role.full && ' ', role.full && el('span', { class: 'badge failed' }, 'Full access')].filter(Boolean)))),
+    el('p', { class: 'hint' }, 'Role history and local identifiers are not included.'),
+    el('div', { class: 'actions' },
+      el('button', { type: 'button', class: 'confirm-export', onclick: () => { save(workflow, pendingExport.file); close() } }, 'Download file'),
+      el('button', { type: 'button', class: 'plain cancel-export', onclick: close }, 'Cancel')))
+  queueMicrotask(() => { if (section.isConnected && !section.contains(document.activeElement)) section.querySelector('h3').focus() })
+  return section
 }
 
 /** The controls of the workflow itself: edit it, publish it, take it out of use, save it as a file, delete it. */
@@ -320,6 +383,7 @@ function workflowView (workflow, { items, inProject, projects }) {
     .filter(entry => entry.items.length > 0)
   return [
     workflowHead(workflow),
+    exportPreview(workflow),
     inProject && differenceNote(workflow),
     on && el('div', { class: 'ws-field' }, el('label', {}, 'Name'), rename),
     workflow.problems.length > 0 && el('ul', { class: 'error' }, workflow.problems.map(p => el('li', {}, p.message))),
@@ -377,7 +441,7 @@ function importer (projectId) {
   const { el, act } = ui
   const input = el('input', { type: 'file', accept: '.json,application/json', hidden: true, 'aria-label': 'Workflow file' })
   const finishImport = async (document, targetProject) => {
-    const { id } = await send('/api/workflows/import', { document, projectId: targetProject || undefined })
+    const { id } = await send('/api/workflows/import', { document, projectId: targetProject || undefined, confirmRoles: pendingImport?.document === document })
     pendingImport = null
     ui.openObject('workflow', id)
     editMode = null
@@ -398,7 +462,7 @@ function importer (projectId) {
       const configured = document?.format === 'nightshift-workflow' && document.version >= 2
         ? steps.map(step => ({ step, ...summarizeStepSettings(step, ui.agentName) })).filter(e => e.items.length > 0)
         : []
-      if (configured.length) {
+      if (configured.length || document?.version === 3) {
         pendingImport = { document, projectId: projectId || undefined, configured }
         return
       }
@@ -407,10 +471,20 @@ function importer (projectId) {
   })
   const preview = pendingImport && el('section', { class: 'import-preview', role: 'region', 'aria-label': 'Review workflow settings before import' },
     el('h3', { tabindex: '-1' }, `Review before importing: ${pendingImport.document.name || 'Workflow'}`),
-    pendingImport.configured.some(e => e.hasFull) && el('p', { class: 'import-warning', role: 'status' },
+    pendingImport.document.version === 3 && el('div', { class: 'role-import' },
+      el('b', {}, 'Import these roles as new copies?'),
+      (Array.isArray(pendingImport.document.roles) ? pendingImport.document.roles : []).map(r => {
+        const s = summarizeStepSettings({ settings: r?.settings }, ui.agentName)
+        return el('details', {},
+          el('summary', {}, ...[String(r?.name || 'Unnamed role'), s.hasFull && ' ', s.hasFull && el('span', { class: 'badge failed' }, 'Full access')].filter(Boolean)),
+          s.items.length > 0 && el('p', { class: 'hint' }, s.items.join(' · ')),
+          el('pre', {}, String(r?.prompt ?? '')))
+      })),
+    (pendingImport.configured.some(e => e.hasFull) || (Array.isArray(pendingImport.document.roles) &&
+      pendingImport.document.roles.some(r => r?.settings?.permission === 'full'))) && el('p', { class: 'import-warning', role: 'status' },
       el('span', { class: 'badge failed' }, 'Full access'),
       ' One or more steps request full access. The workflow is imported as a draft, and full access runs only where your computer allows it.'),
-    el('p', { class: 'hint' }, 'This file includes step agent settings (models, permission modes or skills):'),
+    pendingImport.configured.length > 0 && el('p', { class: 'hint' }, 'This file includes step agent settings (models, permission modes or skills):'),
     el('ul', {}, pendingImport.configured.map(({ step, hasFull, items }) => el('li', {},
       ...[el('strong', {}, step.name || step.id), hasFull && ' ', hasFull && el('span', { class: 'badge failed' }, 'Full access'),
         ' · ', items.join(' · ')].filter(Boolean)))),
@@ -476,7 +550,7 @@ export async function renderFlows ({ kind, id, detail }) {
       }),
       importer(inProject ? overview.project : null)].filter(Boolean))
   })
-  draw('flow-detail', [detail, editMode, editing, armed.id, inProject, overview.projects.map(p => p.id), selected.workflow && items.map(i => [i.id, i.state])], () => {
+  draw('flow-detail', [detail, editMode, editing, armed.id, pendingExport, inProject, overview.projects.map(p => p.id), selected.workflow && items.map(i => [i.id, i.state])], () => {
     $('flow-detail').replaceChildren(...(!detail ? [el('p', { class: 'hint' }, inProject ? 'Select a run, or a workflow of the project.' : 'Select a workflow.')]
       : selected.run ? runView(detail) : workflowView(detail, { items, inProject, projects: overview.projects })))
   })

@@ -103,6 +103,7 @@ createInterface({ input: process.stdin }).on('line', line => {
     { name: 'fake:off', description: 'Switched off', path: '/nowhere/off/SKILL.md', enabled: false, scope: 'user' }] }] } })
   else if (method === 'model/list') send({ id, result: { data: [{ id: 'gpt-5.4', isDefault: true }, { id: 'gpt-5.4-mini' }] } })
   else if (method === 'thread/start' || method === 'thread/resume') {
+    if (process.env.ROLE_LOG) appendFileSync(process.env.ROLE_LOG, JSON.stringify({ method, system: params.developerInstructions }) + '\n')
     cwd = params.cwd
     received = { model: params.model ?? null, approvalPolicy: params.approvalPolicy ?? null, sandbox: params.sandbox ?? null }
     const effectiveSandbox = process.env.NIGHTSHIFT_FAKE_CODEX_SANDBOX || params.sandbox || 'workspace-write'

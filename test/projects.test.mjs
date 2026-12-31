@@ -15,6 +15,22 @@ const names = async () => (await overview()).repositories.map(r => r.name).sort(
 const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { stdio: 'pipe' })
 const request = async id => (await overview()).requests.find(r => r.id === id)
 
+// The executor creates and advertises one repository at a time. Each request gets
+// the same 20 s allowance, even when both were queued before the first poll.
+async function waitInOrder (first, second) {
+  for (const id of [first, second]) {
+    const done = await until(async () => {
+      const row = await request(id)
+      return row?.status !== 'pending' && row
+    }, 'repository request ' + id, 20000)
+    assert.equal(done.status, 'done', done.error ?? id)
+  }
+  const { rows } = await service.app.pool.query(
+    'SELECT id FROM repository_request WHERE id = ANY($1::text[]) ORDER BY finished_at, created_at',
+    [[first, second]])
+  assert.deepEqual(rows.map(r => r.id), [first, second])
+}
+
 before(async () => {
   service = new Service(await createDatabase('ns_projects'))
   await service.start()
@@ -77,7 +93,7 @@ test('a project receives the repositories cloned and created for it, in the fold
   const ask = async body => (await service.call('/api/repository-requests', { method: 'POST', body: { deviceId, projectId, ...body } })).body.id
   const cloned = await ask({ kind: 'clone', url: 'https://git.example.test/owner/sample.git' })
   const created = await ask({ kind: 'create', name: 'fresh' })
-  await until(async () => (await request(cloned)).status !== 'pending' && (await request(created)).status !== 'pending', 'both requests')
+  await waitInOrder(cloned, created)
   assert.equal((await request(cloned)).error, null)
   assert.equal((await request(created)).error, null)
   assert.deepEqual(readdirSync(workspace).sort(), ['Shop', 'already-there'])
@@ -92,7 +108,7 @@ test('a repository without a project goes where it always went, and a project ma
   const loose = await service.call('/api/repository-requests', { method: 'POST', body: { deviceId, kind: 'create', name: 'loose' } })
   const { body: { id: projectId } } = await service.call('/api/projects', { method: 'POST', body: { name: 'Мой магазин' } })
   const russian = await service.call('/api/repository-requests', { method: 'POST', body: { deviceId, projectId, kind: 'create', name: 'backend' } })
-  await until(async () => (await request(loose.body.id)).status !== 'pending' && (await request(russian.body.id)).status !== 'pending', 'both requests')
+  await waitInOrder(loose.body.id, russian.body.id)
   assert.equal((await request(loose.body.id)).error, null)
   assert.equal((await request(russian.body.id)).error, null)
   assert.ok(readdirSync(workspace).includes('loose'))

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Stand-in for an agent speaking the Agent Client Protocol on stdio.
-import { writeFileSync } from 'node:fs'
+import { appendFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 
@@ -24,6 +24,7 @@ createInterface({ input: process.stdin }).on('line', line => {
   else if (method === 'session/prompt') {
     prompt = id
     const text = params.prompt[0].text
+    if (process.env.ROLE_LOG) appendFileSync(process.env.ROLE_LOG, JSON.stringify({ given: text }) + '\n')
     if (text.startsWith('slow') || text.startsWith('Count')) return
     marker = text.includes('executed.marker')
     send({

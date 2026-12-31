@@ -2,7 +2,7 @@
 // when a different window last visited one. Only explicit top-level pages are global.
 const pages = ['projects', 'tasks', 'items', 'flows', 'discovery', 'computers', 'account', 'usage', 'spending', 'inbox']
 const facets = ['overview', 'agents', 'tasks', 'items', 'flows', 'discovery', 'settings']
-const settings = ['general', 'repositories', 'computers', 'costs']
+const settings = ['general', 'repositories', 'computers', 'costs', 'roles']
 const endpoints = { task: 'tasks', item: 'items', run: 'runs', workflow: 'workflows', call: 'discoveries', conversation: 'tasks', notice: 'call-notices' }
 const kinds = { tasks: 'task', items: 'item', discovery: 'call', computers: 'conversation', inbox: 'notice' }
 const missing = () => { throw Object.assign(new Error('Not found'), { status: 404 }) }

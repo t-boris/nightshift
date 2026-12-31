@@ -92,12 +92,13 @@ async function seed (t) {
   await q(`INSERT INTO pairing_request (id, secret_hash, user_code, name, platform, account_id, expires_at)
     VALUES ($1,$2,$3,'Laptop','darwin',$4, now() + interval '1 hour')`, [id('preq'), `secret-f86${t}`, `F86${t}`.toUpperCase(), owner])
   const { rows: [session] } = await q('SELECT id FROM session WHERE account_id = $1 ORDER BY created_at LIMIT 1', [owner])
+  await q('INSERT INTO agent_role (id, account_id) VALUES ($1,$2)', [id('role'), owner])
   const { rows: [prrepo] } = await q('SELECT project_repository_id AS id FROM repository WHERE id = $1', [id('repo')])
   return {
     approval: id('appr'), budget: id('bud'), callNotice: id('cn'), candidate: id('cand'), criterion: id('crit'), device: id('dev'),
     discovery: id('disc'), evidence: id('evi'), expense: id('exp'), file: id('file'), item: id('item'), note: id('note'),
     pairRequest: id('preq'), passage: id('pas'), project: id('prj'), projectRepository: prrepo.id, pushSubscription: pushEndpoint, rate: id('rate'),
-    repository: id('repo'), run: id('run'), session: session.id, share: id('shr'), source: id('src'),
+    role: id('role'), repository: id('repo'), run: id('run'), session: session.id, share: id('shr'), source: id('src'),
     subscription: id('sub'), task: id('task'), voice: id('vox'), workflow: id('wf')
   }
 }
@@ -452,16 +453,23 @@ test('Sec 1: PUT and DELETE /api/push protect an existing subscription atomicall
     assert.equal((await service.call('/api/push', { method: 'PUT', cookie: cookie.a, body: { endpoint } })).status, 200)
     // Delivery still goes to Alice (and not when Bob has an open gate).
     const { announce } = await import('../server/push.mjs')
-    await pool.query(`INSERT INTO approval (id, attempt_id, question, revision, kind, detail, status, announced_at)
-      VALUES ('appr_push_a', $1, 'qp_a', 1, 'question', '{}', 'pending', NULL)`, ['att_f86a'])
-    await announce(pool)
-    assert.equal(pushes.filter(p => p === '/sub/alice-1').length, 1)
-    await pool.query(`DELETE FROM approval WHERE id = 'appr_push_a'`)
-    await pool.query(`INSERT INTO approval (id, attempt_id, question, revision, kind, detail, status, announced_at)
-      VALUES ('appr_push_b', $1, 'qp_b', 1, 'question', '{}', 'pending', NULL)`, ['att_f86b'])
-    await announce(pool)
-    assert.equal(pushes.filter(p => p === '/sub/alice-1').length, 1, 'Bob opening a question must not push to Alice')
-    await pool.query(`DELETE FROM approval WHERE id = 'appr_push_b'`)
+    // Keep these synthetic approvals invisible to the background dispatcher's announce().
+    const client = await pool.connect()
+    try {
+      await client.query('BEGIN')
+      await client.query(`INSERT INTO approval (id, attempt_id, question, revision, kind, detail, status, announced_at)
+        VALUES ('appr_push_a', $1, 'qp_a', 1, 'question', '{}', 'pending', NULL)`, ['att_f86a'])
+      await announce(client)
+      assert.equal(pushes.filter(p => p === '/sub/alice-1').length, 1)
+      await client.query(`DELETE FROM approval WHERE id = 'appr_push_a'`)
+      await client.query(`INSERT INTO approval (id, attempt_id, question, revision, kind, detail, status, announced_at)
+        VALUES ('appr_push_b', $1, 'qp_b', 1, 'question', '{}', 'pending', NULL)`, ['att_f86b'])
+      await announce(client)
+      assert.equal(pushes.filter(p => p === '/sub/alice-1').length, 1, 'Bob opening a question must not push to Alice')
+      await client.query(`DELETE FROM approval WHERE id = 'appr_push_b'`)
+    } finally {
+      try { await client.query('ROLLBACK') } finally { client.release() }
+    }
     // Normal shared-browser switch: Alice unsubscribes on sign-out, then Bob subscribes the same endpoint.
     assert.equal((await service.call('/api/push', { method: 'DELETE', cookie: cookie.a, body: { endpoint } })).status, 200)
     assert.equal((await service.call('/api/push', { method: 'PUT', cookie: cookie.b, body: { endpoint } })).status, 200)

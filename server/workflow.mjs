@@ -7,13 +7,33 @@ import { person, record, system } from './activity.mjs'
 import { HttpError } from './errors.mjs'
 import { ancestors, normalize, validate } from './graph.mjs'
 import { cancelTask, FINISHED, insertTask, queueAttempt } from './tasks.mjs'
-import { repositoryDefaults, resolveWorkerSettings } from './worker-settings.mjs'
+import { scopedRole, createRole, snapshot, roleOptions } from './roles.mjs'
+import { repositoryDefaults } from './worker-settings.mjs'
 import { automaticWaits } from './routing.mjs'
 import { ownedProject } from './projects.mjs'
 import { move } from './work.mjs'
 
 const CONTEXT = 6000
-const VERDICT = /VERDICT:\s*(approve|changes)/gi
+const VERDICT_LINE = /^[`*_>#\s]*VERDICT:\s*(approve|changes)[`*_.\s!]*$/i
+
+/** The verdicts a review wrote on lines of their own (Markdown emphasis and punctuation allowed), in order. */
+export function verdictLines (summary) {
+  const found = []
+  for (const line of String(summary ?? '').split(/\r?\n/)) {
+    const match = VERDICT_LINE.exec(line.trim())
+    if (match) found.push(match[1].toLowerCase())
+  }
+  return found
+}
+
+/**
+ * The verdict of a review: exactly one standalone line decides. No line, or more than one (conflicting or
+ * repeated), decides nothing, so a review can never pass on the last of several verdicts.
+ */
+export function parseVerdict (summary) {
+  const found = verdictLines(summary)
+  return found.length === 1 ? found[0] : undefined
+}
 
 /** Whether any connected, ready agent of this account can take a step. */
 async function eligibility (db, accountId) {
@@ -42,12 +62,21 @@ async function freeName (db, accountId, projectId, wanted) {
   for (let n = 2; ; n++) if (!taken.has(`${base} (${n})`)) return `${base} (${n})`
 }
 
+async function workflowRoles (db, account, project, definition) {
+  const roles = new Map()
+  for (const { roleId } of definition.steps) {
+    if (roleId && !roles.has(roleId)) roles.set(roleId, await scopedRole(db, account, roleId, project))
+  }
+  return roles
+}
+
 export async function saveWorkflow (pool, accountId, id, input = {}) {
   const name = String(input.name ?? '').trim().slice(0, 100)
   const draft = normalize(input.definition)
   if (id) {
     return transaction(pool, async db => {
-      await ownedWorkflow(db, accountId, id, true)
+      const current = await ownedWorkflow(db, accountId, id, true)
+      await workflowRoles(db, accountId, current.project_id, draft)
       await db.query(`UPDATE workflow SET draft = $2, name = coalesce(nullif($3, ''), name) WHERE id = $1`, [id, draft, name])
       await record(db, { owner: accountId, by: person(accountId), subject: 'workflow', id, action: 'change', detail: name ? { name } : {} })
       return { id }
@@ -55,6 +84,7 @@ export async function saveWorkflow (pool, accountId, id, input = {}) {
   }
   if (!name) throw new HttpError(400, 'A name is required')
   return transaction(pool, async db => {
+    await workflowRoles(db, accountId, null, draft)
     const created = newId('wf')
     await db.query('INSERT INTO workflow (id, account_id, name, draft, author_account) VALUES ($1,$2,$3,$4,$2)',
       [created, accountId, name, draft])
@@ -115,6 +145,7 @@ export async function listWorkflows (pool, accountId, projectId = null) {
 export async function publish (pool, accountId, id) {
   return transaction(pool, async db => {
     const workflow = await ownedWorkflow(db, accountId, id, true)
+    await workflowRoles(db, accountId, workflow.project_id, workflow.draft)
     const problems = validate(workflow.draft, await eligibility(db, accountId))
     if (problems.length) throw new HttpError(409, `Not published: ${problems.map(p => p.message).join('; ')}`)
     const { rows: [version] } = await db.query(
@@ -165,6 +196,7 @@ export async function addToProject (pool, accountId, id, input) {
       'SELECT definition FROM workflow_version WHERE workflow_id = $1 ORDER BY number DESC LIMIT 1', [id])
     const copy = newId('wf')
     const draft = published?.definition ?? source.draft
+    await workflowRoles(db, accountId, projectId, draft)
     await db.query('INSERT INTO workflow (id, account_id, name, draft, project_id, source_id, author_account) VALUES ($1,$2,$3,$4,$5,$6,$2)',
       [copy, accountId, await freeName(db, accountId, projectId, source.name), draft, projectId, id])
     if (published) {
@@ -183,6 +215,7 @@ export async function takeLibraryVersion (pool, accountId, id) {
       ? await db.query('SELECT draft FROM workflow WHERE id = $1 AND account_id = $2 AND removed_at IS NULL', [copy.source_id, accountId])
       : { rows: [] }
     if (!source) throw new HttpError(409, 'There is no library workflow to take it from')
+    await workflowRoles(db, accountId, copy.project_id, source.draft)
     await db.query('UPDATE workflow SET draft = $2 WHERE id = $1', [id, source.draft])
     await record(db, { owner: accountId, by: person(accountId), subject: 'workflow', id, action: 'take_library', detail: { sourceId: copy.source_id } })
     return { id }
@@ -190,14 +223,23 @@ export async function takeLibraryVersion (pool, accountId, id) {
 }
 
 const FORMAT = 'nightshift-workflow'
-const FORMAT_VERSION = 2
+const FORMAT_VERSION = 3
 
-/** The draft as a file that can be shared: the name, steps and any step agent settings (format 2). No ids, computers, runs or account settings. */
+/** Export settings (v2) or named roles (v3) only when used. Never include local role IDs or history. */
 export async function exportWorkflow (pool, accountId, id) {
   const workflow = await ownedWorkflow(pool, accountId, id)
   const definition = normalize(workflow.draft)
   const hasSettings = definition.steps.some(step => step.settings && Object.keys(step.settings).length > 0)
-  return { format: FORMAT, version: hasSettings ? FORMAT_VERSION : 1, name: workflow.name, definition }
+  const named = await workflowRoles(pool, accountId, workflow.project_id, definition)
+  const keys = [...named.keys()]
+  const roles = [...named.values()].map(({ name, prompt, settings }) => ({ name, prompt, settings }))
+  for (const step of definition.steps) {
+    if (!step.roleId) continue
+    step.roleIndex = keys.indexOf(step.roleId)
+    delete step.roleId
+  }
+  return { format: FORMAT, version: roles.length ? 3 : hasSettings ? 2 : 1, name: workflow.name, definition,
+    ...(roles.length ? { roles } : {}) }
 }
 
 /** A shared file becomes a draft of the library, or of a project. A name that is taken gets a number. */
@@ -212,6 +254,21 @@ export async function importWorkflow (pool, accountId, document, input = {}) {
   const draft = normalize(document.definition, document.version >= 2)
   return transaction(pool, async db => {
     const projectId = await ownedProject(db, accountId, input?.projectId)
+    // File references are local indices only. An imported document can never bind an account's existing ID.
+    const imported = new Map()
+    if (document.version === 3) {
+      if (!Array.isArray(document.roles) || !document.roles.length || document.roles.length > 30) throw new HttpError(400, 'Invalid role list')
+      if (input.confirmRoles !== true) throw new HttpError(409, 'Review and confirm the roles before importing')
+    }
+    for (const [i, step] of draft.steps.entries()) {
+      delete step.roleId
+      const index = document.definition.steps[i]?.roleIndex
+      if (index === undefined || document.version < 3) continue
+      if (step.kind !== 'agent' || !Number.isInteger(index) || index < 0 || index >= document.roles.length) throw new HttpError(400, 'Invalid step role')
+      if (!imported.has(index)) imported.set(index, await createRole(db, accountId, document.roles[index], projectId, { imported: true }))
+      step.roleId = imported.get(index).id
+    }
+    if (document.version === 3 && imported.size !== document.roles.length) throw new HttpError(400, 'Unused workflow role')
     const id = newId('wf')
     await db.query('INSERT INTO workflow (id, account_id, name, draft, project_id, author_account) VALUES ($1,$2,$3,$4,$5,$2)',
       [id, accountId, await freeName(db, accountId, projectId, document.name), draft, projectId])
@@ -248,11 +305,14 @@ export async function startRun (pool, accountId, requestKey, input = {}) {
     const problems = validate(version.definition, await eligibility(db, accountId))
     if (problems.length) throw new HttpError(409, problems.map(p => p.message).join('; '))
     const id = newId('run')
+    const roles = await workflowRoles(db, accountId, workflow.project_id, version.definition)
+    const snapshots = Object.fromEntries(version.definition.steps.filter(s => s.roleId).map(s =>
+      [s.id, snapshot(roles.get(s.roleId), s.role === 'review' ? 'reviewer' : 'worker')]))
     const defaults = await repositoryDefaults(db, accountId, item.project_repository_id ?? item.repository_id)
     await db.query(
-      `INSERT INTO run (id, account_id, request_key, version_id, work_item_id, repository_id, priority, author_account, worker_defaults)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$2,$8)`,
-      [id, accountId, requestKey, version.id, item.id, item.repository_id, ['normal', 'high', 'urgent'].indexOf(input.priority ?? 'normal'), defaults])
+      `INSERT INTO run (id, account_id, request_key, version_id, work_item_id, repository_id, priority, author_account, worker_defaults, role_snapshots)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$2,$8,$9)`,
+      [id, accountId, requestKey, version.id, item.id, item.repository_id, ['normal', 'high', 'urgent'].indexOf(input.priority ?? 'normal'), defaults, snapshots])
     await record(db, { owner: accountId, by: person(accountId), subject: 'run', id, action: 'start', detail: { workflowId: input.workflowId, workItemId: item.id } })
     if (item.state === 'ready') await move(db, item, 'implementing', accountId)
     return { id, existing: false }
@@ -272,7 +332,7 @@ export async function runDetail (pool, accountId, id) {
   const { rows: steps } = await pool.query(
     `SELECT s.step_id, s.iteration, s.current, s.status, s.task_id, s.output, s.started_at, s.finished_at, s.decided_account,
             t.number AS task_number, t.status AS task_status, t.status_reason, t.instruction AS input,
-            a.agent, a.launch, d.name AS computer, t.routing, t.mode, t.project_repository_id, t.required_labels,
+            a.agent, a.launch, coalesce(a.agent_role, t.agent_role) - 'prompt' - 'settings' - 'builtin' AS role, d.name AS computer, t.routing, t.mode, t.project_repository_id, t.required_labels,
             t.required_commit, t.fallback_agents, t.agent AS requested_agent, t.worker_settings, a.result->'usage'->>'totalTokens' AS tokens, a.cost->>'usd' AS usd,
             (SELECT count(*)::int FROM approval p WHERE p.attempt_id = a.id AND p.status = 'pending') AS questions
      FROM run_step s LEFT JOIN task t ON t.id = s.task_id
@@ -285,7 +345,8 @@ export async function runDetail (pool, accountId, id) {
     fallback_agents, requested_agent, worker_settings, ...step }) => ({
     ...step, status_reason: step.status === 'active' ? waiting.get(step.task_id) ?? step.status_reason : null
   }))
-  return { ...run, steps: detail }
+  const { role_snapshots, ...publicRun } = run
+  return { ...publicRun, steps: detail }
 }
 
 /** The owner passes or refuses an approval gate. */
@@ -372,11 +433,13 @@ async function pass (db, run, steps) {
     const { rows: [attempt] } = await db.query(
       'SELECT id, result FROM attempt WHERE task_id = $1 AND generation = $2', [task.id, task.generation])
     const summary = attempt?.result?.summary ?? ''
-    const verdict = [...summary.matchAll(VERDICT)].at(-1)?.[1].toLowerCase()
+    const verdict = parseVerdict(summary)
     const passed = task.status === 'succeeded' && (step.role !== 'review' || verdict === 'approve')
     const output = step.kind === 'check' || (!passed && task.status !== 'succeeded')
       ? [attempt?.result?.test ? `Exit ${attempt.result.test.exitCode}\n${String(attempt.result.test.output ?? '')}` : task.status_reason, summary].filter(Boolean).join('\n')
-      : step.role === 'review' && !verdict ? `The review gave no verdict.\n${summary}` : summary
+      : step.role === 'review' && !verdict
+        ? `${verdictLines(summary).length > 1 ? 'The review gave more than one verdict.' : 'The review gave no verdict.'}\n${summary}`
+        : summary
     await db.query(`UPDATE run_step SET status = $4, output = $5, finished_at = now(), attempt_id = $6
       WHERE run_id = $1 AND step_id = $2 AND iteration = $3`,
     [run.id, step.id, row.iteration, passed ? 'passed' : 'failed', output.slice(-CONTEXT), attempt?.id ?? null])
@@ -463,8 +526,9 @@ async function changeOf (db, run) {
 
 function stepLaunch (run, step) {
   const [agent, ...fallbackAgents] = step.agents ?? []
-  const options = resolveWorkerSettings(run.worker_defaults, step.settings, [agent, ...fallbackAgents].filter(Boolean))
-  return { options, agent, fallbackAgents }
+  const role = Object.hasOwn(run.role_snapshots, step.id) ? run.role_snapshots[step.id] : null
+  const options = roleOptions(run.worker_defaults, role, step.settings, [agent, ...fallbackAgents].filter(Boolean))
+  return { options, role, agent, fallbackAgents }
 }
 
 async function start (db, run, steps, step, rows) {
@@ -516,7 +580,11 @@ async function start (db, run, steps, step, rows) {
     baseRef: mode === 'change' ? null : change?.head ?? null,
     agent,
     fallbackAgents,
-    ...(step.kind === 'agent' ? { settings: step.settings, defaults: run.worker_defaults } : {}),
+    ...(step.kind === 'agent' ? {
+      settings: step.settings,
+      defaults: run.worker_defaults,
+      snapshot: step.roleId && Object.hasOwn(run.role_snapshots, step.id) ? run.role_snapshots[step.id] : null
+    } : {}),
     mode,
     priority: ['normal', 'high', 'urgent'][run.priority],
     workItemId: item.id,

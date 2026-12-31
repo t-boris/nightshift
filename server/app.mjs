@@ -34,6 +34,7 @@ import * as questions from './questions.mjs'
 import * as tasks from './tasks.mjs'
 import { usage } from './usage.mjs'
 import * as work from './work.mjs'
+import { roleRoutes } from './roles.mjs'
 import * as workflows from './workflow.mjs'
 
 const ROOT = new URL('../', import.meta.url)
@@ -58,7 +59,7 @@ const COCKPIT = {
   '/voice.js': ['web/voice.js', 'text/javascript; charset=utf-8'],
   '/sw.js': ['web/sw.js', 'text/javascript; charset=utf-8'],
   ...Object.fromEntries(['appearance', 'themes', 'icons', 'backdrops/host', 'backdrops/signal', 'backdrops/dev',
-    'backdrops/nature', 'backdrops/science', 'outage', 'worker-settings'].map(name => [`/${name}.js`, [`web/${name}.js`, 'text/javascript; charset=utf-8']])),
+    'backdrops/nature', 'backdrops/science', 'outage', 'worker-settings', 'roles'].map(name => [`/${name}.js`, [`web/${name}.js`, 'text/javascript; charset=utf-8']])),
   '/manifest.webmanifest': ['web/manifest.webmanifest', 'application/manifest+json'],
   '/icons/app-192.png': ['web/icons/app-192.png', 'image/png'],
   '/icons/app-512.png': ['web/icons/app-512.png', 'image/png'],
@@ -298,6 +299,7 @@ export async function createApp ({
   // (see router.mjs); access.mjs answers for every resource id before the route runs, undeclared fields are stripped,
   // and a thing of another account is "not found", as one that does not exist.
   const signedInRoutes = table([
+    ...roleRoutes(route, pool, json),
     route('DELETE', '/api/session', { own: 'ends the sign-in it is sent with' }, async ({ request, response, session }) => {
       await accounts.revokeSession(pool, session.accountId, session.id)
       setCookie(response, request, accounts.SESSION_COOKIE, '', 0)
@@ -340,8 +342,8 @@ export async function createApp ({
     route('POST', '/api/projects', { own: 'a new project of the caller', json: true, fields: ['name', 'color'] }, async ({ response, account, body }) =>
       json(response, 201, await projects.create(pool, account, body))),
     route('PATCH', '/api/projects/:project', {
-      json: true, body: { 'settings.deviceId': 'device' },
-      fields: ['name', 'color', 'settings.agent', 'settings.model', 'settings.permission', 'settings.worker.model', 'settings.worker.permission', 'settings.worker.skills', 'settings.worker.agents']
+      json: true, body: { 'settings.deviceId': 'device', 'settings.roleId': 'role' },
+      fields: ['name', 'color', 'settings.agent', 'settings.model', 'settings.permission', 'settings.skills', 'settings.worker.model', 'settings.worker.permission', 'settings.worker.skills', 'settings.worker.agents']
     }, async ({ response, account, params, body }) =>
       json(response, 200, await projects.change(pool, account, params.project, body))),
     route('DELETE', '/api/projects/:project', {}, async ({ response, account, params }) =>
@@ -366,7 +368,7 @@ export async function createApp ({
       return json(response, 200, {})
     }),
     route('POST', '/api/tasks', {
-      json: true, body: { repositoryId: 'repository', 'routing.device': 'device' },
+      json: true, body: { repositoryId: 'repository', roleId: 'role', 'routing.device': 'device' },
       fields: ['instruction', 'testCommand', 'baseRef', 'agent', 'mode', 'priority', 'fallbackAgents', 'routing.computer', 'routing.labels', 'settings.model', 'settings.permission', 'settings.skills', 'settings.agents']
     }, async ({ response, account, key, body }) => {
       const result = await tasks.submitTask(pool, account, key, body, activity.person(account))
@@ -539,13 +541,13 @@ export async function createApp ({
     // Workflows and their runs.
     route('GET', '/api/workflows', { query: { project: 'project' } }, async ({ response, account, search }) =>
       json(response, 200, await workflows.listWorkflows(pool, account, search.get('project')))),
-    route('POST', '/api/workflows', { own: 'a new workflow of the caller', json: true, fields: ['name', 'definition'] }, async ({ response, account, body }) =>
+    route('POST', '/api/workflows', { body: { 'definition.steps[].roleId': 'role' }, json: true, fields: ['name', 'definition'] }, async ({ response, account, body }) =>
       json(response, 201, await workflows.saveWorkflow(pool, account, null, body))),
-    route('POST', '/api/workflows/import', { json: EXCHANGE_BODY_LIMIT, body: { projectId: 'project' }, fields: ['document'] }, async ({ response, account, body }) =>
-      json(response, 201, await workflows.importWorkflow(pool, account, body.document, { projectId: body.projectId }))),
+    route('POST', '/api/workflows/import', { json: EXCHANGE_BODY_LIMIT, body: { projectId: 'project' }, fields: ['document', 'confirmRoles'] }, async ({ response, account, body }) =>
+      json(response, 201, await workflows.importWorkflow(pool, account, body.document, { projectId: body.projectId, confirmRoles: body.confirmRoles }))),
     route('GET', '/api/workflows/:workflow', {}, async ({ response, account, params }) =>
       json(response, 200, await workflows.workflowDetail(pool, account, params.workflow))),
-    route('PUT', '/api/workflows/:workflow', { json: true, fields: ['name', 'definition'] }, async ({ response, account, params, body }) =>
+    route('PUT', '/api/workflows/:workflow', { body: { 'definition.steps[].roleId': 'role' }, json: true, fields: ['name', 'definition'] }, async ({ response, account, params, body }) =>
       json(response, 200, await workflows.saveWorkflow(pool, account, params.workflow, body))),
     route('DELETE', '/api/workflows/:workflow', {}, async ({ response, account, params }) =>
       json(response, 200, await workflows.removeWorkflow(pool, account, params.workflow))),
@@ -599,7 +601,7 @@ export async function createApp ({
     route('POST', '/api/tasks/:task/say', { json: true, fields: ['text'] }, async ({ response, account, params, body }) =>
       json(response, 200, await computers.say(pool, account, params.task, body))),
     route('POST', '/api/computers/:device/concierge', {
-      json: true, body: { task: 'task', 'manager.project': 'project', 'call.id': 'discovery' },
+      json: true, body: { roleId: 'role', task: 'task', 'manager.project': 'project', 'call.id': 'discovery' },
       fields: ['text', 'fresh', 'agent', 'model', 'permission', 'skills', 'note']
     }, async ({ response, account, params, key, body }) => json(response, 201, await computers.talk(pool, account, params.device, key, body))),
     route('DELETE', '/api/computers/:device/agents', {}, async ({ response, account, params }) =>

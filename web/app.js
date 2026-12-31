@@ -1,4 +1,5 @@
 // Cockpit (F55): one screen to launch, answer approvals, cancel and inspect. State lives in the service.
+import { rolesPage, rolePicker } from './roles.js'
 import * as nav from './navigation.js'
 import * as discovery from './discovery.js'
 import * as flow from './flow.js'
@@ -23,6 +24,7 @@ for (const legacy of ['nightshift.project', 'nightshift.facet', 'nightshift.comp
   localStorage.removeItem(legacy)
 }
 let overview = null
+let taskRole = null
 let taskWorker = null
 let taskWorkerAgent = ''
 let rawOverview = null
@@ -210,6 +212,8 @@ function enterRoute (page, owner) {
   for (const node of document.querySelectorAll('#stage [data-keep]')) node.value = ''
   $('detail').replaceChildren()
   $('task-form').reset()
+  taskRole = null
+  taskWorkerAgent = ''
   taskWorker = null
   $('task-worker-settings').replaceChildren()
   $('repository').replaceChildren()
@@ -527,7 +531,12 @@ function renderTaskWorker () {
     taskWorkerAgent = agentId
     taskWorker = workerFields(el, { id: 'task-launch', inherited })
     taskWorker.setAgents(profiles, saved, inherited)
-    $('task-worker-settings').replaceChildren(taskWorker.node)
+    const roleId = taskRole ? taskRole.value() : draft?.roleId
+    taskRole = rolePicker({ el, api }, projectId, roleId, (values, initial) => {
+      taskWorker.setAgents(profiles, taskWorker.value(), { ...inherited, ...values })
+      if (!initial) saveDraft()
+    })
+    $('task-worker-settings').replaceChildren(taskRole.node, taskWorker.node)
   })
 }
 
@@ -727,6 +736,7 @@ function renderTask (task, items) {
     $('detail').replaceChildren(
       el('button', { class: 'plain', onclick: () => select(null) }, icon('chevron-left', 14), ' Running now'),
       el('h2', { tabindex: '-1', 'data-focus': `task-heading.${task.id}` }, `Task #${task.number} `, el('span', { class: `badge ${task.status}` }, task.status)),
+      ...[task.role && el('p', { class: 'role-stamp' }, task.role.name + ', version ' + task.role.version)].filter(Boolean),
       el('p', { class: 'instruction' }, task.instruction),
       el('p', {}, `${task.repository} · `, task.test_command
         ? ['test: ', el('code', {}, task.test_command)]
@@ -946,6 +956,7 @@ function historyView (task) {
         return el('details', { open },
           el('summary', {}, `Attempt ${generation}, ${agentName(attempt.agent)}: ${attempt.result?.status ?? attempt.state}` +
             (test ? ` · check exited ${test.exitCode}` : '')),
+          attempt.role && el('small', {}, attempt.role.name + ', version ' + attempt.role.version),
           launchDetails(el, attempt.launch),
           el('p', {}, el('small', {}, used
             ? `Tokens: ${used.totalTokens?.toLocaleString()} (input ${used.input ?? '?'}, cached ${used.cacheRead ?? '?'}, output ${used.output ?? '?'})`
@@ -1054,6 +1065,7 @@ async function showAccount () {
         account.hasPassword && field('Current password, needed to change email or password', 'profile-current',
           { type: 'password', autocomplete: 'current-password' }),
         el('button', {}, 'Save'))),
+    rolesPage({ el, api }, null, overview.projects),
     el('section', {},
       el('h2', {}, 'Sign-in methods'),
       el('ul', {},
@@ -1106,7 +1118,7 @@ $('open-account').addEventListener('click', () => open(view === 'account' ? 'wor
 const draftFields = ['repository', 'task-computer', 'task-labels', 'agent', 'instruction', 'investigate', 'test-command', 'base-ref', 'priority']
 function saveDraft () {
   const fields = Object.fromEntries(draftFields.map(id => [id, id === 'investigate' ? $(id).checked : $(id).value]))
-  panel.put('draft', { ...fields, settings: taskWorker?.value() })
+  panel.put('draft', { ...fields, roleId: taskRole?.value(), settings: taskWorker?.value() })
 }
 
 function restoreDraft () {
@@ -1168,7 +1180,7 @@ $('task-form').addEventListener('submit', async event => {
     agent: $('agent').value,
     priority: $('priority').value,
     routing: routingInput($('task-computer').value, $('task-labels').value),
-    settings: taskWorker?.value(),
+    roleId: taskRole?.value(), settings: taskWorker?.value(),
     ...($('investigate').checked ? { mode: 'investigate', testCommand: null } : {})
   }
   const signature = JSON.stringify(body)
@@ -1183,6 +1195,7 @@ $('task-form').addEventListener('submit', async event => {
       scope.put('draft', null)
       if (scope === panel) {
         $('instruction').value = ''
+        taskRole = null
         taskWorker = null
         taskWorkerAgent = ''
       }
