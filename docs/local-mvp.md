@@ -99,7 +99,7 @@ NightShift then:
 
 1. Creates a branch `nightshift/task-…` in a separate worktree at the current `HEAD` (or the base ref you give). Your checkout and uncommitted files stay as they are.
 2. Runs one Codex turn in that worktree. Commands Codex does not consider safe appear in the Cockpit with **Allow once** and **Decline**.
-3. Runs your test command in the Codex sandbox, without network access.
+3. Runs your test command in a sandbox, without network access: Seatbelt on macOS, and on Linux bubblewrap, a program of your system that NightShift never installs (`sudo apt install bubblewrap`). A test writes only in its task worktree and in a private temporary folder, and its network is off unless you allow it. A Linux computer that cannot make that sandbox (no bubblewrap, or a system that does not let a user make namespaces) refuses the test and says why: the task fails with "The test was not run", and nothing is run without isolation.
 4. Commits the result on the task branch and shows the changed files, diff, test output, exit status and branch.
 
 When a task has ended you can write a **follow-up**. It runs as a new attempt on the same branch, told about the previous failed check. **History** shows every instruction, attempt, answer and check result in order. You can search tasks and **Export the whole history** as JSON. A computer that is offline is named as such, and its task status is only the last one it confirmed.
@@ -152,8 +152,8 @@ This starts a throwaway PostgreSQL container and runs the protocol, migration an
 
 ## Limits of this stage
 
-- The menu bar app is built and verified on macOS only. Windows and Linux use the command line. Nothing starts the executor at login.
-- The sandbox restricts where Codex and tests can write. It does not hide the rest of your disk from reading. Use repositories and tasks you trust.
+- The menu bar app is built and verified on macOS only. Windows and Linux use the command line. `nightshift service install` starts the executor at login (macOS LaunchAgent, Linux user service with lingering, so that it also starts at boot). Computers shows the operating system of each computer; on Linux, call capture, noticing calls and dictation are marked unavailable, because they need macOS programs. Adding a recording file works on Linux.
+- The sandbox restricts where Codex and tests can write. It does not hide the rest of your disk from reading. Use repositories and tasks you trust. On Linux the sandbox of a test is bubblewrap (a new network, user, pid and mount namespace, the disk read-only, memory as the temporary folder); Codex's own sandbox is not used for tests there.
 - The installation is for one computer over loopback. Remote and plaintext access are refused.
 - Several service instances can share one database, which is tested locally. Deployment on Vercel is not part of this stage.
 - One task runs at a time.

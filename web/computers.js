@@ -142,7 +142,7 @@ function transcript (task, outputs) {
           add(d.type, `${mark}${d.text}${d.status === 'failed' ? '  (failed)' : ''}`, output)
         } else if (body.kind === 'said') add('mine', `› ${d.text}`)
         else if (body.kind === 'test_started') add('command', `$ ${d.command}`)
-        else if (body.kind === 'test_finished') add('who', `The check exited with code ${d.exitCode}`)
+        else if (body.kind === 'test_finished') add('who', d.refused ? 'The test was not run: this computer cannot isolate it' : `The check exited with code ${d.exitCode}`)
         else if (body.kind === 'approval_requested') {
           const asked = task.approvals.find(a => a.question === d.question)
           if (asked?.kind === 'question') {
@@ -494,15 +494,40 @@ function pairingPanel () {
     el('pre', {}, `npm run executor -- pair ${location.origin} ${pairing.code}\nnpm run executor -- start`))
 }
 
+const FEATURE_NAMES = { 'call-capture': 'Call capture', 'call-notice': 'Noticing calls', dictation: 'Dictation' }
+const SYSTEM_NAMES = { darwin: 'macOS', linux: 'Linux', win32: 'Windows' }
+const SANDBOX_NAMES = { seatbelt: 'Seatbelt', bubblewrap: 'bubblewrap', codex: 'Codex sandbox', none: 'Not available' }
+
+/**
+ * The operating system of the computer, and what it cannot do. What a system lacks is plain information, in the quiet colour
+ * of any other note: it is not a fault of the computer. The sandbox of the owner's tests is a warning only when it cannot be made,
+ * because the owner can fix that, and the words say how.
+ */
+function systemTiles (system, tile) {
+  if (!system) return []
+  const { el } = ui
+  const where = SYSTEM_NAMES[system.platform] ?? system.platform
+  const lacking = (system.unavailable ?? []).filter(f => FEATURE_NAMES[f.id])
+  const tiles = [tile('system', 'System', system.name || where, null, '',
+    [system.platform, system.arch, system.kernel && `kernel ${system.kernel}`].filter(Boolean).join(' · '),
+    ...lacking.map(f => el('div', { class: 'system-note', title: f.why }, `${FEATURE_NAMES[f.id]} – not available on ${where}`)))]
+  const box = system.sandbox
+  if (box) {
+    tiles.push(tile('sandbox', 'Test sandbox', SANDBOX_NAMES[box.kind] ?? SANDBOX_NAMES.none, null, box.ready ? '' : 'warn', box.why ?? '',
+      !box.ready && box.why && el('div', { class: 'system-note' }, box.why)))
+  }
+  return tiles
+}
+
 /** What the computer measures about itself. */
 function tiles (computer, here) {
   const { el, agentName } = ui
   const s = computer.stats ?? {}
   const fresh = s.at && Date.now() - new Date(s.at).getTime() < 3 * 60 * 1000 && computer.online
-  const tile = (name, label, value, fraction, level = '', title = '') => el('div', {
-    class: `tile ${level} ${name === 'tools' ? 'wide' : ''} ${fresh || name === 'agents' || name === 'tools' ? '' : 'stale'}`.trim(), title
-  }, el('small', {}, icon(name === 'tools' || name === 'agents' ? 'bot' : name, 13), label), el('strong', {}, value),
-  fraction != null && el('div', { class: 'meter' }, bar(fraction)))
+  const tile = (name, label, value, fraction, level = '', title = '', ...notes) => el('div', {
+    class: `tile ${level} ${name === 'tools' || name === 'system' ? 'wide' : ''} ${name === 'system' || name === 'sandbox' ? name : ''} ${fresh || name === 'agents' || name === 'tools' ? '' : 'stale'}`.replace(/\s+/g, ' ').trim(), title
+  }, el('small', {}, icon(name === 'tools' || name === 'agents' ? 'bot' : name === 'sandbox' ? 'shield' : name === 'system' ? 'monitor' : name, 13), label), el('strong', {}, value),
+  fraction != null && el('div', { class: 'meter' }, bar(fraction)), ...notes)
   const used = s.memory?.total ? 1 - s.memory.free / s.memory.total : null
   const diskFree = s.disk?.total ? s.disk.free / s.disk.total : null
   const counts = { working: 0, idle: 0, failed: 0 }
@@ -523,6 +548,7 @@ function tiles (computer, here) {
       diskFree < 0.05 || s.disk?.free < 5 * 2 ** 30 ? 'bad' : diskFree < 0.12 ? 'warn' : ''),
     tile('clock', 'Up', s.uptime != null ? lasting(s.uptime * 1000) : '–', null,
       '', [s.platform, s.node && `Node ${s.node}`, s.version && `NightShift ${s.version}`].filter(Boolean).join(' · ')),
+    ...systemTiles(s.system, tile),
     tile('agents', 'Agents', `${counts.working} ▶ · ${counts.idle} ◼ · ${counts.failed} ✕`, null, counts.failed ? 'warn' : ''),
     tile('tools', 'Tools', tools.length ? tools.map(a => `${agentName(a.id)} ${a.available ? '✓' : a.limited ? 'update' : '✕'}`).join(' · ') : '–', null,
       tools.some(a => !a.available) ? 'warn' : '', tools.map(a => `${agentName(a.id)}: ${a.available ? a.version ?? 'ready' : a.reason ?? a.limited ?? 'not ready'}`).join('\n')))

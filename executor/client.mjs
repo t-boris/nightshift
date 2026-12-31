@@ -7,6 +7,7 @@ import { repositoryAddress } from '../shared/address.mjs'
 import { blockReason, workerBlock } from '../shared/agents.mjs'
 import { processAnalysis } from './analysis.mjs'
 import { capabilities, computerLabels } from './capabilities.mjs'
+import { sandboxStatus } from './check.mjs'
 import { branchHead, git, gitAddress } from './git.mjs'
 import { syncCallFiles } from './callfiles.mjs'
 import { CallWatcher } from './callwatch.mjs'
@@ -18,6 +19,7 @@ import { takeSaid } from './live.mjs'
 import { describeFailure } from './outage.mjs'
 import { Journal, readJson, writeJson } from './state.mjs'
 import { measure } from './stats.mjs'
+import { describeSystem } from './system.mjs'
 import { addToWorkspace, destinationsOf, reconcile } from './workspace.mjs'
 
 const BATCH_EVENTS = 20
@@ -150,7 +152,7 @@ export class ExecutorClient {
 
   /** What this computer measures about itself, so the site can show it. A miss is not worth a message. */
   async #reportStats () {
-    const stats = { ...await measure(this.home), voice: speechReadiness(this.home) }
+    const stats = { ...await measure(this.home), voice: speechReadiness(this.home), system: describeSystem({ sandbox: await sandboxStatus() }) }
     await callService(this.pairing.site, '/api/executor/stats',
       { method: 'PUT', credential: this.pairing.credential, body: stats })
   }

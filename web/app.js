@@ -685,7 +685,7 @@ function eventLine ({ kind, body, disposition }) {
     approval_resolved: d.applied ? 'Decision delivered to the agent' : 'Decision or question was no longer valid',
     test_started: `Running: ${d.command}`,
     checkpoint: `Checkpoint ${d.commit?.slice(0, 10)}${d.pushed ? d.pushed.ok ? `, pushed to ${d.pushed.remote}` : `, push failed: ${d.pushed.error}` : ''}`,
-    test_finished: `Test exited with code ${d.exitCode}`,
+    test_finished: d.refused ? 'The test was not run: this computer cannot isolate it' : `Test exited with code ${d.exitCode}`,
     worktree_removed: 'The worktree was removed from the computer. The task branch is kept'
   }[kind] ?? kind
   return el('li', { class: disposition === 'stale' ? 'stale' : '' }, disposition === 'stale' ? `(late) ${text}` : text)

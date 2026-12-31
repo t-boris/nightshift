@@ -53,6 +53,34 @@ export async function reportAgents (pool, deviceId, input) {
 
 const count = (value, max) => Number.isFinite(value) && value >= 0 && value <= max ? Math.round(value) : null
 
+// What the site can show about a computer's system: the features it knows, and the sandboxes it knows.
+const FEATURES = ['call-capture', 'call-notice', 'dictation']
+const SANDBOXES = ['seatbelt', 'bubblewrap', 'codex', 'none']
+
+/** The system report of a computer, reduced to what Computers shows. A report that is not one is no report. */
+function systemOf (input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return null
+  const known = new Set()
+  const unavailable = (Array.isArray(input.unavailable) ? input.unavailable : [])
+    .filter(f => f && typeof f === 'object' && FEATURES.includes(f.id) && !known.has(f.id) && known.add(f.id))
+    .map(f => ({ id: f.id, why: short(f.why, 200) ?? '' }))
+  const box = input.sandbox
+  let sandbox = null
+  if (box && typeof box === 'object' && !Array.isArray(box)) {
+    const kind = SANDBOXES.includes(box.kind) ? box.kind : 'none'
+    const ready = kind !== 'none' && box.ready === true
+    sandbox = { kind, ready, ...(ready ? {} : { why: short(box.why, 300) ?? '' }) }
+  }
+  return {
+    name: short(input.name, 60) ?? 'Unknown system',
+    platform: typeof input.platform === 'string' && /^[a-z0-9]{1,20}$/.test(input.platform) ? input.platform : 'unknown',
+    arch: short(input.arch, 20),
+    kernel: short(input.kernel, 60),
+    unavailable,
+    sandbox
+  }
+}
+
 /** What a computer measures about itself. Only numbers and short names are kept. */
 export async function reportStats (pool, deviceId, input) {
   const stats = {
@@ -68,6 +96,8 @@ export async function reportStats (pool, deviceId, input) {
     revision: /^[0-9a-f]{7,40}$/.test(input?.revision ?? '') ? input.revision : null,
     // Whether this computer can turn speech into text, and if not, why.
     voice: { ready: input?.voice?.ready === true, ...(input?.voice?.ready === true ? {} : { why: short(input?.voice?.why, 200) }) },
+    // The operating system, what it cannot do, and the sandbox of the owner's tests (F79).
+    system: systemOf(input?.system),
     at: new Date().toISOString()
   }
   await pool.query('UPDATE device SET stats = $2 WHERE id = $1', [deviceId, JSON.stringify(stats)])

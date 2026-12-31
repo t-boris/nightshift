@@ -548,6 +548,10 @@ strong.code { font: 600 1.3rem var(--mono); letter-spacing: .15em; color: var(--
 .tile strong { display: block; margin: 3px 0 5px; font-size: 16px; font-weight: 600; white-space: nowrap; }
 .tile.wide { grid-column: span 2; }
 .tile.wide strong { font-size: 13px; white-space: normal; }
+.tile.sandbox { grid-column: span 2; }
+.tile.sandbox strong { font-size: 13px; white-space: normal; }
+.tile .system-note { margin-top: 3px; color: var(--dim); font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; }
+.tile.warn .system-note { color: var(--text); }
 .tile .meter { height: 4px; overflow: hidden; border-radius: 2px; background: var(--line); }
 .tile .meter i { display: block; height: 100%; background: var(--green); }
 .tile.warn .meter i { background: var(--yellow); }
