@@ -1,5 +1,6 @@
 // Repository routing uses only clones authorized by the task's starter.
 import { HttpError } from './errors.mjs'
+import { fundingBlock, limitReason } from './plan-limits.mjs'
 import { blockReason, workerBlock } from '../shared/agents.mjs'
 import { settingsForAgent } from './worker-settings.mjs'
 
@@ -67,8 +68,10 @@ export async function managerBlock (db, projectId, deviceId, agent, device) {
 
 function agentBlockOn (clone, task) {
   const skipped = []
+  const billing = clone.billing
+  const requiresPlan = task.plan_retry_subscription_id || limitReason(billing[task.agent])
   for (const candidate of [task.agent, ...(task.fallback_agents ?? [])]) {
-    const reason = agentReason({ ...clone, name: clone.device_name }, candidate, clone.destinations, task.worker_settings, task.role ?? task.agent_role)
+    const reason = fundingBlock(clone, billing[candidate], requiresPlan) ?? agentReason({ ...clone, name: clone.device_name }, candidate, clone.destinations, task.worker_settings, task.role ?? task.agent_role)
     if (!reason) return null
     skipped.push(reason)
   }
@@ -90,7 +93,11 @@ export async function automaticWaits (db, accountId, tasks) {
     ? await db.query(
       `SELECT r.id AS clone_id, r.project_repository_id, r.head_commit, r.destinations,
          d.id AS device_id, d.name AS device_name, d.labels, d.paused, d.accepting_work,
-         d.slots, d.hours_from, d.hours_to, d.hours_zone, d.agents, d.allowed_agents,
+         d.slots, d.hours_from, d.hours_to, d.hours_zone, d.agents, d.allowed_agents, d.stats,
+         (SELECT coalesce(jsonb_object_agg(b.agent, jsonb_build_object('method', b.method, 'name', s.name,
+                    'plan_limit_at', s.plan_limit_at, 'plan_reset_at', s.plan_reset_at, 'removed_at', s.removed_at)), '{}'::jsonb)
+            FROM device_agent_billing b LEFT JOIN subscription s ON s.id = b.subscription_id
+            WHERE b.device_id = d.id) AS billing,
          coalesce(d.connected_until > now(), false) AS online,
          CASE
            WHEN d.hours_from IS NULL THEN true
@@ -151,7 +158,11 @@ export async function automaticWaits (db, accountId, tasks) {
       else if (!agentBlocks.has(clone.device_id)) agentBlocks.set(clone.device_id, blocked)
     }
     if (!eligible.length) {
-      const note = [...agentBlocks.values()].join('; ')
+      const notes = [...agentBlocks.values()]
+      if (task.status_reason?.startsWith('Plan limit for ') && !notes.some(note => note.includes(task.status_reason))) {
+        notes.unshift(task.status_reason)
+      }
+      const note = notes.join('; ')
       reasons.set(task.id, pool.some(c => !c.online) ? `${note} (other clones are offline)` : note)
       continue
     }

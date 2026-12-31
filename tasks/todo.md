@@ -1675,3 +1675,12 @@ PR #86 merged at `859d513`. The complete Node 22 macOS suite passed with 387 tes
 - A one-day policy expired a fixture event dated two days earlier. The task kept its successful result, actual change diff and a nonzero cost. The same controls removed the output on demand. Resending the original and conflicting event did not restore the text.
 - The MarkView browser opened the preview, saved the one-day setting and exercised deletion. The preview displayed the removal marker and fit the viewport.
 - The Node 22 suite for redaction, access, protocol and roles passed 53 of 53. The additional priced-attempt check passed with the four focused privacy tests. Logs are under `~/nightshift-p2-stage1/evidence/F87/`.
+
+PR #87 merged at `10c730b`. MarkView records F87 as Done with all four acceptance criteria checked.
+
+### P2.10 · F83 · Subscription limits verification
+
+- A Codex protocol fixture reported a timed limit. The same plan binding held tasks on two computers, the owner got one inbox notice, and a task went to a Claude plan with the reason recorded. A Claude API-key binding was refused as an automatic fallback.
+- When the simulated reset passed, the existing task resumed once on its plan. A separate API attempt had a measured cost and contributed nothing to the subscription's allocation. A Claude fixture reported a limit with an unknown reset time.
+- Node 22 passed 46 targeted and regression tests. Additional checks on the integrated F87 revision covered plan limits and output privacy. The MarkView browser exercised payment assignment and limit clearing in the preview. Logs are under `~/nightshift-p2-stage1/evidence/F83/`.
+- REQ-001 criteria 1–4 are checked. Criterion 5 stays open for real, authenticated provider signals. This verification called no inference provider.

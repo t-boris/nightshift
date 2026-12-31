@@ -3,13 +3,15 @@ const show = (title, body, tag, address) => self.registration.showNotification(t
 
 async function announce () {
   const response = await fetch('/api/questions', { credentials: 'same-origin' }).catch(() => null)
-  const { questions: asked = [], gates = [], calls = [] } = response?.ok ? await response.json() : {}
+  const { questions: asked = [], gates = [], calls = [], limits = [] } = response?.ok ? await response.json() : {}
   // What a project manager has is not the owner's yet.
   const questions = asked.filter(q => !q.routed_to)
   const all = [
     ...questions.map(q => [q.mode === 'concierge' ? `The concierge of ${q.computer} needs you` : `Task #${q.task_number} needs you`,
       (q.kind === 'question' ? q.detail.questions[0]?.question : q.detail.command ?? q.detail.files?.join(', ')) ?? '', q.id, q.address]),
     ...calls.map(c => [`A call is on at ${c.computer}`, `${c.apps.join(', ')} uses the microphone. Record it?`, c.id, c.address]),
+    ...limits.map(limit => [`Plan limit reached on ${limit.name}`,
+      limit.reset_at ? `Resets ${new Date(limit.reset_at).toLocaleString()}` : 'Reset time unknown', limit.id, limit.address]),
     ...gates.map(g => [`Workflow run ${g.run_number} waits for your approval`, g.item, `${g.run_id}.${g.step_id}`, g.address])
   ]
   // A push must show something, even when the item was answered meanwhile.

@@ -79,7 +79,7 @@ const summaryOf = q => q.kind === 'question'
   ? q.detail.questions[0]?.question ?? 'A question'
   : q.detail.command ?? q.detail.files?.join(', ') ?? 'A change of files'
 
-function entries ({ questions, gates, calls = [] }) {
+function entries ({ questions, gates, calls = [], limits = [] }) {
   const { el } = ui
   return [
     ...questions.map(q => {
@@ -101,6 +101,17 @@ function entries ({ questions, gates, calls = [] }) {
       body: `${c.apps.join(', ')} uses the microphone. Record it?`,
       build: () => callCard(c)
     })),
+    ...limits.map(limit => {
+      const title = `Plan limit reached on ${limit.name}`
+      const body = limit.reset_at ? `Resets ${new Date(limit.reset_at).toLocaleString()}` : 'Reset time unknown'
+      return {
+        id: limit.id, address: limit.address, sig: JSON.stringify([title, body]), title, body,
+        build: () => el('div', { class: 'waiting-item' }, el('div', { class: 'approval' },
+          el('h3', {}, title),
+          el('p', {}, body),
+          el('button', { class: 'plain', onclick: () => ui.navigate(limit.address) }, `Open task #${limit.task_number}`)))
+      }
+    }),
     ...gates.map(g => ({
       id: `${g.run_id}.${g.step_id}`, address: g.address, sig: JSON.stringify([g.item, g.step_id]),
       title: `Workflow run ${g.run_number} waits for your approval`,

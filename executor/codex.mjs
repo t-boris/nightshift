@@ -18,10 +18,10 @@ export class CodexAppServer {
    * @param {Function} options.onRequest       (id, method, params), a request initiated by Codex
    * @param {Function} options.onExit          (reason)
    */
-  constructor ({ cwd, onNotification = () => {}, onRequest, onExit = () => {} }) {
+  constructor ({ cwd, args = [], env = process.env, onNotification = () => {}, onRequest, onExit = () => {} }) {
     const binary = process.env.NIGHTSHIFT_CODEX_BIN || 'codex'
-    this.#child = spawn(binary, ['app-server', '--listen', 'stdio://'], {
-      cwd, env: process.env, stdio: ['pipe', 'pipe', 'pipe']
+    this.#child = spawn(binary, [...args, 'app-server', '--listen', 'stdio://'], {
+      cwd, env, stdio: ['pipe', 'pipe', 'pipe']
     })
     // stderr stays on this computer and is only quoted if the process fails.
     this.#child.stderr.on('data', chunk => { this.#stderr = (this.#stderr + chunk).slice(-2000) })

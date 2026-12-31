@@ -100,6 +100,7 @@ export async function reportStats (pool, deviceId, input) {
     // The operating system, what it cannot do, and the sandbox of the owner's tests (F79).
     system: systemOf(input?.system),
     outputRedaction: input?.outputRedaction === true,
+    billingControl: input?.billingControl === true,
     ...(input?.workspace === null || isWorkingFolderPath(input?.workspace) ? { workspace: input.workspace } : {}),
     at: new Date().toISOString()
   }

@@ -5,6 +5,7 @@ import { multiWorkerFields, workerAgents } from './worker-settings.js'
 import { icon } from './icons.js'
 import * as projects from './projects.js'
 import * as work from './work.js'
+import { activePlanLimit } from './spend.js'
 
 let ui
 const $ = id => document.getElementById(id)
@@ -422,12 +423,15 @@ async function loadBudgets () {
 
 const changed = promise => promise.finally(() => { budgets.at = 0 })
 
-const costs = { projectId: null, at: 0, totals: [] }
+const costs = { projectId: null, at: 0, totals: [], plans: [] }
 
 async function loadCosts (project) {
   if (costs.projectId === project.id && Date.now() - costs.at < BUDGET_MS) return
-  const { totals } = await ui.api(`/api/usage?${new URLSearchParams({ project: project.id, group: 'project' })}`)
-  Object.assign(costs, { projectId: project.id, at: Date.now(), totals })
+  const [{ totals }, { plans }] = await Promise.all([
+    ui.api(`/api/usage?${new URLSearchParams({ project: project.id, group: 'project' })}`),
+    ui.api(`/api/projects/${project.id}/subscription-limits`)
+  ])
+  Object.assign(costs, { projectId: project.id, at: Date.now(), totals, plans })
 }
 
 const tokens = value => value === null || value === undefined ? 'unknown' : value.toLocaleString()
@@ -448,6 +452,17 @@ function spendCard (project) {
       el('tr', { class: 'total' }, cells(['All', sum('attempts'), dollars(priced.length ? priced.reduce((total, t) => total + t.usd, 0) : null), tokens(sum('totalTokens')), runTime(sum('seconds'))])))
       : el('p', { class: 'hint' }, 'Nothing has been spent on this project yet.'),
     el('p', { class: 'hint' }, 'A total counts only attempts that reported a reading. The costs of every project together are under Usage at the top of the site.'))
+}
+
+function subscriptionsCard (project) {
+  const { el } = ui
+  const rows = costs.projectId === project.id ? costs.plans : []
+  if (!rows.length) return null
+  return el('section', { class: 'ws-card' }, el('h3', {}, 'Subscriptions'),
+    el('ul', { class: 'ws-list' }, rows.map(plan => el('li', {},
+      el('div', { class: 'g' }, el('b', {}, plan.name),
+        el('small', {}, `${ui.agentName(plan.agent)} on ${plan.computer}`)),
+      el('small', {}, activePlanLimit(plan) ?? 'No active plan limit reported')))))
 }
 
 function limitsCard (project) {
@@ -571,7 +586,7 @@ function settingsPage (project, summary, overview) {
   if (state.section === 'roles') return [tabs, rolesPage(ui, project.id, overview.projects)]
   if (state.section === 'repositories') return [tabs, ...repositoriesSection(project, summary, overview)]
   if (state.section === 'computers') return [tabs, ...computersSection(project, summary, overview)]
-  if (state.section === 'costs') return [tabs, spendCard(project), limitsCard(project)]
+  if (state.section === 'costs') return [tabs, spendCard(project), subscriptionsCard(project), limitsCard(project)]
   const armed = state.deleting === project.id
   const name = el('input', { value: project.name, maxlength: 80, 'aria-label': 'Project name', 'data-keep': `name-${project.id}` })
   name.addEventListener('change', () => name.value.trim() && act(() => patch(project.id, { name: name.value })))

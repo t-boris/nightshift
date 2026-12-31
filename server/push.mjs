@@ -86,9 +86,15 @@ export async function announce (pool) {
       UPDATE run_step s SET announced_at = now() FROM run r
       WHERE s.run_id = r.id AND s.current AND s.status = 'waiting' AND s.announced_at IS NULL
       RETURNING r.account_id
+    ), plan_limited AS (
+      UPDATE plan_limit_notice n SET announced_at = now() FROM subscription s
+      WHERE n.subscription_id = s.id AND n.announced_at IS NULL AND s.removed_at IS NULL
+        AND s.plan_limit_at = n.observed_at AND (s.plan_reset_at IS NULL OR s.plan_reset_at > now())
+      RETURNING n.account_id
     )
     SELECT endpoint FROM push_subscription
-    WHERE account_id IN (SELECT account_id FROM asked UNION SELECT account_id FROM gates UNION SELECT account_id FROM noticed)`)
+    WHERE account_id IN (SELECT account_id FROM asked UNION SELECT account_id FROM gates UNION
+      SELECT account_id FROM noticed UNION SELECT account_id FROM plan_limited)`)
   if (!rows.length) return
   const key = await keys(pool)
   await Promise.all(rows.map(async ({ endpoint }) => {

@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Subscription limits · NightShift</title>
+<style>
+  :root { color-scheme: light dark; --panel: light-dark(#fff,#1b232c); --line: light-dark(#d1dbe6,#3b4a5b); }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: light-dark(#f5f7fb,#10151b); color: light-dark(#172432,#e5edf7); font: 15px/1.55 system-ui, sans-serif; }
+  main { max-width: 720px; margin: auto; padding: clamp(20px,6vw,40px); }
+  h1 { margin: 0 0 12px; line-height: 1.2; }
+  h2 { margin-top: 0; }
+  section { padding: 20px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); margin: 16px 0; }
+  form { display: grid; gap: 10px; }
+  select, button { font: inherit; padding: 8px 11px; min-height: 44px; color: inherit; border: 1px solid var(--line); border-radius: 7px; }
+  select, button { background: var(--panel); }
+  label { display: grid; gap: 4px; }
+  button { justify-self: start; cursor: pointer; font-weight: 600; }
+  .notice { border-inline-start: 3px solid light-dark(#8b5404,#f6bc5e); padding-inline-start: 10px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Subscriptions</h1>
+  <section>
+    <h2>ChatGPT Pro</h2>
+    <p class="notice" id="limit">Plan limit reached. Resets at 14:00</p>
+    <button id="clear" type="button">Clear plan limit</button>
+  </section>
+  <section>
+    <h2>Agent payment on each computer</h2>
+    <form>
+      <label>Codex on Build Linux
+        <select id="payment">
+          <option>ChatGPT Pro</option>
+          <option>API key</option>
+          <option>Unassigned</option>
+        </select>
+      </label>
+      <button type="submit">Save</button>
+      <output id="saved" aria-live="polite"></output>
+    </form>
+  </section>
+  <section>
+    <h2>Queue</h2>
+    <p><strong>Task #28</strong> <span id="status">Waiting for ChatGPT Pro to reset</span></p>
+    <p><strong>Task #29</strong> Running on Claude Code. Codex reached the ChatGPT Pro limit.</p>
+  </section>
+</main>
+<script>
+  document.querySelector('form').addEventListener('submit', event => {
+    event.preventDefault()
+    document.querySelector('#saved').textContent = 'Saved ' + document.querySelector('#payment').value
+  })
+  document.querySelector('#clear').addEventListener('click', event => {
+    event.target.disabled = true
+    document.querySelector('#limit').textContent = 'No active plan limit reported'
+    document.querySelector('#status').textContent = 'Ready to run on Codex'
+  })
+</script>
+</body>
+</html>

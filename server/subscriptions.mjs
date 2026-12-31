@@ -60,10 +60,10 @@ export async function correct (pool, accountId, id, requestKey, input = {}) {
 export async function statement (pool, accountId, period) {
   const month = PERIOD.test(period ?? '') ? period : new Date().toISOString().slice(0, 7)
   const { rows: subscriptions } = await pool.query(
-    `SELECT id, name, provider, monthly_usd::float FROM subscription
+    `SELECT id, name, provider, monthly_usd::float, plan_limit_at, plan_reset_at FROM subscription
      WHERE account_id = $1 AND removed_at IS NULL ORDER BY created_at`, [accountId])
   const { rows: attempts } = await pool.query(
-    `SELECT a.cost, a.agent, t.number AS task, r.name AS project FROM attempt a JOIN task t ON t.id = a.task_id
+    `SELECT a.cost, a.agent, a.billing_method, a.subscription_id, t.number AS task, r.name AS project FROM attempt a JOIN task t ON t.id = a.task_id
      JOIN repository r ON r.id = t.repository_id
      WHERE t.account_id = $1 AND a.cost IS NOT NULL AND to_char(a.created_at AT TIME ZONE 'UTC', 'YYYY-MM') = $2`,
     [accountId, month])
@@ -79,8 +79,10 @@ export async function statement (pool, accountId, period) {
     const attributable = subscription.monthly_usd * (1 - outsidePercent / 100)
     const weights = new Map()
     for (const attempt of attempts) {
-      const usd = attempt.cost.lines.filter(l => l.rate.provider === subscription.provider)
-        .length ? attempt.cost.usd : null
+      if (attempt.billing_method === 'api') continue
+      const belongs = attempt.billing_method === 'plan' ? attempt.subscription_id === subscription.id
+        : attempt.cost.lines.some(line => line.rate.provider === subscription.provider)
+      const usd = belongs ? attempt.cost.usd : null
       if (usd > 0) weights.set(attempt.project, (weights.get(attempt.project) ?? 0) + usd)
     }
     const sum = [...weights.values()].reduce((a, b) => a + b, 0)
@@ -95,5 +97,12 @@ export async function statement (pool, accountId, period) {
       history
     })
   }
-  return { period: month, subscriptions: result, unpriced }
+  const { rows: billingDevices } = await pool.query(
+    `SELECT d.id, d.name, d.agents, coalesce(d.stats->>'billingControl' = 'true', false) AS billing_control,
+            coalesce(jsonb_object_agg(b.agent, jsonb_build_object('method', b.method, 'subscriptionId', b.subscription_id))
+              FILTER (WHERE b.agent IS NOT NULL), '{}'::jsonb) AS bindings
+       FROM device d LEFT JOIN device_agent_billing b ON b.device_id = d.id
+       WHERE d.account_id = $1 AND d.revoked_at IS NULL
+       GROUP BY d.id ORDER BY d.name, d.id`, [accountId])
+  return { period: month, subscriptions: result, unpriced, billingDevices }
 }

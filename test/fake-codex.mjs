@@ -47,6 +47,14 @@ function turn (turnId, text, skills = []) {
     return
   }
   if (text.startsWith('crash')) return process.exit(7)
+  const limitMarker = process.env.NIGHTSHIFT_FAKE_CODEX_LIMIT_MARKER
+  if (text.startsWith('limit plan') && limitMarker && !existsSync(limitMarker)) {
+    writeFileSync(limitMarker, '')
+    const resetsAt = Math.ceil(Date.now() / 1000) + 3600
+    notify('account/rateLimits/updated', { rateLimits: { primary: { usedPercent: 100, resetsAt } } })
+    return notify('turn/completed', { threadId, turn: { id: turnId, status: 'failed',
+      error: { message: 'Ongoing plan window has been exhausted', codexErrorInfo: 'usageLimitExceeded' } } })
+  }
   // `[usage N]` reports N input tokens, so that estimates and limits can be checked.
   const counted = Number(/\[usage (\d+)\]/.exec(text)?.[1])
   if (counted) {
@@ -117,6 +125,7 @@ createInterface({ input: process.stdin }).on('line', line => {
     return
   }
   if (method === 'initialize') send({ id, result: {} })
+  else if (method === 'account/read') send({ id, result: { account: { type: process.argv.includes('-c') ? 'chatgpt' : 'apiKey' } } })
   else if (method === 'skills/list') send({ id, result: { data: [{ cwd: params.cwds?.[0], errors: [], skills: [
     { name: 'fake:docs', description: 'Read documents', path: '/nowhere/docs/SKILL.md', enabled: true, scope: 'user' },
     { name: 'fake:off', description: 'Switched off', path: '/nowhere/off/SKILL.md', enabled: false, scope: 'user' }] }] } })

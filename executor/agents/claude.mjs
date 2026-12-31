@@ -4,10 +4,12 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { jsonLines } from './process.mjs'
+import { claudePlanLimit } from './plan-limits.mjs'
 
 // No web access, no sub-agents and no scheduling: only reading, editing and shell inside the worktree.
 const TOOLS = 'Bash,Read,Edit,Write,Glob,Grep,NotebookEdit,AskUserQuestion'
 // Variables of a surrounding Claude Code session must not leak into the task's session.
+const METERED_AUTH = /^(ANTHROPIC_(API_KEY|AUTH_TOKEN|BASE_URL)|CLAUDE_CODE_USE_(BEDROCK|VERTEX|FOUNDRY))$/
 const SESSION_VARIABLES = /^(CLAUDECODE$|CLAUDE_CODE_(ENTRYPOINT|SSE_PORT|SESSION|CHILD|MESSAGING|BRIDGE|EXECPATH))/
 
 export function claudeBinary () { return process.env.NIGHTSHIFT_CLAUDE_BIN || 'claude' }
@@ -62,19 +64,20 @@ const usageOf = result => result?.usage && {
 // How much Claude Code may do without the owner. Its questions reach the owner in every mode.
 const PERMISSIONS = { ask: 'default', auto: 'auto', full: 'bypassPermissions' }
 
-export function createSession ({ cwd, resume, systemPrompt, model, permission = 'ask', plugin, skillNames = [], hooks }) {
+export function createSession ({ cwd, resume, systemPrompt, model, permission = 'ask', plugin, skillNames = [], billingMethod, hooks }) {
   let child
   let session = resume ?? null
   let summary = ''
   let cancelled = false
   let resolveRun
   let result = null
+  let planLimit = null
   const commands = new Map()
   const unheard = new Set()
   const user = content => child.write({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null, session_id: '' })
 
   const finish = outcome => {
-    resolveRun?.({ ...outcome, session, usage: usageOf(result), summary })
+    resolveRun?.({ ...outcome, session, usage: usageOf(result), summary, planLimit: outcome.status === 'failed' ? planLimit : null })
     resolveRun = null
   }
 
@@ -115,6 +118,7 @@ export function createSession ({ cwd, resume, systemPrompt, model, permission = 
 
   function message (m) {
     if (m.type === 'control_request' && m.request?.subtype === 'can_use_tool') return decide(m)
+    if (billingMethod === 'plan' && m.type === 'rate_limit_event') planLimit = claudePlanLimit(m)
     if (m.type === 'system' && m.subtype === 'init') {
       session = m.session_id
       const reportedModel = typeof m.model === 'string' && m.model ? m.model : null
@@ -182,9 +186,13 @@ export function createSession ({ cwd, resume, systemPrompt, model, permission = 
 
   return {
     run (prompt) {
+      if (billingMethod === 'api' && !process.env.ANTHROPIC_API_KEY) {
+        return Promise.resolve({ status: 'failed', reason: 'Set ANTHROPIC_API_KEY for the executor on this computer' })
+      }
       return new Promise(resolve => {
         resolveRun = resolve
-        const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !SESSION_VARIABLES.test(name)))
+        const env = Object.fromEntries(Object.entries(process.env).filter(([name]) =>
+          !SESSION_VARIABLES.test(name) && (billingMethod !== 'plan' || !METERED_AUTH.test(name))))
         const rules = systemPrompt ? privatePrompt(systemPrompt) : null
         child = jsonLines(claudeBinary(), [
           '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
