@@ -57,12 +57,14 @@ async function dispatchOne (pool, deviceId, leaseSeconds) {
       if (found) next.call = { id: found.id, title: found.title, folder: found.project_id ? folderOfProject({ id: found.project_id, name: found.project }) : null }
     }
     const { rows: [privacy] } = ruleProject
-      ? await db.query('SELECT output_policy FROM project WHERE id = $1 AND account_id = $2', [ruleProject, task.account_id])
+      ? await db.query(
+        `SELECT output_policy FROM project p WHERE p.id = $1 AND (p.account_id = $2 OR EXISTS
+           (SELECT 1 FROM project_member m WHERE m.project_id = p.id AND m.account_id = $2))`, [ruleProject, task.account_id])
       : { rows: [] }
     if (privacy?.output_policy?.secretFiles?.length && device.stats?.outputRedaction !== true) return false
-    await db.query(`INSERT INTO attempt (id, task_id, device_id, generation, lease_expires_at, agent, mode, reason, repository_id, agent_role, rule_project_id, billing_method, subscription_id)
-      VALUES ($1,$2,$3,$4, now() + make_interval(secs => $5), $6, $7, $8, $9, $10, (SELECT id FROM project WHERE id = $11), $12, $13)`,
-    [attemptId, task.id, deviceId, generation, leaseSeconds, agent, next.mode, why, task.clone_id, task.agent_role, ruleProject, billing?.method ?? null, billing?.subscription_id ?? null])
+    await db.query(`INSERT INTO attempt (id, task_id, device_id, generation, lease_expires_at, agent, mode, reason, repository_id, agent_role, rule_project_id, billing_method, subscription_id, output_redacted)
+      VALUES ($1,$2,$3,$4, now() + make_interval(secs => $5), $6, $7, $8, $9, $10, (SELECT id FROM project WHERE id = $11), $12, $13, $14)`,
+    [attemptId, task.id, deviceId, generation, leaseSeconds, agent, next.mode, why, task.clone_id, task.agent_role, ruleProject, billing?.method ?? null, billing?.subscription_id ?? null, device.stats?.outputRedaction === true])
     await recordHolds(db, task, attemptId)
     await db.query(`UPDATE task SET status = 'assigned', status_reason = NULL, generation = $2, repository_id = $3, updated_at = now()
       WHERE id = $1`, [task.id, generation, task.clone_id])

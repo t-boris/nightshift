@@ -49,7 +49,8 @@ export async function memberUsage (pool, accountId, projectId) {
 export async function sharedTasks (pool, accountId, projectId) {
   const { rows } = await pool.query(
     `SELECT t.id, t.number, t.instruction, t.status, t.created_at, a.name AS author,
-            attempt.result->>'summary' AS summary, attempt.result->>'headCommit' AS revision
+            CASE WHEN attempt.output_redacted THEN attempt.result->>'summary' END AS summary,
+            attempt.result->>'headCommit' AS revision
      FROM project p JOIN task t ON t.shared_project_id = p.id
      JOIN account a ON a.id = coalesce(t.author_account, t.account_id)
      LEFT JOIN attempt ON attempt.task_id = t.id AND attempt.generation = t.generation

@@ -17,6 +17,8 @@ CREATE TABLE project_invitation (
 
 CREATE INDEX project_invitation_by_project ON project_invitation (project_id, created_by);
 
+ALTER TABLE attempt ADD COLUMN output_redacted boolean NOT NULL DEFAULT false;
+
 ALTER TABLE task ADD COLUMN shared_project_id text REFERENCES project(id) ON DELETE SET NULL;
 CREATE INDEX task_shared_project ON task (shared_project_id, created_at DESC) WHERE shared_project_id IS NOT NULL;
 

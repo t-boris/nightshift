@@ -289,7 +289,9 @@ export async function insertTask (db, accountId, requestKey, input, by = person(
        SELECT r.id, coalesce($19, r.project_repository_id) AS logical FROM repository r
        JOIN device d ON d.id = r.device_id WHERE r.id = $4 AND d.account_id = $8
        UNION ALL
-       SELECT NULL::text, p.id FROM project_repository p WHERE p.id = $4 AND p.account_id = $8
+       SELECT NULL::text, p.id FROM project_repository p WHERE p.id = $4
+         AND (p.account_id = $8 OR EXISTS
+           (SELECT 1 FROM project_member m WHERE m.project_id = p.project_id AND m.account_id = $8))
      ) anchor
      CROSS JOIN LATERAL (
        SELECT r.id, r.project_id FROM repository r JOIN device d ON d.id = r.device_id
@@ -773,7 +775,9 @@ export async function overview (pool, accountId) {
                 WHERE t.account_id = $1 AND t.mode <> 'decision' AND d.revoked_at IS NULL AND NOT (t.data @> '{"dismissed": true}')
                 ORDER BY (t.status IN ('assigned','running','cancelling','waiting')) DESC, t.updated_at DESC LIMIT 60`, [accountId]),
     pool.query(`SELECT id, name, project_id, git_address FROM project_repository
-                  WHERE account_id = $1 AND EXISTS (SELECT 1 FROM repository r WHERE r.project_repository_id = project_repository.id)
+                  WHERE (account_id = $1 OR EXISTS
+                    (SELECT 1 FROM project_member m WHERE m.project_id = project_repository.project_id AND m.account_id = $1))
+                    AND EXISTS (SELECT 1 FROM repository r WHERE r.project_repository_id = project_repository.id AND r.removed_at IS NULL)
                   ORDER BY name, id`, [accountId])
   ])
   const STALE_OFFLINE = /^(Paused on the (site|computer)|Outside working hours |Waiting for a free slot )/

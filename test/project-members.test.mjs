@@ -96,6 +96,9 @@ test('a member attaches their clone, runs a task there and shares the named resu
     'SELECT project_repository_id FROM repository WHERE id = ANY($1)', [installations.map(i => i.repository)])
   assert.equal(new Set(repositories.rows.map(r => r.project_repository_id)).size, 1)
   const [{ repository: own }, { repository: their, executor }] = installations
+  const logicalId = repositories.rows[0].project_repository_id
+  const guestOverview = await withCookie(guest, 'overview')
+  assert.ok(guestOverview.body.projectRepositories.some(r => r.id === logicalId && r.project_id === shared))
   assert.equal((await withCookie(guest, `repositories/${own}/project`, 'PUT', { projectId: shared })).status, 404)
   executor.start()
   const submitted = await service.submit('task-from-project-member', {
@@ -105,7 +108,7 @@ test('a member attaches their clone, runs a task there and shares the named resu
   assert.equal(submitted.status, 404)
   const task = await service.call('/api/tasks', {
     cookie: guest, method: 'POST', headers: { 'idempotency-key': 'task-from-project-member' },
-    body: { repositoryId: their, instruction: 'amend the shared project fixture', testCommand: 'true' }
+    body: { repositoryId: logicalId, instruction: 'amend the shared project fixture', testCommand: 'true' }
   })
   assert.equal(task.status, 201, JSON.stringify(task.body))
   const result = await until(async () => {

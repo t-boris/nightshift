@@ -388,7 +388,7 @@ export async function createApp ({
       return json(response, 200, {})
     }),
     route('POST', '/api/tasks', {
-      json: true, body: { repositoryId: 'repository', roleId: 'role', 'routing.device': 'device' },
+      action: 'member', json: true, body: { repositoryId: 'repository', roleId: 'role', 'routing.device': 'device' },
       fields: ['instruction', 'testCommand', 'baseRef', 'agent', 'mode', 'priority', 'fallbackAgents', 'routing.computer', 'routing.labels', 'settings.model', 'settings.permission', 'settings.skills', 'settings.agents']
     }, async ({ response, account, key, body }) => {
       const result = await tasks.submitTask(pool, account, key, body, activity.person(account))

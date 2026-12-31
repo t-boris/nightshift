@@ -59,6 +59,12 @@ const OWNERS = {
 const MEMBER_PROJECTS = `SELECT p.id, $2::text AS account_id FROM project p WHERE p.id = ANY($1)
   AND (p.account_id = $2 OR EXISTS (SELECT 1 FROM project_member m WHERE m.project_id = p.id AND m.account_id = $2))`
 
+const MEMBER_REPOSITORIES = `SELECT r.id FROM repository r JOIN device d ON d.id = r.device_id
+  WHERE r.id = ANY($1) AND d.account_id = $2
+  UNION ALL SELECT r.id FROM project_repository r WHERE r.id = ANY($1)
+    AND (r.account_id = $2 OR EXISTS
+      (SELECT 1 FROM project_member m WHERE m.project_id = r.project_id AND m.account_id = $2))`
+
 const ON_COMPUTER = {
   repository: `SELECT r.id, d.account_id FROM repository r JOIN device d ON d.id = r.device_id
     WHERE r.id = ANY($1) AND r.device_id = $2 AND r.removed_at IS NULL AND r.kind = 'git' AND d.revoked_at IS NULL`,
@@ -79,15 +85,15 @@ export const refusal = kind => kind === 'pairRequest'
  * Whether `who` may `action` every one of the things of `kind` with these ids. `who` is `{ account }` for a person who
  * signed in, or `{ account, device }` for a computer that acts for its owner. Ownership decides actions today.
  * - `claim`: creating or updating an owned binding (e.g. a push subscription endpoint): unclaimed or caller's own.
- * - `member`: project membership grants access to the named project. Other resource kinds still use ownership.
+ * - `member`: project membership grants access to the named project and its logical repositories.
  * - `history`: reading the activity of an object, including one the caller later deleted (project, voice session).
  */
 export async function may (db, who, action, kind, ids) {
   if (!ACTIONS.includes(action)) throw new Error(`Unknown action ${action}`)
   const wanted = [...new Set(ids)]
   if (!wanted.length) return true
-  if (!who.device && action === 'member' && kind === 'project') {
-    const { rowCount } = await db.query(MEMBER_PROJECTS, [wanted, who.account])
+  if (!who.device && action === 'member' && ['project', 'repository'].includes(kind)) {
+    const { rowCount } = await db.query(kind === 'project' ? MEMBER_PROJECTS : MEMBER_REPOSITORIES, [wanted, who.account])
     return rowCount === wanted.length
   }
   const query = who.device
