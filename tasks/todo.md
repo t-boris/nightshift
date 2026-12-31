@@ -1703,3 +1703,9 @@ PR #90 merged at `47598db`. MarkView records the Stage 2 membership card as Done
 - Production reported `3eb14ae` and ready. Cockpit remains paused at step 25 of 43 and its production confirmation is false. Production promotion and the installed Mac executor update remain pending.
 - F79 requires an authenticated Linux agent turn and a native reboot. F83 requires an observed authenticated provider limit. The local protocol fixtures and container restart did not exercise those checks.
 - Logs are under `~/nightshift-p2-stage1/evidence/release-264e7d3/`.
+
+### P2.12 · F06 · Shared permissions in progress
+
+- Project members can change the default workflow, stop a teammate's task or workflow run and answer a workflow gate. Project activity records their name. Direct requests to raise the slots of another person's computer or start a Full-access task there were refused.
+- Node 22 passed 40 focused and integrated checks. A live MarkView browser session changed the workflow as a test member and showed that member as the actor. Evidence is under `~/nightshift-p2-stage1/evidence/F06/`.
+- The remaining F06 acceptance covers shared agent interactions, device rules and owner control on an actual loan. The card remains In Progress and its work is held for review.
