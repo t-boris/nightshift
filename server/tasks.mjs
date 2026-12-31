@@ -5,7 +5,7 @@ import { computer, person, record } from './activity.mjs'
 import { HttpError } from './errors.mjs'
 import { assessRisk } from './risk.mjs'
 import { lockDevice, PRIORITIES } from './scheduler.mjs'
-import { automaticWait, moveOptions, routingOf } from './routing.mjs'
+import { automaticWait, automaticWaits, moveOptions, routingOf } from './routing.mjs'
 import { conciergeMode } from './agents.mjs'
 
 const text = (value, name, max) => {
@@ -232,7 +232,7 @@ export async function insertTask (db, accountId, requestKey, input, by = person(
        WHERE r.removed_at IS NULL AND d.revoked_at IS NULL AND d.account_id = $8
          AND (r.kind = 'concierge') = ($16::boolean)
          AND ($22::text IS NULL OR d.id = $22)
-         AND CASE WHEN $20::text IS NULL AND anchor.id IS NOT NULL THEN r.id = anchor.id
+         AND CASE WHEN $20::text IS NULL AND $19::text IS NULL AND anchor.id IS NOT NULL THEN r.id = anchor.id
            ELSE r.project_repository_id = anchor.logical END
        ORDER BY (r.id = anchor.id) DESC NULLS LAST, r.id LIMIT 1
      ) clone
@@ -461,6 +461,19 @@ export async function revokeDevice (pool, accountId, deviceId) {
       `UPDATE task SET status = 'cancelled', status_reason = 'The device was revoked before the task started',
          updated_at = now()
        WHERE status = 'waiting' AND routing IS DISTINCT FROM 'any' AND repository_id IN (SELECT id FROM repository WHERE device_id = $1)`, [deviceId])
+    // Cancel waiting 'any' tasks only when NO permitted active clone remains for their project repository.
+    await db.query(
+      `UPDATE task SET status = 'cancelled',
+         status_reason = 'The last permitted clone of this repository was revoked before the task started',
+         updated_at = now()
+       WHERE account_id = $2 AND status = 'waiting' AND routing = 'any'
+         AND project_repository_id IN (SELECT project_repository_id FROM repository WHERE device_id = $1 AND project_repository_id IS NOT NULL)
+         AND NOT EXISTS (
+           SELECT 1 FROM repository r JOIN device d ON d.id = r.device_id
+           WHERE r.project_repository_id = task.project_repository_id
+             AND r.removed_at IS NULL AND r.kind = 'git'
+             AND d.revoked_at IS NULL AND d.account_id = $2
+         )`, [deviceId, accountId])
   })
 }
 
@@ -483,10 +496,10 @@ export async function addRepository (pool, deviceId, input) {
   }
   return transaction(pool, async db => {
     const { rows: [device] } = await db.query(
-      'SELECT account_id, revoked_at FROM device WHERE id = $1 FOR SHARE', [deviceId])
+      'SELECT account_id, name, revoked_at FROM device WHERE id = $1 FOR SHARE', [deviceId])
     if (!device || device.revoked_at) throw new HttpError(403, 'This device has been revoked')
     const { rows: [prev] } = await db.query(
-      `SELECT r.device_id, r.removed_at, d.account_id FROM repository r JOIN device d ON d.id = r.device_id
+      `SELECT r.device_id, r.removed_at, r.project_repository_id, d.account_id FROM repository r JOIN device d ON d.id = r.device_id
        WHERE r.id = $1 FOR NO KEY UPDATE OF r`, [id])
     const result = await db.query(
       `INSERT INTO repository (id, device_id, name, path, default_branch, destinations, head_commit, ci, kind, git_address)
@@ -494,14 +507,29 @@ export async function addRepository (pool, deviceId, input) {
        ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, default_branch = EXCLUDED.default_branch,
          destinations = EXCLUDED.destinations, head_commit = coalesce(EXCLUDED.head_commit, repository.head_commit),
          ci = EXCLUDED.ci, removed_at = NULL,
-         git_address = CASE WHEN $11 THEN EXCLUDED.git_address ELSE repository.git_address END
-       WHERE repository.device_id = EXCLUDED.device_id AND repository.path = EXCLUDED.path`,
+         git_address = coalesce(EXCLUDED.git_address, repository.git_address)
+       WHERE repository.device_id = EXCLUDED.device_id AND repository.path = EXCLUDED.path
+       RETURNING project_repository_id`,
       [id, deviceId, name, path, branch, destinations, head,
-        ci && { repository: String(ci.repository).slice(0, 200), required: ci.required, rerun: ci.rerun === true }, kind, typeof input.gitAddress === 'string' ? input.gitAddress.slice(0, 501) : null, Object.hasOwn(input, 'gitAddress')])
+        ci && { repository: String(ci.repository).slice(0, 200), required: ci.required, rerun: ci.rerun === true }, kind, typeof input.gitAddress === 'string' ? input.gitAddress.slice(0, 501) : null])
     if (!result.rowCount) {
       // Same account conflict keeps 409; another account's id answers 404 so existence is never revealed.
       if (prev?.account_id === device.account_id) throw new HttpError(409, 'Repository id is already in use')
       throw new HttpError(404, 'Unknown repository')
+    }
+    const updatedLogical = result.rows[0].project_repository_id
+    if (prev && prev.project_repository_id && updatedLogical && prev.project_repository_id !== updatedLogical) {
+      // Keep waiting named/moved tasks honest when the clone's origin changed to a different repository.
+      await db.query(
+        `UPDATE task SET status_reason = $3, updated_at = now()
+         WHERE repository_id = $1 AND status = 'waiting' AND routing IS DISTINCT FROM 'any'
+           AND project_repository_id IS DISTINCT FROM $2`,
+        [id, updatedLogical, `The clone on ${device.name} now has a different Git address`])
+      await db.query(
+        `UPDATE task SET status_reason = NULL, updated_at = now()
+         WHERE repository_id = $1 AND status = 'waiting' AND project_repository_id = $2
+           AND status_reason LIKE 'The clone on % now has a different Git address'`,
+        [id, updatedLogical])
     }
     if (!prev || prev.removed_at !== null) {
       await record(db, {
@@ -518,11 +546,26 @@ export async function removeRepository (pool, deviceId, repositoryId) {
       'SELECT account_id, revoked_at FROM device WHERE id = $1 FOR SHARE', [deviceId])
     if (!device || device.revoked_at) throw new HttpError(403, 'This device has been revoked')
     const removed = await db.query(
-      'UPDATE repository SET removed_at = now() WHERE id = $1 AND device_id = $2 AND removed_at IS NULL',
+      'UPDATE repository SET removed_at = now() WHERE id = $1 AND device_id = $2 AND removed_at IS NULL RETURNING project_repository_id',
       [repositoryId, deviceId])
     await db.query(`UPDATE task SET status = 'cancelled', status_reason = 'The repository permission was withdrawn',
       updated_at = now() WHERE repository_id = $1 AND status = 'waiting' AND routing IS DISTINCT FROM 'any'
       AND repository_id IN (SELECT id FROM repository WHERE device_id = $2)`, [repositoryId, deviceId])
+    const logicalId = removed.rows[0]?.project_repository_id
+    if (logicalId) {
+      await db.query(
+        `UPDATE task SET status = 'cancelled',
+           status_reason = 'All permitted clones of this repository were withdrawn before the task started',
+           updated_at = now()
+         WHERE account_id = $1 AND status = 'waiting' AND routing = 'any'
+           AND project_repository_id = $2
+           AND NOT EXISTS (
+             SELECT 1 FROM repository r JOIN device d ON d.id = r.device_id
+             WHERE r.project_repository_id = $2
+               AND r.removed_at IS NULL AND r.kind = 'git'
+               AND d.revoked_at IS NULL AND d.account_id = $1
+           )`, [device.account_id, logicalId])
+    }
     if (removed.rowCount) {
       await record(db, { owner: device.account_id, by: computer(deviceId), subject: 'repository', id: repositoryId, action: 'remove' })
     }
@@ -541,10 +584,14 @@ export async function overview (pool, accountId) {
                 WHERE d.account_id = $1 AND r.removed_at IS NULL AND d.revoked_at IS NULL AND r.kind = 'git'
                 ORDER BY r.name, d.name`, [accountId]),
     pool.query(`SELECT t.id, t.number, t.instruction, t.status, t.status_reason, t.priority, t.created_at,
-                  r.name AS repository, r.project_id, t.repository_id,
+                  t.routing, t.project_repository_id, t.required_labels, t.required_commit, t.agent, t.fallback_agents, t.mode,
+                  r.name AS repository, CASE WHEN p.id IS NULL THEN r.project_id ELSE p.project_id END AS project_id, t.repository_id,
+                  d.name AS device_name, (d.revoked_at IS NULL AND coalesce(d.connected_until > now(), false)) AS device_online,
+                  (SELECT mode FROM task_message m WHERE m.task_id = t.id ORDER BY m.created_at DESC, m.id DESC LIMIT 1) AS queued_mode,
                   (SELECT count(*)::int FROM approval a JOIN attempt p ON p.id = a.attempt_id
                    WHERE p.task_id = t.id AND a.status = 'pending' AND a.routed_to IS NULL) AS pending_approvals
-                FROM task t JOIN repository r ON r.id = t.repository_id
+                FROM task t JOIN repository r ON r.id = t.repository_id JOIN device d ON d.id = r.device_id
+                LEFT JOIN project_repository p ON p.id = t.project_repository_id
                 WHERE t.account_id = $1 AND t.mode NOT IN ('decision','concierge') ORDER BY t.number DESC LIMIT 100`, [accountId]),
     // What each agent is doing now: its latest confirmed step, last output and open questions.
     pool.query(`SELECT t.id, t.number, t.instruction, t.status, a.agent, r.name AS repository, t.repository_id, d.name AS device,
@@ -590,6 +637,19 @@ export async function overview (pool, accountId) {
                   WHERE account_id = $1 AND EXISTS (SELECT 1 FROM repository r WHERE r.project_repository_id = project_repository.id)
                   ORDER BY name, id`, [accountId])
   ])
+  const STALE_OFFLINE = /^(Paused on the (site|computer)|Outside working hours |Waiting for a free slot )/
+  const anyReasons = await automaticWaits(pool, accountId, tasks.rows)
+  const taskList = tasks.rows.map(({
+    routing, project_repository_id, required_labels, required_commit, agent, fallback_agents, mode,
+    device_name, device_online, queued_mode, ...row
+  }) => {
+    if (row.status === 'waiting' && routing === 'any') {
+      row.status_reason = anyReasons.get(row.id) ?? row.status_reason
+    } else if (row.status === 'waiting' && !device_online && (!row.status_reason || STALE_OFFLINE.test(row.status_reason))) {
+      row.status_reason = `${device_name} is offline`
+    }
+    return row
+  })
   const desks = new Set(concierges.rows.map(c => c.device_id))
   return {
     // The lists of skills are long; they are fetched when a launch is being prepared, not with every look.
@@ -600,7 +660,7 @@ export async function overview (pool, accountId) {
     repositories: repositories.rows,
     projectRepositories: projectRepositories.rows.map(r => ({
       ...r, clones: repositories.rows.filter(c => c.project_repository_id === r.id)
-    })), tasks: tasks.rows, active: active.rows,
+    })), tasks: taskList, active: active.rows,
     // `permission` is what the launch asked for. A conversation launched without asking works as the computer's
     // settings say, and `works_as` is what it really does.
     conversations: conversations.rows.map(c => {
@@ -642,6 +702,7 @@ export async function moveTask (pool, accountId, taskId, deviceId) {
     const { rows: [task] } = await db.query(
       'SELECT * FROM task WHERE id = $1 AND account_id = $2 FOR UPDATE', [taskId, accountId])
     if (!task) throw new HttpError(404, 'Unknown task')
+    if (task.routing === 'any' || task.mode === 'concierge') throw new HttpError(404, 'Unknown computer for this repository')
     const { rows: [source] } = await db.query(
       `SELECT d.id, coalesce(d.connected_until > now(), false) AND d.revoked_at IS NULL AS online
        FROM repository r JOIN device d ON d.id = r.device_id WHERE r.id = $1`, [task.repository_id])
@@ -666,8 +727,10 @@ export async function taskDetailOn (db, accountId, taskId) {
             t.created_at, t.updated_at, t.cancel_requested_at, t.repository_id, t.agent, t.mode, t.work_item_id,
             t.criteria, t.priority, t.fallback_agents, t.account_id, t.routing, t.required_labels, t.required_commit,
             t.project_repository_id, t.routing_request, t.integrated_commit, t.integrated_at, r.name AS repository, r.path, r.default_branch,
-            r.head_commit, r.ci, r.project_id
-     FROM task t JOIN repository r ON r.id = t.repository_id WHERE t.id = $1 AND t.account_id = $2`,
+            r.head_commit, r.ci, CASE WHEN p.id IS NULL THEN r.project_id ELSE p.project_id END AS project_id,
+            (SELECT mode FROM task_message m WHERE m.task_id = t.id ORDER BY m.created_at DESC, m.id DESC LIMIT 1) AS queued_mode
+     FROM task t JOIN repository r ON r.id = t.repository_id
+     LEFT JOIN project_repository p ON p.id = t.project_repository_id WHERE t.id = $1 AND t.account_id = $2`,
     [taskId, accountId])
   if (!task) throw new HttpError(404, 'Unknown task')
   const attempts = await db.query(`SELECT id, generation, state, mode, agent, reason, cost, invocation_id, thread_id, turn_id, branch, base_commit, worktree, device_id, launch_granted_at,
@@ -689,6 +752,7 @@ export async function taskDetailOn (db, accountId, taskId) {
   const options = attempts.rows.some(a => a.launch_granted_at) ? [] : await moveOptions(db, task, computer)
   task.status_reason = await automaticWait(db, task)
   delete task.account_id
+  delete task.queued_mode
   const change = attempts.rows.findLast(a => (a.mode === 'change' || a.mode === 'refresh') && a.result?.headCommit)
   return {
     ...task,

@@ -17,10 +17,16 @@ export async function git (cwd, args) {
   return stdout.trim()
 }
 
-/** Read the configured origin before local Git URL rewrites, without exposing embedded credentials. */
+/** Read the configured origin before local Git URL rewrites, without exposing embedded credentials.
+ * Returns undefined when Git could not be read so a transient error never wipes a known address. */
 export async function gitAddress (path) {
-  const address = await git(path, ['config', '--local', '--get', 'remote.origin.url']).catch(() => '')
-  return isRepositoryAddress(address) ? address : null
+  try {
+    const address = await git(path, ['config', '--local', '--get', 'remote.origin.url'])
+    return isRepositoryAddress(address) ? address : null
+  } catch (error) {
+    // Exit code 1 means remote.origin.url is absent; anything else is an unreadable/transient failure.
+    return error?.code === 1 ? null : undefined
+  }
 }
 
 /** Resolve a path chosen by the owner to the root of a repository with at least one commit. */

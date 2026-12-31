@@ -79,7 +79,8 @@ let navOpen = localStorage.getItem(NAV) === '1'
 function renderNav (project, summary, overview) {
   const { el, draw } = ui
   const counts = { agents: summary.working, tasks: overview.tasks.length }
-  draw('ws-nav', [project?.id, project?.name, project?.color, project?.folder, counts, ui.facet(), summary.repositories.length, navOpen], () => {
+  const repoCount = (summary.projectRepositories ?? []).filter(r => r.clones.length).length
+  draw('ws-nav', [project?.id, project?.name, project?.color, project?.folder, counts, ui.facet(), repoCount, summary.computers.length, navOpen], () => {
     const nav = $('project-nav')
     if (!project) return nav.replaceChildren()
     nav.classList.toggle('collapsed', !navOpen)
@@ -98,7 +99,7 @@ function renderNav (project, summary, overview) {
         href: '#/projects', class: 'back', 'data-label': 'All projects', 'data-focus': 'all-projects', 'aria-label': 'All projects'
       }, icon('chevron-left', 17), el('span', { class: 'label' }, 'All projects')),
       el('div', { class: 'title', title: project.name }, letter, el('span', { class: 'name' }, project.name)),
-      el('div', { class: 'sub' }, `folder ${project.folder} · ${summary.computers.length} ${summary.computers.length === 1 ? 'computer' : 'computers'} · ${summary.repositories.length} ${summary.repositories.length === 1 ? 'repository' : 'repositories'}`),
+      el('div', { class: 'sub' }, `folder ${project.folder} · ${summary.computers.length} ${summary.computers.length === 1 ? 'computer' : 'computers'} · ${repoCount} ${repoCount === 1 ? 'repository' : 'repositories'}`),
       ...FACETS.filter(([id]) => id !== 'settings').map(link),
       el('h4', {}, 'Project'),
       el('hr'),
@@ -147,7 +148,7 @@ function repositoryList (project, summary, { editable = false } = {}) {
   const { el, act } = ui
   const groups = summary.projectRepositories ?? []
   if (!groups.length) return el('p', { class: 'hint' }, 'No repository yet. Start → Add repository.')
-  return el('ul', { class: 'ws-list repository-list' }, groups.map(({ name, clones, git_address: address }) => el('li', {},
+  return el('ul', { class: 'ws-list repository-list' }, groups.map(({ id, name, clones, git_address: address }) => el('li', {},
     icon('git-branch', 16),
     el('div', { class: 'g' }, el('b', {}, name),
       address && el('small', { class: 'repository-address' }, address),
@@ -158,7 +159,7 @@ function repositoryList (project, summary, { editable = false } = {}) {
             .filter(Boolean).join(' · ')), el('small', {}, `Agent destinations: ${r.destinations.join(', ') || 'none'}`))
       })) : el('small', {}, 'No permitted clones')),
     editable && clones.length > 0 && el('button', { class: 'ib', title: `Take ${name} out of the project`, 'aria-label': `Take ${name} out of the project`,
-      onclick: () => act(async () => { for (const r of clones) await ui.api(`/api/repositories/${r.id}/project`, { method: 'PUT', body: { projectId: '' } }) }) }, icon('trash-2', 14)))))
+      onclick: () => act(() => ui.api(`/api/repositories/${id}/project`, { method: 'PUT', body: { projectId: '' } })) }, icon('trash-2', 14)))))
 }
 
 function chipFor (item) {
@@ -296,7 +297,7 @@ function tiles (project, summary, overview) {
     tile('bot', 'Agents working', String(summary.working), `on ${new Set(summary.active.map(a => a.device)).size} computers`),
     tile('list-checks', 'Tasks this week', String(week.length), `${done} done · ${failed} failed`),
     tile('wallet', 'Spend so far', dollars(money.usd), 'API equivalent, all of the project'),
-    tile('git-branch', 'Repositories', String(summary.projectRepositories.length), `on ${summary.computers.length} computers`))
+    tile('git-branch', 'Repositories', String(summary.projectRepositories.filter(r => r.clones.length).length), `on ${summary.computers.length} computers`))
 }
 
 function overviewPage (project, summary, overview) {
@@ -344,7 +345,13 @@ function computersSection (project, summary, overview) {
   return [
     el('p', { class: 'hint' }, 'A project lives in a folder of each computer that works on it: the manager runs there and new repositories are cloned into it.'),
     ...holding.map(device => {
-      const mine = { ...summary, repositories: summary.repositories.filter(r => r.device_id === device.id) }
+      const mine = {
+        ...summary,
+        repositories: summary.repositories.filter(r => r.device_id === device.id),
+        projectRepositories: (summary.projectRepositories ?? [])
+          .map(r => ({ ...r, clones: r.clones.filter(c => c.device_id === device.id) }))
+          .filter(r => r.clones.length > 0)
+      }
       return el('section', { class: 'ws-card' },
         el('h3', {}, el('i', { class: `ws-state ${device.online ? 'on' : ''}` }), device.name, chip(device.online ? 'online' : `offline since ${new Date(device.last_seen_at ?? Date.now()).toLocaleTimeString()}`, device.online ? 'ok' : ''),
           el('span', { class: 'grow' }),
@@ -552,10 +559,10 @@ export async function render () {
   const quiet = state.manager
   const lively = quiet ? summary.active.map(a => [a.id, a.status, a.approvals.map(p => p.id)]) : summary.active
   const shape = {
-    overview: [lively, quiet ? summary.manager?.status : summary.manager, overview.tasks.slice(0, 8).map(t => [t.id, t.status, t.pending_approvals]), summary.repositories, spend.get(project.id)],
+    overview: [lively, quiet ? summary.manager?.status : summary.manager, overview.tasks.slice(0, 8).map(t => [t.id, t.status, t.pending_approvals]), summary.repositories, summary.projectRepositories, spend.get(project.id)],
     agents: [lively, quiet ? summary.manager?.status : summary.manager, overview.tasks.slice(0, 12).map(t => [t.id, t.status])],
-    settings: [state.section, overview.devices.map(d => [d.id, d.name, d.online, d.revoked_at, (d.agents ?? []).map(a => [a.id, a.available, a.models])]),
-      summary.repositories, overview.everything.filter(r => !r.project_id).map(r => r.id), overview.requests, summary.manager?.device_id,
+    settings: [state.section, overview.devices.map(d => [d.id, d.name, d.online, d.revoked_at, d.labels, (d.agents ?? []).map(a => [a.id, a.available, a.models])]),
+      summary.repositories, summary.projectRepositories, overview.everything.filter(r => !r.project_id).map(r => r.id), overview.requests, summary.manager?.device_id,
       budgets.list.filter(b => b.scope === 'project_total').map(b => [b.id, b.scope_key, b.amount, b.per_step, b.buckets.map(x => [x.bucket, x.used, x.held])]),
       costs.projectId === project.id ? costs.totals.map(t => [t.key, t.attempts, t.usd, t.totalTokens]) : null]
   }[facet]

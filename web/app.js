@@ -492,7 +492,7 @@ function renderRouting () {
 function renderAgents () {
   renderRouting()
   const choices = agentChoices($('repository').value, $('task-computer').value)
-  draw('agents', [$('repository').value, choices], () => {
+  draw('agents', [$('repository').value, $('task-computer').value, choices], () => {
     const current = $('agent').value
     $('agent').replaceChildren(...(choices.length ? choices : [{ id: 'codex', name: 'Codex' }]).map(a =>
       el('option', { value: a.id }, a.blocked ? `${a.name} (blocked)` : a.name)))
@@ -687,10 +687,14 @@ function resultView (attempt) {
     result.diffTruncated && el('p', { class: 'note' }, 'The diff is truncated. Inspect the branch for the rest.'))
 }
 
+const STALE_OFFLINE = /^(Paused on the (site|computer)|Outside working hours |Waiting for a free slot )/
+
 function renderTask (task, items) {
   draw('detail', [task, items, overview.devices.map(d => [d.online, d.accepting])], () => {
     const attempt = task.attempts.at(-1)
     const pending = task.approvals.filter(a => a.status === 'pending')
+    const hideOfflineReason = task.status === 'waiting' && task.routing !== 'any' && !task.computer.online &&
+      (!task.status_reason || STALE_OFFLINE.test(task.status_reason))
     $('detail').replaceChildren(
       el('button', { class: 'plain', onclick: () => select(null) }, icon('chevron-left', 14), ' Running now'),
       el('h2', { tabindex: '-1', 'data-focus': `task-heading.${task.id}` }, `Task #${task.number} `, el('span', { class: `badge ${task.status}` }, task.status)),
@@ -700,7 +704,7 @@ function renderTask (task, items) {
         : task.mode === 'investigate' ? 'investigation' : 'publishes a decision'),
       el('p', {}, el('small', {}, `Request ID ${task.request_key} · ${new Date(task.created_at).toLocaleString()}`)),
       ...[
-        task.status_reason && el('p', { class: 'note' }, task.status_reason),
+        task.status_reason && !hideOfflineReason && el('p', { class: 'note' }, task.status_reason),
         !task.computer.online && ['assigned', 'running', 'cancelling'].includes(task.status) &&
           el('p', { class: 'note offline', role: 'status' }, `${task.computer.name} is offline. This is the last status it confirmed` +
             `${task.computer.last_seen_at ? `, ${new Date(task.computer.last_seen_at).toLocaleString()}` : ''}. It may be out of date.`),

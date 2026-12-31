@@ -110,7 +110,7 @@ function projectCard (project, overview) {
     el('h2', {}, swatch(el('span', { class: 'ws-dot' }), project.color), project.name),
     el('div', { class: 'ws-meta' }, managerLine(summary, overview)),
     el('div', { class: 'ws-counts' },
-      count(summary.repositories.length, 'repository', 'repositories'), count(summary.computers.length, 'computer', 'computers'),
+      count(summary.projectRepositories.filter(r => r.clones.length).length, 'repository', 'repositories'), count(summary.computers.length, 'computer', 'computers'),
       count(summary.working, 'working', 'working'), count(summary.waiting, 'waiting', 'waiting')),
     el('div', { class: 'ws-actions' },
       el('button', { class: 'plain', onclick: open('overview') }, 'Open'),
@@ -126,7 +126,7 @@ export async function renderProjects () {
   const overview = ui.overview()
   const { projects, requests, everything, devices } = overview
   const cards = projects.map(p => [p.id, p.name, p.color, summaryOf(p, overview).working, summaryOf(p, overview).waiting,
-    summaryOf(p, overview).manager?.status, summaryOf(p, overview).repositories.length])
+    summaryOf(p, overview).manager?.status, summaryOf(p, overview).projectRepositories.filter(r => r.clones.length).length, summaryOf(p, overview).computers.length])
   draw('ws-cards', [cards, requests, everything.filter(r => !r.project_id).map(r => r.id), adding, devices.map(d => [d.id, d.name])], () => {
     const unassigned = everything.filter(r => !r.project_id)
     $('projects').replaceChildren(...[

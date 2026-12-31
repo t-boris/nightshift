@@ -771,6 +771,7 @@ export async function createApp ({
       if (spoken?.[2] === '/taken' && method === 'POST') return json(response, 200, await voice.acknowledge(pool, deviceId, spoken[1], body))
       if (path === '/api/executor/repositories' && method === 'POST') {
         await tasks.addRepository(pool, deviceId, body)
+        channel.tick()
         return json(response, 200, {})
       }
       if ((match = path.match(/^\/api\/executor\/repositories\/([\w-]+)$/)) && method === 'DELETE') {

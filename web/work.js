@@ -259,7 +259,8 @@ export function linkSection (task, items) {
       class: 'plain', onclick: () => ui.openObject('item', linked.id)
     }, `${linked.kind} ${linked.number}: ${linked.title}`))
   }
-  const candidates = items.filter(i => i.repository_id === task.repository_id)
+  const candidates = items.filter(i => i.repository_id === task.repository_id ||
+    (task.project_repository_id && i.project_repository_id === task.project_repository_id))
   if (!candidates.length || task.mode === 'decision') return null
   return form(`link-${task.id}`, 'Link', [field('Link to a work item',
     el('select', { name: 'itemId' }, candidates.map(i => el('option', { value: i.id }, `${i.kind} ${i.number}: ${i.title}`))))],

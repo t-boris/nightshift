@@ -241,8 +241,12 @@ export async function runCheck (pool, accountId, itemId, requestKey, input) {
     if (!criterion) throw new HttpError(404, 'Unknown criterion')
     if (!criterion.check_command) throw new HttpError(409, 'This criterion declares no check command')
     const revision = optional(input?.revision, 'Revision', 200) ?? await currentRevision(db, itemId)
+    const commit = revision && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(revision) ? revision : null
     return insertTask(db, accountId, requestKey, {
       repositoryId: item.repository_id,
+      projectRepository: item.project_repository_id,
+      ...(item.project_repository_id ? { routing: { computer: 'any', labels: [] } } : {}),
+      requiredCommit: commit,
       instruction: `Check: ${criterion.body}`,
       testCommand: criterion.check_command,
       baseRef: revision,
@@ -257,7 +261,8 @@ export async function runCheck (pool, accountId, itemId, requestKey, input) {
 export async function bugFromEvidence (pool, accountId, evidenceId) {
   return transaction(pool, async db => {
     const { rows: [failure] } = await db.query(
-      `SELECT e.*, w.title, w.repository_id, c.body AS criterion, a.task_id FROM evidence e
+      `SELECT e.*, w.title, w.repository_id, w.project_repository_id, a.repository_id AS attempt_repository_id,
+         c.body AS criterion, a.task_id FROM evidence e
        JOIN work_item w ON w.id = e.work_item_id JOIN criterion c ON c.id = e.criterion_id
        JOIN attempt a ON a.id = e.attempt_id WHERE e.id = $1 AND w.account_id = $2 FOR UPDATE OF e`,
       [evidenceId, accountId])
@@ -266,11 +271,18 @@ export async function bugFromEvidence (pool, accountId, evidenceId) {
     if (failure.outcome !== 'failed') throw new HttpError(409, 'Only a failed check becomes a bug')
     const { rows: [known] } = await db.query('SELECT id FROM work_item WHERE source_evidence = $1', [evidenceId])
     if (known) return { id: known.id, existing: true }
+    const { rows: [anchor] } = await db.query(
+      `SELECT r.id FROM repository r JOIN device d ON d.id = r.device_id
+       WHERE d.account_id = $1 AND r.removed_at IS NULL AND d.revoked_at IS NULL AND r.kind = 'git'
+         AND (($2::text IS NOT NULL AND r.project_repository_id = $2) OR r.id = $3)
+       ORDER BY (r.id = $4) DESC NULLS LAST, (r.id = $3) DESC, r.id LIMIT 1`,
+      [accountId, failure.project_repository_id, failure.repository_id, failure.attempt_repository_id])
     const id = newId('item')
     await db.query(
-      `INSERT INTO work_item (id, account_id, repository_id, kind, title, description, source_evidence, author_account)
-       VALUES ($1,$2,$3,'bug',$4,$5,$6,$2)`,
-      [id, accountId, failure.repository_id, `Failed check: ${failure.criterion}`.slice(0, 200),
+      `INSERT INTO work_item (id, account_id, repository_id, project_repository_id, kind, title, description, source_evidence, author_account)
+       VALUES ($1,$2,$3,$4,'bug',$5,$6,$7,$2)`,
+      [id, accountId, anchor?.id ?? failure.repository_id, failure.project_repository_id,
+        `Failed check: ${failure.criterion}`.slice(0, 200),
         `\`${failure.command}\` exited with code ${failure.exit_code} on ${failure.revision} while checking "${failure.title}".`,
         evidenceId])
     await addCriterion(db, id, { body: failure.criterion, checkCommand: failure.command }, accountId)
@@ -299,7 +311,7 @@ export async function acceptNote (pool, accountId, noteId, input) {
   const answer = optional(input?.answer, 'Answer', 10000)
   return transaction(pool, async db => {
     const { rows: [note] } = await db.query(
-      `SELECT n.*, w.repository_id, w.number AS item_number, w.title FROM work_note n
+      `SELECT n.*, w.repository_id, w.project_repository_id, w.number AS item_number, w.title FROM work_note n
        JOIN work_item w ON w.id = n.work_item_id WHERE n.id = $1 AND w.account_id = $2 FOR UPDATE OF n`,
       [noteId, accountId])
     if (!note) throw new HttpError(404, 'Unknown note')
@@ -319,6 +331,8 @@ export async function acceptNote (pool, accountId, noteId, input) {
       `Accepted on ${decidedAt.toISOString()} for NightShift item ${note.item_number}, "${note.title}".\n`
     const published = await insertTask(db, accountId, `decision-${noteId}`, {
       repositoryId: note.repository_id,
+      projectRepository: note.project_repository_id,
+      ...(note.project_repository_id ? { routing: { computer: 'any', labels: [] } } : {}),
       instruction: `Publish the decision: ${note.body}`.slice(0, 20000),
       mode: 'decision',
       data: { path: `docs/decisions/nightshift-${note.item_number}-${noteId.slice(-8).replace(/[^A-Za-z0-9]/g, '-')}.md`, content },

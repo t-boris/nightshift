@@ -1,18 +1,12 @@
 // Which waiting task a computer takes next, with which agent, and why (F19, F21).
 import { blockReason } from '../shared/agents.mjs'
 import { reserve } from './budget.mjs'
-import { revisionOnClone } from './routing.mjs'
+import { AGENT_MODES, closedReason, revisionOnClone } from './routing.mjs'
 
+export { closedReason }
 export const PRIORITIES = ['normal', 'high', 'urgent']
-const AGENT_MODES = ['change', 'investigate', 'concierge']
-
-/** Why this computer starts nothing right now, or null. */
-export function closedReason (device) {
-  if (device.paused) return 'Paused on the site'
-  if (!device.accepting_work) return 'Paused on the computer'
-  if (!device.in_hours) return `Outside working hours ${device.hours_from.slice(0, 5)}–${device.hours_to.slice(0, 5)} ${device.hours_zone}`
-  return null
-}
+const PAGE_SIZE = 50
+const MAX_PAGES = 10
 
 /** The device row, locked, with whether the local time of its owner is inside the working hours. */
 export async function lockDevice (db, deviceId) {
@@ -34,80 +28,116 @@ const waiting = (db, task, reason) => task.status_reason !== reason &&
  * A task that cannot says why and lets the ones behind it run.
  */
 export async function nextEligible (db, device, attemptId) {
-  const { rows } = await db.query(
-    `SELECT t.*, r.destinations, r.name AS repository_name, r.id AS clone_id, r.git_address,
-       -- A project manager works at the computer's desk, and still counts as work of the project it manages.
-       coalesce(r.project_id, t.data->'manager'->>'project') AS project_id,
-       (t.required_commit IS NULL OR ${revisionOnClone('t.required_commit')}) AS has_commit,
-       (SELECT mode FROM task_message m WHERE m.task_id = t.id ORDER BY m.created_at DESC, m.id DESC LIMIT 1) AS queued_mode
-     FROM task t
-     CROSS JOIN LATERAL (
-       SELECT r.* FROM repository r
-       WHERE r.device_id = $1 AND r.removed_at IS NULL AND
-         CASE WHEN t.routing = 'any' THEN r.kind = 'git' AND r.project_repository_id = t.project_repository_id
-           ELSE r.id = t.repository_id AND (t.routing IS NULL OR r.project_repository_id = t.project_repository_id) END
-       ORDER BY (r.id = t.repository_id) DESC, r.id LIMIT 1
-     ) r
-     WHERE t.status = 'waiting' AND t.account_id = $2 AND (t.routing IS DISTINCT FROM 'any' OR $3)
-     ORDER BY t.priority DESC, t.number LIMIT 50 FOR UPDATE OF t SKIP LOCKED`, [device.id, device.account_id, device.online])
-
   const busy = await db.query(
     `SELECT count(*)::int AS n FROM attempt WHERE device_id = $1 AND state = 'open' AND mode <> 'concierge'`, [device.id])
   const full = busy.rows[0].n >= device.slots ? `Waiting for a free slot (${busy.rows[0].n} of ${device.slots} busy)` : null
   const closed = closedReason(device) ?? full
+  // An 'any' task can only be dispatched when this computer is online, unblocked and able to accept work,
+  // and its labels, exact commit and available agents match — so unreachable 'any' tasks never hide runnable work.
+  const canTakeAny = Boolean(device.online && !closed)
+  const usableAgents = (device.agents ?? [])
+    .filter(a => a.available && a.destination && a.destination !== 'unknown' &&
+      (!device.allowed_agents || device.allowed_agents.includes(a.id)))
+    .map(a => ({ id: a.id, destination: a.destination }))
 
-  for (const task of rows) {
-    const mode = task.queued_mode ?? task.mode
-    // The concierge answers its owner whatever the hours and the slots. A pause still stops it.
-    const held = mode === 'concierge' ? (device.paused || !device.accepting_work ? closedReason(device) : null) : closed
-    if (held) {
-      if (task.routing !== 'any') await waiting(db, task, held)
-      continue
-    }
-    if (task.required_labels.some(label => !device.labels.includes(label))) {
-      if (task.routing !== 'any') await waiting(db, task, `Waiting for required labels: ${task.required_labels.join(', ')}`)
-      continue
-    }
-    if (!task.has_commit) {
-      if (task.routing !== 'any') await waiting(db, task, `Waiting for a matching clone that has commit ${task.required_commit.slice(0, 12)}`)
-      continue
-    }
-    let agent = task.agent
-    const skipped = []
-    if (AGENT_MODES.includes(mode)) {
-      agent = null
-      for (const candidate of [task.agent, ...task.fallback_agents]) {
-        const reason = device.allowed_agents && !device.allowed_agents.includes(candidate)
-          ? `${candidate} is not allowed on ${device.name}`
-          : blockReason(device.agents, candidate, task.destinations, device.name)
-        if (!reason) {
-          agent = candidate
-          break
-        }
-        skipped.push(reason)
-      }
-      if (!agent) {
-        await waiting(db, task, skipped.join('. '))
+  let cursor = null
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const { rows } = await db.query(
+      `SELECT t.*, r.destinations, r.name AS repository_name, r.id AS clone_id, r.git_address,
+         -- A project manager works at the computer's desk, and still counts as work of the project it manages.
+         coalesce(r.project_id, t.data->'manager'->>'project') AS project_id,
+         (t.routing IS NULL OR r.project_repository_id = t.project_repository_id) AS matches_repository,
+         (t.required_commit IS NULL OR ${revisionOnClone('t.required_commit')}) AS has_commit,
+         (SELECT mode FROM task_message m WHERE m.task_id = t.id ORDER BY m.created_at DESC, m.id DESC LIMIT 1) AS queued_mode
+       FROM task t
+       CROSS JOIN LATERAL (
+         SELECT r.* FROM repository r
+         WHERE r.device_id = $1 AND r.removed_at IS NULL AND
+           CASE WHEN t.routing = 'any' THEN r.kind = 'git' AND r.project_repository_id = t.project_repository_id
+             ELSE r.id = t.repository_id END
+         ORDER BY (r.id = t.repository_id) DESC, r.id LIMIT 1
+       ) r
+       WHERE t.status = 'waiting' AND t.account_id = $2
+         AND ($6::int IS NULL OR t.priority < $6 OR (t.priority = $6 AND t.number > $7))
+         AND (t.routing IS DISTINCT FROM 'any' OR (
+           $3
+           AND $4::text[] @> t.required_labels
+           AND (t.required_commit IS NULL OR ${revisionOnClone('t.required_commit')})
+           AND (
+             coalesce((SELECT mode FROM task_message m WHERE m.task_id = t.id ORDER BY m.created_at DESC, m.id DESC LIMIT 1), t.mode)
+               NOT IN ('change', 'investigate', 'concierge')
+             OR EXISTS (
+               SELECT 1 FROM jsonb_to_recordset($5::jsonb) AS a(id text, destination text)
+               WHERE (a.id = t.agent OR a.id = ANY(t.fallback_agents))
+                 AND a.destination = ANY(r.destinations)
+             )
+           )
+         ))
+       ORDER BY t.priority DESC, t.number LIMIT ${PAGE_SIZE} FOR UPDATE OF t SKIP LOCKED`,
+      [device.id, device.account_id, canTakeAny, device.labels ?? [], JSON.stringify(usableAgents),
+        cursor?.priority ?? null, cursor?.number ?? null])
+
+    for (const task of rows) {
+      if (!task.matches_repository) {
+        if (task.routing !== 'any') await waiting(db, task, `The clone on ${device.name} now has a different Git address`)
         continue
       }
+      const mode = task.queued_mode ?? task.mode
+      // The concierge answers its owner whatever the hours and the slots. A pause still stops it.
+      const held = mode === 'concierge' ? (device.paused || !device.accepting_work ? closedReason(device) : null) : closed
+      if (held) {
+        if (task.routing !== 'any') await waiting(db, task, held)
+        continue
+      }
+      if (task.required_labels.some(label => !device.labels.includes(label))) {
+        if (task.routing !== 'any') await waiting(db, task, `Waiting for required labels: ${task.required_labels.join(', ')}`)
+        continue
+      }
+      if (!task.has_commit) {
+        if (task.routing !== 'any') await waiting(db, task, `Waiting for a matching clone that has commit ${task.required_commit.slice(0, 12)}`)
+        continue
+      }
+      let agent = task.agent
+      const skipped = []
+      if (AGENT_MODES.includes(mode)) {
+        agent = null
+        for (const candidate of [task.agent, ...task.fallback_agents]) {
+          const reason = device.allowed_agents && !device.allowed_agents.includes(candidate)
+            ? `${candidate} is not allowed on ${device.name}`
+            : blockReason(device.agents, candidate, task.destinations, device.name)
+          if (!reason) {
+            agent = candidate
+            break
+          }
+          skipped.push(reason)
+        }
+        if (!agent) {
+          if (task.routing !== 'any') await waiting(db, task, skipped.join('. '))
+          continue
+        }
+      }
+      // A step that no budget can pay for does not start, and says which limit stopped it.
+      const refused = AGENT_MODES.includes(mode) ? await reserve(db, task, attemptId) : null
+      if (refused) {
+        if (task.routing !== 'any' || !refused.startsWith('Stopped by the folder limit')) {
+          await waiting(db, task, refused)
+        }
+        continue
+      }
+      const why = [
+        `${PRIORITIES[task.priority]} priority, task #${task.number} in submission order`,
+        AGENT_MODES.includes(mode) ? `${agent} on ${device.name}, which holds ${task.repository_name}` : `${mode} on ${device.name}`,
+        ...(task.routing ? [
+          task.routing === 'any' ? 'Available clone with a free slot' :
+            task.routing === 'moved' ? 'Moved here by the task owner' : 'Computer selected by the task owner',
+          ...(task.required_labels.length ? [`Required labels: ${task.required_labels.join(', ')}`] : [])
+        ] : []),
+        ...skipped.map(reason => `skipped: ${reason}`)
+      ].join('. ')
+      return { task, agent: agent ?? task.agent, why, run: AGENT_MODES.includes(mode) }
     }
-    // A step that no budget can pay for does not start, and says which limit stopped it.
-    const refused = AGENT_MODES.includes(mode) ? await reserve(db, task, attemptId) : null
-    if (refused) {
-      await waiting(db, task, refused)
-      continue
-    }
-    const why = [
-      `${PRIORITIES[task.priority]} priority, task #${task.number} in submission order`,
-      AGENT_MODES.includes(mode) ? `${agent} on ${device.name}, which holds ${task.repository_name}` : `${mode} on ${device.name}`,
-      ...(task.routing ? [
-        task.routing === 'any' ? 'Available clone with a free slot' :
-          task.routing === 'moved' ? 'Moved here by the task owner' : 'Computer selected by the task owner',
-        ...(task.required_labels.length ? [`Required labels: ${task.required_labels.join(', ')}`] : [])
-      ] : []),
-      ...skipped.map(reason => `skipped: ${reason}`)
-    ].join('. ')
-    return { task, agent: agent ?? task.agent, why, run: AGENT_MODES.includes(mode) }
+    if (rows.length < PAGE_SIZE) break
+    cursor = { priority: rows.at(-1).priority, number: rows.at(-1).number }
   }
   return null
 }

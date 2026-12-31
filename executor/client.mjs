@@ -717,6 +717,7 @@ export class ExecutorClient {
     if (!repository) return this.#decline(invocation, 'failed', 'This computer does not permit that repository')
     const { gitAddress: expectedAddress, requiredCommit } = invocation.command
     if (expectedAddress && repositoryAddress(await gitAddress(repository.path)) !== expectedAddress) {
+      await this.#syncRepositories().catch(() => {})
       return this.#decline(invocation, 'failed', 'The clone now has a different Git address')
     }
     if (requiredCommit && (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(requiredCommit) ||

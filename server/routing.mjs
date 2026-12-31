@@ -2,6 +2,16 @@
 import { HttpError } from './errors.mjs'
 import { blockReason } from '../shared/agents.mjs'
 
+export const AGENT_MODES = ['change', 'investigate', 'concierge']
+
+/** Why this computer starts nothing right now, or null. */
+export function closedReason (device) {
+  if (device.paused) return 'Paused on the site'
+  if (!device.accepting_work) return 'Paused on the computer'
+  if (!device.in_hours) return `Outside working hours ${device.hours_from.slice(0, 5)}–${device.hours_to.slice(0, 5)} ${device.hours_zone}`
+  return null
+}
+
 export function validLabels (labels) {
   return Array.isArray(labels) && labels.length <= 24 &&
     labels.every(label => typeof label === 'string' && /^(os|cpu|tool):[a-z0-9][a-z0-9_.-]{0,30}$/.test(label))
@@ -30,20 +40,118 @@ export const revisionOnClone = commit => `(r.head_commit = ${commit} OR EXISTS (
   SELECT 1 FROM attempt a WHERE a.repository_id = r.id AND a.result->>'headCommit' = ${commit}
 ))`
 
+function agentBlockOn (clone, task) {
+  const skipped = []
+  for (const candidate of [task.agent, ...(task.fallback_agents ?? [])]) {
+    const reason = clone.allowed_agents && !clone.allowed_agents.includes(candidate)
+      ? `${candidate} is not allowed on ${clone.device_name}`
+      : blockReason(clone.agents, candidate, clone.destinations, clone.device_name)
+    if (!reason) return null
+    skipped.push(reason)
+  }
+  return skipped.join('. ')
+}
+
+/**
+ * Compute deterministic whole-pool waiting reasons for every waiting `'any'` task in one batch,
+ * so both `GET /api/overview` and `GET /api/tasks/:task` reflect all eligible clones rather than
+ * whichever computer happened to poll last.
+ */
+export async function automaticWaits (db, accountId, tasks) {
+  const reasons = new Map()
+  const wanted = tasks.filter(t => t.status === 'waiting' && t.routing === 'any')
+  if (!wanted.length) return reasons
+
+  const repoIds = [...new Set(wanted.map(t => t.project_repository_id).filter(Boolean))]
+  const { rows: clones } = repoIds.length
+    ? await db.query(
+      `SELECT r.id AS clone_id, r.project_repository_id, r.head_commit, r.destinations,
+         d.id AS device_id, d.name AS device_name, d.labels, d.paused, d.accepting_work,
+         d.slots, d.hours_from, d.hours_to, d.hours_zone, d.agents, d.allowed_agents,
+         coalesce(d.connected_until > now(), false) AS online,
+         CASE
+           WHEN d.hours_from IS NULL THEN true
+           WHEN d.hours_from <= d.hours_to THEN (now() AT TIME ZONE d.hours_zone)::time BETWEEN d.hours_from AND d.hours_to
+           ELSE (now() AT TIME ZONE d.hours_zone)::time >= d.hours_from OR (now() AT TIME ZONE d.hours_zone)::time <= d.hours_to
+         END AS in_hours,
+         (SELECT count(*)::int FROM attempt a WHERE a.device_id = d.id AND a.state = 'open' AND a.mode <> 'concierge') AS load
+       FROM repository r JOIN device d ON d.id = r.device_id
+       WHERE r.project_repository_id = ANY($1) AND d.account_id = $2
+         AND r.removed_at IS NULL AND r.kind = 'git' AND d.revoked_at IS NULL
+       ORDER BY d.name, d.id, r.id`, [repoIds, accountId])
+    : { rows: [] }
+
+  const commits = [...new Set(wanted.map(t => t.required_commit).filter(Boolean))]
+  const cloneIds = clones.map(c => c.clone_id)
+  const attemptCommits = new Set()
+  if (commits.length && cloneIds.length) {
+    const { rows } = await db.query(
+      `SELECT DISTINCT repository_id, result->>'headCommit' AS commit FROM attempt
+       WHERE repository_id = ANY($1) AND result->>'headCommit' = ANY($2)`, [cloneIds, commits])
+    for (const row of rows) attemptCommits.add(`${row.repository_id}\n${row.commit}`)
+  }
+
+  for (const task of wanted) {
+    if (task.status_reason?.startsWith('Stopped by the')) {
+      reasons.set(task.id, task.status_reason)
+      continue
+    }
+    const pool = clones.filter(c => c.project_repository_id === task.project_repository_id)
+    if (!pool.length) {
+      reasons.set(task.id, 'No computer holds a permitted clone of this repository')
+      continue
+    }
+    const online = pool.filter(c => c.online)
+    if (!online.length) {
+      reasons.set(task.id, 'Waiting for a computer with a permitted clone to come online')
+      continue
+    }
+    const reqLabels = task.required_labels ?? []
+    const labeled = online.filter(c => reqLabels.every(label => c.labels.includes(label)))
+    if (!labeled.length) {
+      reasons.set(task.id, `Waiting for required labels: ${reqLabels.join(', ')}`)
+      continue
+    }
+    const withCommit = task.required_commit
+      ? labeled.filter(c => c.head_commit === task.required_commit || attemptCommits.has(`${c.clone_id}\n${task.required_commit}`))
+      : labeled
+    if (!withCommit.length) {
+      reasons.set(task.id, `Waiting for a matching clone that has commit ${task.required_commit.slice(0, 12)}`)
+      continue
+    }
+    const mode = task.queued_mode ?? task.mode ?? 'change'
+    const eligible = []
+    const agentBlocks = new Map()
+    for (const clone of withCommit) {
+      const blocked = AGENT_MODES.includes(mode) ? agentBlockOn(clone, task) : null
+      if (!blocked) eligible.push(clone)
+      else if (!agentBlocks.has(clone.device_id)) agentBlocks.set(clone.device_id, blocked)
+    }
+    if (!eligible.length) {
+      const note = [...agentBlocks.values()].join('; ')
+      reasons.set(task.id, pool.some(c => !c.online) ? `${note} (other clones are offline)` : note)
+      continue
+    }
+    // Deduplicate eligible computers (sorted deterministically by device name).
+    const byDevice = new Map()
+    for (const clone of eligible) {
+      if (!byDevice.has(clone.device_id)) byDevice.set(clone.device_id, clone)
+    }
+    const held = []
+    let ready = false
+    for (const device of byDevice.values()) {
+      const why = closedReason(device) ?? (device.load >= device.slots ? `Waiting for a free slot (${device.load} of ${device.slots} busy)` : null)
+      if (!why) { ready = true; break }
+      held.push(`${device.device_name}: ${why}`)
+    }
+    reasons.set(task.id, ready ? 'Waiting for a matching computer with a free slot' : held.join('; '))
+  }
+  return reasons
+}
+
 export async function automaticWait (db, task) {
   if (task.status !== 'waiting' || task.routing !== 'any') return task.status_reason
-  const { rows: [availability] } = await db.query(
-    `SELECT bool_or(d.connected_until > now()) AS online,
-       bool_or(d.connected_until > now() AND d.labels @> $3::text[]) AS labels,
-       bool_or(d.connected_until > now() AND d.labels @> $3::text[] AND ${revisionOnClone('$4::text')}) AS revision
-     FROM repository r JOIN device d ON d.id = r.device_id
-     WHERE r.project_repository_id = $1 AND d.account_id = $2 AND r.removed_at IS NULL
-       AND r.kind = 'git' AND d.revoked_at IS NULL`,
-    [task.project_repository_id, task.account_id, task.required_labels, task.required_commit])
-  if (!availability.online) return 'Waiting for a computer with a permitted clone to come online'
-  if (!availability.labels) return `Waiting for required labels: ${task.required_labels.join(', ')}`
-  if (task.required_commit && !availability.revision) return `Waiting for a matching clone that has commit ${task.required_commit.slice(0, 12)}`
-  return task.status_reason
+  return (await automaticWaits(db, task.account_id, [task])).get(task.id) ?? task.status_reason
 }
 
 /** When the old clone is unavailable, these are the alternatives the starter can explicitly select. */
