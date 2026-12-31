@@ -152,7 +152,7 @@ function transcript (task, outputs) {
           } else if (asked) {
             add('asks', `? Permission to ${asked.kind === 'command' ? `run: ${asked.detail.command}` : 'change files'}` +
               (asked.detail.byRule ? ' — allowed by your rule'
-                : asked.decision ? ` — ${asked.decision === 'accept' ? 'allowed' : 'declined'}${BY[asked.answered_by] ?? ''}`
+                : asked.decision ? ` — ${asked.decision === 'accept' ? `allowed${inbox.reach(asked.detail.granted)}` : 'declined'}${BY[asked.answered_by] ?? ''}`
                   : asked.routed_to && asked.status === 'pending' ? ' — with the project manager' : ' — waiting for you'))
           }
         }
@@ -316,7 +316,9 @@ function rulesPanel (computer) {
   const { el, act } = ui
   const projects = ui.overview().projects
   const all = 'Everything on this computer'
-  const options = () => projects.map(p => el('option', { value: p.id }, p.name))
+  // Projects go under labels that no two of them share, and that the whole computer does not share either.
+  const label = p => p.scope_label ?? p.name
+  const options = () => projects.map(p => el('option', { value: p.id }, label(p)))
   const rules = computer.allow_rules
   const list = el('div', { class: 'rule-list', 'aria-live': 'polite' })
   const filter = el('select', { class: 'rule-filter', 'aria-label': 'Filter rules by scope', 'data-focus': 'rule-filter' },
@@ -329,7 +331,8 @@ function rulesPanel (computer) {
       if (ruleFilter && ruleFilter !== (entry.projectId ?? 'global')) return
       const rule = entry.rule ?? entry
       const what = rule.files ? 'File changes' : rule.command + (rule.exact ? '' : ' …')
-      const scope = entry.projectId ? projects.find(p => p.id === entry.projectId)?.name ?? 'Deleted project · inactive' : all
+      const owner = entry.projectId && projects.find(p => p.id === entry.projectId)
+      const scope = entry.projectId ? owner ? label(owner) : 'Deleted project · inactive' : all
       const change = (action, projectId) => act(async () => {
         await ui.api(`/api/devices/${computer.id}/rules`, {
           method: 'PATCH', body: { action, index, revision: computer.rules_revision, projectId }

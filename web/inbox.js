@@ -58,9 +58,21 @@ export function card (approval, agent, place) {
         d.ruleComputer && ` on ${d.ruleComputer}`),
       el('div', { class: 'actions' },
         d.ruleProject && el('button', { class: 'plain always-project',
-          onclick: () => send({ decision: 'accept', always: 'project', projectId: d.ruleProject.id }) }, `Only in ${d.ruleProject.name}`),
+          onclick: () => send({ decision: 'accept', always: 'project', projectId: d.ruleProject.id }) }, `Only in ${projectLabel(d.ruleProject)}`),
         el('button', { class: 'plain always-computer', onclick: () => send({ decision: 'accept', always: true }) },
           'Everything on this computer'))))
+}
+
+/** The label a project has now among the owner's projects: two of one name are told apart. */
+const projectLabel = ({ id, name }) => ui.overview().projects?.find(p => p.id === id)?.scope_label ?? name
+
+/** How far an allowed request reaches from then on, in words; nothing for an answer recorded without it. */
+export function reach (granted) {
+  if (!granted) return ''
+  if (granted.scope === 'computer') return ', always, everything on this computer'
+  if (granted.scope !== 'project') return ' once'
+  const known = ui.overview().projects?.find(p => p.id === granted.projectId)
+  return `, always, only in ${known ? known.scope_label ?? known.name : 'a project that has since been deleted'}`
 }
 
 const summaryOf = q => q.kind === 'question'
@@ -75,7 +87,7 @@ function entries ({ questions, gates, calls = [] }) {
       const where = concierge ? `Concierge · ${q.computer}` : `Task #${q.task_number} · ${q.repository} · ${q.computer}`
       return {
         id: q.id, address: q.address,
-        sig: JSON.stringify([q.revision, q.detail.always ?? null, q.detail.ruleProject ?? null, q.routed_to ?? null, q.manager_note ?? null]),
+        sig: JSON.stringify([q.revision, q.detail.always ?? null, q.detail.ruleProject && projectLabel(q.detail.ruleProject), q.routed_to ?? null, q.manager_note ?? null]),
         title: concierge ? `The concierge of ${q.computer} needs you` : `${ui.agentName(q.agent)} needs you: task #${q.task_number}`,
         body: summaryOf(q),
         build: place => el('div', { class: 'waiting-item' },

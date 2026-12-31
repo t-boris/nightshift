@@ -45,11 +45,13 @@ async function dispatchOne (pool, deviceId, leaseSeconds) {
       if (project) next.manager = { ...next.manager, folder: folderOfProject(project) }
     }
     // An assistant of a call works in a folder of the call, inside the folder of the call's project when it has one.
-    let ruleProject = task.project_id
+    // Standing permissions follow the project this attempt works for, and no project when that is not plain.
+    let ruleProject = task.project_agrees ? task.project_id : null
     if (next.call) {
       const { rows: [found] } = await db.query(
         `SELECT d.id, d.title, p.id AS project_id, p.name AS project FROM discovery d LEFT JOIN project p ON p.id = d.project_id WHERE d.id = $1`, [next.call.id])
-      ruleProject = found?.project_id
+      // A conversation is a manager or the assistant of a call. One recorded as both gets the rules of neither.
+      ruleProject = next.manager ? null : found?.project_id
       if (found) next.call = { id: found.id, title: found.title, folder: found.project_id ? folderOfProject({ id: found.project_id, name: found.project }) : null }
     }
     await db.query(`INSERT INTO attempt (id, task_id, device_id, generation, lease_expires_at, agent, mode, reason, repository_id, agent_role, rule_project_id)
@@ -294,7 +296,7 @@ async function applyEvent (db, deviceId, event) {
       const kind = String(data.kind)
       const detail = { ...data.detail }
       // No executor-supplied rule, scope or auto-answer marker is authoritative.
-      for (const key of ['always', 'ruleProject', 'ruleComputer', 'byRule']) delete detail[key]
+      for (const key of ['always', 'ruleProject', 'ruleComputer', 'byRule', 'granted']) delete detail[key]
       const { rows: [computer] } = await db.query(
         `SELECT d.id, d.name, d.account_id, d.allow_rules, coalesce(d.project_rules, '[]'::jsonb) AS project_rules,
                 a.generation, p.id AS project_id, p.name AS project

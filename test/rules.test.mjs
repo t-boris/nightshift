@@ -1,7 +1,7 @@
 // What "Always allow" may cover.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { covered, ruleFor, sanitizeApprovalDetail } from '../server/rules.mjs'
+import { covered, ruleFor, sanitizeApprovalDetail, scopeLabels } from '../server/rules.mjs'
 
 const command = text => ['command', { command: text }]
 const exact = ({ sha, ...rule }) => rule
@@ -86,4 +86,28 @@ test('Z3/Z4: ACP delete and move inside worktree, symlink/outside flags, non-fil
   const afterRename = sanitizeApprovalDetail('command', scoped, 'pending', { id: 'p1', name: 'Alpha Two' })
   assert.deepEqual(afterRename.ruleProject, { id: 'p1', name: 'Alpha Two' })
   assert.deepEqual(sanitizeApprovalDetail('command', scoped, 'answered', null), scoped)
+})
+
+test('S6: every project has a label of its own wherever the scope of a rule is named', () => {
+  const projects = [
+    { id: 'prj_aaaa1111', name: 'Alpha' },
+    { id: 'prj_bbbb2222', name: 'Twin' },
+    { id: 'prj_cccc2222', name: 'Twin' },
+    { id: 'prj_dddd3333', name: 'Everything on this computer' },
+    { id: 'prj_eeee4444', name: 'All rules' },
+    // Named exactly like the label one of the twins would get.
+    { id: 'prj_ffff5555', name: 'Twin · 2222' }
+  ]
+  const labels = scopeLabels(projects)
+  assert.equal(labels.size, projects.length)
+  assert.equal(new Set(labels.values()).size, projects.length, JSON.stringify([...labels]))
+  assert.equal(labels.get('prj_aaaa1111'), 'Alpha', 'a name of its own stays as it is')
+  assert.equal(labels.get('prj_ffff5555'), 'Twin · 2222')
+  // Twins whose ids end alike are told apart by more of the id.
+  assert.equal(labels.get('prj_bbbb2222'), 'Twin · b2222')
+  assert.equal(labels.get('prj_cccc2222'), 'Twin · c2222')
+  for (const taken of ['Everything on this computer', 'All rules']) assert.ok(![...labels.values()].includes(taken))
+  // The order the projects come in changes nothing.
+  assert.deepEqual([...scopeLabels([...projects].reverse())].sort(), [...labels].sort())
+  assert.equal(scopeLabels([]).size, 0)
 })

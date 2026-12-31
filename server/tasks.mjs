@@ -8,7 +8,7 @@ import { lockDevice, PRIORITIES } from './scheduler.mjs'
 import { automaticWait, automaticWaits, moveOptions, routingOf } from './routing.mjs'
 import { repositoryDefaults, resolveWorkerSettings, settingsForAgent, workerSettings } from './worker-settings.mjs'
 import { roleOptions, snapshot, scopedRole } from './roles.mjs'
-import { ruleFor, sanitizeApprovalDetail, scopedRule } from './rules.mjs'
+import { ruleFor, sanitizeApprovalDetail, scopedRule, scopeLabels } from './rules.mjs'
 import { conciergeMode } from './agents.mjs'
 
 const text = (value, name, max) => {
@@ -483,9 +483,21 @@ export async function answerApproval (pool, accountId, approvalId, { decision, r
       throw new HttpError(400, 'Choose a valid rule scope')
     }
     if (approval.revision !== revision) throw new HttpError(409, 'The question has changed. Reload and answer again')
+    // What this answer would allow from now on: nothing, the attempt's project, or the whole computer.
+    const permission = approval.kind !== 'question' && decision === 'accept'
+    const wanted = !permission ? null : always === 'project' ? { scope: 'project', projectId } : always ? { scope: 'computer' } : { scope: 'once' }
     if (approval.status === 'answered') {
-      if (approval.decision === decision) return { decision, repeated: true }
-      throw new HttpError(409, `This question was already answered with "${approval.decision}"`)
+      if (approval.decision !== decision) throw new HttpError(409, `This question was already answered with "${approval.decision}"`)
+      // A second window succeeds only when it asked for what was really saved by the first.
+      const granted = approval.detail.granted
+      if (!permission) return { decision, repeated: true }
+      if (!granted) {
+        // Answered before scopes were kept: nothing is claimed about it.
+        if (wanted.scope === 'once') return { decision, repeated: true }
+        throw new HttpError(409, 'This was already allowed. Which rule was saved with it is not recorded: check the rules of the computer')
+      }
+      if (canonical(granted) === canonical(wanted)) return { decision, repeated: true, granted }
+      throw new HttpError(409, `This was already allowed ${await grantedWords(db, accountId, granted)}. Nothing was changed`)
     }
     if (approval.status !== 'pending' || approval.state !== 'open' || !approval.leased ||
         approval.revoked_at || approval.task_status === 'cancelling') {
@@ -522,18 +534,30 @@ export async function answerApproval (pool, accountId, approvalId, { decision, r
         })
       }
     }
-    await settle(db, approval, decision, given, 'owner', accountId)
-    return { decision }
+    await settle(db, approval, decision, given, 'owner', accountId, wanted)
+    return { decision, ...(wanted ? { granted: wanted } : {}) }
   })
+}
+
+/** In words, what an allowed request allowed from then on. */
+async function grantedWords (db, accountId, granted) {
+  if (granted.scope === 'computer') return 'for everything on this computer'
+  if (granted.scope !== 'project') return 'once, and no rule was saved'
+  const { rows } = await db.query('SELECT id, name FROM project WHERE account_id = $1', [accountId])
+  const label = scopeLabels(rows).get(granted.projectId)
+  return label ? `only in ${label}` : 'only in a project that has since been deleted'
 }
 
 /**
  * Record a decision on a pending request and hand it to the computer. `by` is who decided: owner, manager or rule; only
  * the owner is a person, whose account is `account`.
  */
-export async function settle (db, approval, decision, given, by, account = null) {
+export async function settle (db, approval, decision, given, by, account = null, granted = null) {
+  // A permission that was given says how far it reaches. Only the owner's own answer can reach past this once.
+  const reach = granted ?? (approval.kind !== 'question' && decision === 'accept' ? { scope: 'once' } : null)
   await db.query(`UPDATE approval SET status = 'answered', decision = $2, answers = $3, answered_at = now(), answered_by = $4,
-    answered_account = $5 WHERE id = $1`, [approval.id, decision, given, by, by === 'owner' ? account : null])
+    answered_account = $5, detail = CASE WHEN $6::jsonb IS NULL THEN detail ELSE detail || jsonb_build_object('granted', $6::jsonb) END
+    WHERE id = $1`, [approval.id, decision, given, by, by === 'owner' ? account : null, reach ? JSON.stringify(reach) : null])
   await appendCommand(db, approval.device_id, approval.attempt_id, {
     op: 'answer', attempt: approval.attempt_id, generation: approval.attempt_generation,
     question: approval.question, revision: approval.revision, decision, ...(given ? { answers: given } : {})

@@ -45,7 +45,11 @@ export async function nextEligible (db, device, attemptId) {
     const { rows } = await db.query(
       `SELECT t.*, r.destinations, r.name AS repository_name, r.id AS clone_id, r.git_address,
          -- A project manager works at the computer's desk, and still counts as work of the project it manages.
-         coalesce(r.project_id, t.data->'manager'->>'project') AS project_id,
+         -- The desk itself belongs to no project, whatever was once written on it.
+         CASE WHEN r.kind = 'concierge' THEN t.data->'manager'->>'project' ELSE r.project_id END AS project_id,
+         -- The project the task is shown in is the project of the clone it runs on, or no project's rule applies.
+         (r.kind = 'concierge' OR t.project_repository_id IS NULL OR r.project_id IS NOT DISTINCT FROM
+           (SELECT l.project_id FROM project_repository l WHERE l.id = t.project_repository_id)) AS project_agrees,
          (t.routing IS NULL OR r.project_repository_id = t.project_repository_id) AS matches_repository,
          (t.required_commit IS NULL OR ${revisionOnClone('t.required_commit')}) AS has_commit,
          (SELECT mode FROM task_message m WHERE m.task_id = t.id ORDER BY m.created_at DESC, m.id DESC LIMIT 1) AS queued_mode

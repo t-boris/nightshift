@@ -398,7 +398,7 @@ test('D1: /api/executor/limits, concierge settings and desktop rules list show p
   assert.equal(cliOut.code, 0, cliOut.output)
   const settings = JSON.parse(cliOut.output)
   // Only projects referenced by a live rule on this computer are included; Beta is never leaked.
-  assert.deepEqual(settings.projects, [{ id: projects[0].id, name: 'Alpha' }])
+  assert.deepEqual(settings.projects, [{ id: projects[0].id, name: 'Alpha', label: 'Alpha' }])
   assert.equal(settings.rules.length, 3)
 
   // Desktop UI helper renders command/file label and scope with zero "undefined".

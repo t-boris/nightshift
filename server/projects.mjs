@@ -6,6 +6,7 @@ import { newId } from '../shared/protocol.mjs'
 import { person, record } from './activity.mjs'
 import { transaction } from './db.mjs'
 import { HttpError } from './errors.mjs'
+import { scopeLabels } from './rules.mjs'
 
 // The colour bands of MarkView, given to new projects in turn.
 export const COLORS = ['#E5484D', '#F76B15', '#F5C518', '#30A46C', '#12A594', '#3E63DD', '#8E4EC6', '#D6409F']
@@ -69,7 +70,9 @@ export async function list (pool, accountId) {
                 WHERE q.account_id = $1 ORDER BY q.created_at DESC LIMIT 20`, [accountId])
   ])
   // The folder each project has on a computer, so that the page can say where its work lives.
-  return { projects: projects.rows.map(p => ({ ...p, folder: folderOfProject(p) })), requests: requests.rows }
+  // And the label under which it is told apart wherever the scope of a rule is named.
+  const labels = scopeLabels(projects.rows)
+  return { projects: projects.rows.map(p => ({ ...p, folder: folderOfProject(p), scope_label: labels.get(p.id) })), requests: requests.rows }
 }
 
 export const create = (pool, accountId, input) => transaction(pool, db => insertProject(db, accountId, input))
@@ -136,7 +139,7 @@ export async function assign (pool, accountId, repositoryId, input) {
         [repositoryId, accountId, projectId])
       : await db.query(
         `UPDATE repository r SET project_id = $3 FROM device d
-         WHERE r.id = $1 AND d.id = r.device_id AND d.account_id = $2`, [repositoryId, accountId, projectId])
+         WHERE r.id = $1 AND r.kind = 'git' AND d.id = r.device_id AND d.account_id = $2`, [repositoryId, accountId, projectId])
     if (!done.rowCount) throw new HttpError(404, 'Unknown repository')
     await record(db, { owner: accountId, by: person(accountId), subject: 'repository', id: repositoryId, action: 'project', detail: { projectId } })
     return { projectId }
@@ -182,7 +185,8 @@ export async function finish (pool, deviceId, id, input) {
   const error = input?.error ? String(input.error).slice(0, 1000) : null
   const repositoryId = error ? null : String(input?.repositoryId ?? '')
   if (!error) {
-    const { rowCount } = await pool.query('SELECT 1 FROM repository WHERE id = $1 AND device_id = $2', [repositoryId, deviceId])
+    // Only a repository joins a project: the desk of the computer is nobody's project.
+    const { rowCount } = await pool.query(`SELECT 1 FROM repository WHERE id = $1 AND device_id = $2 AND kind = 'git'`, [repositoryId, deviceId])
     if (!rowCount) throw new HttpError(400, 'This computer has not added that repository')
   }
   const { rows: [done] } = await pool.query(

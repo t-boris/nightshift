@@ -64,6 +64,7 @@ export async function talk (pool, accountId, deviceId, requestKey, input) {
   const text = manager && !input?.text ? MANAGER_START : words(input?.text)
   const chosen = choices(input)
   if (manager && !input?.fresh) throw new HttpError(400, 'A manager is launched, not continued from here: name the conversation to continue')
+  if (manager && input?.call) throw new HttpError(400, 'A conversation is the manager of a project or the assistant of a call, not both')
   return transaction(pool, async db => {
     // The computer first: a message to a running agent writes a command for it (see appendCommand).
     await db.query('SELECT id FROM device WHERE id = $1 AND account_id = $2 AND revoked_at IS NULL FOR UPDATE', [deviceId, accountId])

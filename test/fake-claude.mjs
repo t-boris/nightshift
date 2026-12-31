@@ -211,7 +211,15 @@ createInterface({ input: process.stdin }).on('line', line => {
     if (text.startsWith('scope edit')) return send({ type: 'control_request', request_id: 'q1',
       request: { subtype: 'can_use_tool', tool_name: 'Edit', input: { file_path: text.slice(11).split('\n')[0] } } })
     const command = text.startsWith('scope missing') ? undefined : /run: (.+)$/m.exec(text)?.[1] ?? 'node --test'
-    send({ type: 'control_request', request_id: 'q1', request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command } } })
+    const ask = () => send({ type: 'control_request', request_id: 'q1', request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command } } })
+    // `[after:<file>]` holds the request until that file exists, so a test can act between the start and the request.
+    const gate = /\[after:(\S+)\]/.exec(text)?.[1]
+    if (!gate) return ask()
+    const timer = setInterval(() => {
+      if (!existsSync(gate)) return
+      clearInterval(timer)
+      ask()
+    }, 50)
   }
 })
 process.stdin.on('end', () => process.exit(0))

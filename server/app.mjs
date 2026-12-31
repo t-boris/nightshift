@@ -26,6 +26,7 @@ import { COMPUTER_KINDS } from './access.mjs'
 import { checkBody, checkPath, describe, find, pickBody, pickSearch, route, table } from './router.mjs'
 import * as oauth from './oauth.mjs'
 import * as outage from './outage.mjs'
+import { scopeLabels } from './rules.mjs'
 import * as projects from './projects.mjs'
 import * as callassistant from './callassistant.mjs'
 import * as callnotice from './callnotice.mjs'
@@ -760,10 +761,12 @@ export async function createApp ({
         const { devices } = await tasks.overview(pool, device.account_id)
         const found = devices.find(d => d.id === deviceId)
         const scopedIds = [...new Set((found?.allow_rules ?? []).map(r => r.projectId).filter(Boolean))]
-        const projects = scopedIds.length
-          ? (await pool.query('SELECT id, name FROM project WHERE account_id = $1 AND id = ANY($2) ORDER BY name',
-            [device.account_id, scopedIds])).rows
+        // Only the projects its rules name are told to a computer, each under the label that tells it apart.
+        const all = scopedIds.length
+          ? (await pool.query('SELECT id, name FROM project WHERE account_id = $1 ORDER BY name, created_at', [device.account_id])).rows
           : []
+        const labels = scopeLabels(all)
+        const projects = all.filter(p => scopedIds.includes(p.id)).map(p => ({ ...p, label: labels.get(p.id) }))
         return json(response, 200, found ? { ...found, projects } : found)
       }
       if (path === '/api/executor/agents' && method === 'PUT') {

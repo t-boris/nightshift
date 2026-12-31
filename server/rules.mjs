@@ -70,6 +70,32 @@ export function sanitizeApprovalDetail (kind, detail, status = 'pending', projec
   return detail
 }
 
+export const WHOLE_COMPUTER = 'Everything on this computer'
+// What the list of rules already calls something else.
+const TAKEN = [WHOLE_COMPUTER, 'All rules']
+
+/**
+ * A label for each project wherever the scope of a rule is named: its name, and for a name that another project or
+ * another scope also has, the name with the end of its id. No two labels are the same, and a label keeps to its project.
+ */
+export function scopeLabels (projects) {
+  const times = new Map()
+  for (const { name } of projects) times.set(name, (times.get(name) ?? 0) + 1)
+  const plain = p => times.get(p.name) === 1 && !TAKEN.includes(p.name)
+  const used = new Set([...TAKEN, ...projects.filter(plain).map(p => p.name)])
+  const labels = new Map(projects.filter(plain).map(p => [p.id, p.name]))
+  for (const p of projects.filter(p => !plain(p)).sort((a, b) => a.id < b.id ? -1 : 1)) {
+    let length = Math.min(4, p.id.length)
+    let label = `${p.name} · ${p.id.slice(-length)}`
+    while (used.has(label) && length < p.id.length) label = `${p.name} · ${p.id.slice(-++length)}`
+    // Another project may be named exactly like this label.
+    while (used.has(label)) label += '′'
+    used.add(label)
+    labels.set(p.id, label)
+  }
+  return labels
+}
+
 // Keep the command/files nested. A pre-F94 matcher must never interpret a scoped grant as global.
 export const scopedRule = (rule, projectId, ownerId) => ({ rule, projectId, ownerId })
 
