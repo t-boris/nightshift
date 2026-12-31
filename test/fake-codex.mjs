@@ -52,7 +52,7 @@ function turn (turnId, text, skills = []) {
   if (counted) {
     const total = { inputTokens: counted, cachedInputTokens: 0, outputTokens: 0, reasoningOutputTokens: 0, totalTokens: counted }
     notify('thread/tokenUsage/updated', { threadId, turnId, tokenUsage: { total, last: total } })
-    return complete(turnId, 'completed')
+    if (!text.startsWith('privacy fixture change')) return complete(turnId, 'completed')
   }
   // A further change with no question, so that a reviewed revision can be amended.
   if (text.startsWith('amend')) {

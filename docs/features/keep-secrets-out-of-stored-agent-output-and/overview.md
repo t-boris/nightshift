@@ -2,7 +2,7 @@
 type: feature
 id: keep-secrets-out-of-stored-agent-output-and
 title: P2.09 · F87 Keep secrets out of stored agent output, and choose how long it is kept
-status: backlog
+status: in-review
 owner: Boris Tsekinovsky
 created: 2026-12-30
 provenance: "Created by an AI agent through MarkView from Second-wave review 2026-12-30: docs/local-mvp.md says output is stored as is; no redaction in executor/ or server/channel.mjs; nothing deletes events"
@@ -21,6 +21,7 @@ understanding:
 schema: 1
 ui_change: yes
 priority: critical
+updated: 2026-12-31
 ---
 
 # P2.09 · F87 Keep secrets out of stored agent output, and choose how long it is kept
@@ -42,3 +43,7 @@ priority: critical
 ## Problem
 
 ## Scope
+
+## Preview
+
+[Open the HTML preview](preview/index.html)

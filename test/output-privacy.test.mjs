@@ -48,7 +48,7 @@ const poll = (id, select, what) => until(async () => select(await service.task(i
 async function runTask (key) {
   const command = 'node -e \'console.log(process.env.NIGHTSHIFT_FIXTURE_TOKEN); ' +
     'console.log(require("node:fs").readFileSync(".synthetic-private","utf8")); console.log("public fixture output")\''
-  const answer = await service.submit(key, { repositoryId: repository, instruction: 'fixture change', testCommand: command })
+  const answer = await service.submit(key, { repositoryId: repository, instruction: 'privacy fixture change [usage 1000000]', testCommand: command })
   assert.equal(answer.status, 201)
   const id = answer.body.id
   const approval = await poll(id, task => task.approvals.find(row => row.status === 'pending'), 'the fixture approval')
@@ -64,6 +64,8 @@ test('marked output is redacted before the service stores it, then expired or er
   const result = fresh.attempts[0].result
   assert.match(result.test.output, /\[removed on the computer\]/)
   assert.match(result.test.output, /public fixture output/)
+  assert.match(result.diff, /a \+ b/)
+  assert.ok(fresh.attempts[0].cost.usd > 0)
   for (const secret of [envSecret, fileSecret]) assert.ok(!JSON.stringify(fresh).includes(secret))
   const output = id => service.call('/api/tasks/' + id + '/output')
   assert.match(JSON.stringify((await output(fresh.id)).body), /removed on the computer/)
