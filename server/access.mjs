@@ -56,6 +56,27 @@ const OWNERS = {
  * What a computer reaches when it acts for its owner, as the local MCP server of an IDE does (F16): only its own
  * active Git folders and non-concierge tasks in them, while the computer itself is not revoked. `$2` is the computer.
  */
+// Inputs are fixed column expressions and parameter placeholders from internal queries.
+export const projectMembership = (project, viewer) =>
+  `EXISTS (SELECT 1 FROM project access_project WHERE access_project.id = ${project}
+    AND (access_project.account_id = ${viewer} OR EXISTS
+      (SELECT 1 FROM project_member pm WHERE pm.project_id = access_project.id AND pm.account_id = ${viewer})))`
+
+const ITEM_PROJECT = 'CASE WHEN pr.id IS NULL THEN repo.project_id ELSE pr.project_id END'
+const MEMBER_READ = {
+  item: `SELECT w.id FROM work_item w JOIN repository repo ON repo.id = w.repository_id
+    LEFT JOIN project_repository pr ON pr.id = w.project_repository_id
+    WHERE w.id = ANY($1) AND ${projectMembership(ITEM_PROJECT, '$2')}`,
+  discovery: `SELECT d.id FROM discovery d WHERE d.id = ANY($1) AND d.removed_at IS NULL
+    AND ${projectMembership('d.project_id', '$2')}`,
+  workflow: `SELECT w.id FROM workflow w WHERE w.id = ANY($1) AND w.removed_at IS NULL
+    AND ${projectMembership('w.project_id', '$2')}`,
+  run: `SELECT r.id FROM run r JOIN work_item w ON w.id = r.work_item_id
+    JOIN repository repo ON repo.id = r.repository_id
+    LEFT JOIN project_repository pr ON pr.id = w.project_repository_id
+    WHERE r.id = ANY($1) AND ${projectMembership(ITEM_PROJECT, '$2')}`
+}
+
 const MEMBER_PROJECTS = `SELECT p.id, $2::text AS account_id FROM project p WHERE p.id = ANY($1)
   AND (p.account_id = $2 OR EXISTS (SELECT 1 FROM project_member m WHERE m.project_id = p.id AND m.account_id = $2))`
 
@@ -114,7 +135,12 @@ export async function may (db, who, action, kind, ids) {
       for (const row of archived) found.set(row.id, row)
     }
   }
-  return wanted.every(id => found.get(id)?.account_id === who.account || found.get(id)?.open === true)
+  const allowed = id => found.get(id)?.account_id === who.account || found.get(id)?.open === true
+  const denied = wanted.filter(id => !allowed(id))
+  if (!denied.length) return true
+  if (who.device || action !== 'member' || !Object.hasOwn(MEMBER_READ, kind)) return false
+  const shared = await db.query(MEMBER_READ[kind], [denied, who.account])
+  return shared.rowCount === denied.length
 }
 
 /** Refuse with "not found", whether the thing belongs to someone else or does not exist. */

@@ -1,5 +1,6 @@
 // Work items: criteria, notes, evidence and the gated lifecycle (F35, F52, F62, F63).
 import { newId } from '../shared/protocol.mjs'
+import { projectMembership } from './access.mjs'
 import { person, record } from './activity.mjs'
 import { transaction } from './db.mjs'
 import { HttpError } from './errors.mjs'
@@ -345,14 +346,17 @@ export async function acceptNote (pool, accountId, noteId, input) {
   })
 }
 
-export async function listItems (pool, accountId) {
+export async function listItems (pool, accountId, projectId = null) {
   const { rows } = await pool.query(
     `SELECT w.id, w.number, w.kind, w.title, w.state, w.repository_id, w.project_repository_id,
        coalesce(p.name, r.name) AS repository,
        CASE WHEN p.id IS NULL THEN r.project_id ELSE p.project_id END AS project_id
      FROM work_item w JOIN repository r ON r.id = w.repository_id
      LEFT JOIN project_repository p ON p.id = w.project_repository_id
-     WHERE w.account_id = $1 ORDER BY w.number DESC LIMIT 200`, [accountId])
+     WHERE ($2::text IS NULL AND w.account_id = $1) OR
+       ($2::text = CASE WHEN p.id IS NULL THEN r.project_id ELSE p.project_id END
+         AND (w.account_id = $1 OR ${projectMembership('$2', '$1')}))
+     ORDER BY w.number DESC LIMIT 200`, [accountId, projectId])
   return { items: rows }
 }
 
@@ -363,7 +367,8 @@ export async function itemDetail (pool, accountId, itemId) {
     `SELECT w.*, CASE WHEN p.id IS NULL THEN r.project_id ELSE p.project_id END AS project_id
      FROM work_item w JOIN repository r ON r.id = w.repository_id
      LEFT JOIN project_repository p ON p.id = w.project_repository_id
-     WHERE w.id = $1 AND w.account_id = $2`, [itemId, accountId])
+     WHERE w.id = $1 AND (w.account_id = $2 OR
+       ${projectMembership('CASE WHEN p.id IS NULL THEN r.project_id ELSE p.project_id END', '$2')})`, [itemId, accountId])
   if (!item) throw new HttpError(404, 'Unknown work item')
   const proof = await criteriaWithProof(pool, itemId)
   const [tasks, notes, events] = await Promise.all([

@@ -121,4 +121,37 @@ test('a member attaches their clone, runs a task there and shares the named resu
   assert.equal(cost.status, 200)
   assert.deepEqual(cost.body.members.map(m => [m.name, m.attempts]), [['clone-owner', 1]])
   assert.equal((await withCookie('', `projects/${shared}/shared-tasks`)).status, 401)
+
+  const item = await withCookie(owner, 'items', 'POST', {
+    repositoryId: own, title: 'Shared draft', description: 'Project context'
+  })
+  assert.equal(item.status, 201)
+  const call = await withCookie(owner, 'discoveries', 'POST', { title: 'Project call', projectId: shared })
+  assert.equal(call.status, 201)
+  const workflow = await withCookie(owner, 'workflows', 'POST', {
+    name: 'Shared workflow', definition: { steps: [{ id: 'plan', type: 'agent', mode: 'investigate' }] }
+  })
+  assert.equal(workflow.status, 201, JSON.stringify(workflow.body))
+  const copy = await withCookie(owner, `workflows/${workflow.body.id}/copy`, 'POST', { projectId: shared })
+  assert.equal(copy.status, 200, JSON.stringify(copy.body))
+
+  for (const [kind, property, id] of [
+    ['items', 'items', item.body.id], ['discoveries', 'spaces', call.body.id], ['workflows', 'workflows', copy.body.id]
+  ]) {
+    const list = await withCookie(guest, `${kind}?project=${shared}`)
+    assert.equal(list.status, 200)
+    assert.ok(list.body[property].some(row => row.id === id))
+    assert.equal((await withCookie(guest, `${kind}/${id}`)).status, 200)
+  }
+  assert.equal((await withCookie(guest, `workflows/${workflow.body.id}`)).status, 404)
+  const guestItem = await withCookie(guest, 'items', 'POST', { repositoryId: logicalId, title: 'Guest draft' })
+  assert.equal(guestItem.status, 201)
+  assert.equal((await withCookie(owner, 'items/' + guestItem.body.id)).status, 200)
+  const guestCall = await withCookie(guest, 'discoveries', 'POST', { title: 'Guest call', projectId: shared })
+  assert.equal(guestCall.status, 201)
+  assert.equal((await withCookie(owner, 'discoveries/' + guestCall.body.id)).status, 200)
+  assert.equal((await withCookie(guest, `projects/${shared}/membership`, 'DELETE')).status, 200)
+  for (const [kind, id] of [['items', item.body.id], ['discoveries', call.body.id], ['workflows', copy.body.id]]) {
+    assert.equal((await withCookie(guest, `${kind}/${id}`)).status, 404)
+  }
 })

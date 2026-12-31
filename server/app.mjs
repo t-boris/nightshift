@@ -398,21 +398,25 @@ export async function createApp ({
     route('GET', '/api/tasks', { own: "the caller's own tasks", queryFields: ['before', 'q'] }, async ({ response, account, search }) =>
       json(response, 200, await tasks.searchTasks(pool, account, { before: search.get('before'), query: search.get('q') }))),
     // Work items, their evidence and the steps from a reviewed change to the base branch.
-    route('GET', '/api/items', { own: "the caller's own work items" }, async ({ response, account }) =>
-      json(response, 200, await work.listItems(pool, account))),
+    route('GET', '/api/items', {
+      action: 'member', query: { project: 'project' }
+    }, async ({ response, account, search }) => json(response, 200, await work.listItems(pool, account, search.get('project')))),
     route('POST', '/api/items', {
-      json: true, body: { repositoryId: 'repository' }, fields: ['kind', 'title', 'description', 'criteria']
+      action: 'member', json: true, body: { repositoryId: 'repository' }, fields: ['kind', 'title', 'description', 'criteria']
     }, async ({ response, account, body }) =>
       json(response, 201, await work.createItem(pool, account, body))),
-    route('GET', '/api/discoveries', { own: "the caller's own calls" }, async ({ response, account }) =>
-      json(response, 200, await discovery.listSpaces(pool, account))),
+    route('GET', '/api/discoveries', {
+      action: 'member', query: { project: 'project' }
+    }, async ({ response, account, search }) => json(response, 200, await discovery.listSpaces(pool, account, search.get('project')))),
     route('POST', '/api/discoveries', {
-      json: true, body: { projectId: 'project' }, fields: ['title', 'retentionHours', 'startsAt', 'minutes', 'venue']
+      action: 'member', json: true, body: { projectId: 'project' }, fields: ['title', 'retentionHours', 'startsAt', 'minutes', 'venue']
     }, async ({ response, account, body }) =>
       json(response, 201, await discovery.createSpace(pool, account, body))),
-    route('GET', '/api/discoveries/:discovery', {}, async ({ response, account, params }) => {
+    route('GET', '/api/discoveries/:discovery', { action: 'member' }, async ({ response, account, params }) => {
       const found = await discovery.detail(pool, account, params.discovery)
-      return json(response, 200, { ...found, ...await callassistant.overview(pool, account, found.id) })
+      const tools = found.account_id === account
+        ? await callassistant.overview(pool, account, found.id) : { assistant: null, files: [] }
+      return json(response, 200, { ...found, ...tools })
     }),
     route('POST', '/api/discoveries/:discovery/assistant', {
       json: true, body: { computerId: 'device' }, fields: ['text', 'agent', 'model', 'permission']
@@ -457,9 +461,9 @@ export async function createApp ({
       json(response, 200, await discovery.requestAnalysis(pool, account, params.source, body))),
     route('POST', '/api/sources/:source/revoke', {}, async ({ response, account, params }) =>
       json(response, 200, await discovery.revoke(pool, account, params.source))),
-    route('GET', '/api/items/:item', {}, async ({ response, account, params }) => {
+    route('GET', '/api/items/:item', { action: 'member' }, async ({ response, account, params }) => {
       const item = await work.itemDetail(pool, account, params.item)
-      return json(response, 200, { ...item, origin: await discovery.originOf(pool, item.id) })
+      return json(response, 200, { ...item, origin: await discovery.originOf(pool, item.id, account) })
     }),
     route('PATCH', '/api/items/:item', {
       json: true, body: { removeCriterion: 'criterion' }, fields: ['title', 'description', 'addCriterion']
@@ -579,13 +583,13 @@ export async function createApp ({
     }, async ({ response, account, params, key, body }) =>
       json(response, 200, await subscriptions.correct(pool, account, params.subscription, key, body))),
     // Workflows and their runs.
-    route('GET', '/api/workflows', { query: { project: 'project' } }, async ({ response, account, search }) =>
+    route('GET', '/api/workflows', { action: 'member', query: { project: 'project' } }, async ({ response, account, search }) =>
       json(response, 200, await workflows.listWorkflows(pool, account, search.get('project')))),
     route('POST', '/api/workflows', { body: { 'definition.steps[].roleId': 'role' }, json: true, fields: ['name', 'definition'] }, async ({ response, account, body }) =>
       json(response, 201, await workflows.saveWorkflow(pool, account, null, body))),
     route('POST', '/api/workflows/import', { json: EXCHANGE_BODY_LIMIT, body: { projectId: 'project' }, fields: ['document', 'confirmRoles'] }, async ({ response, account, body }) =>
       json(response, 201, await workflows.importWorkflow(pool, account, body.document, { projectId: body.projectId, confirmRoles: body.confirmRoles }))),
-    route('GET', '/api/workflows/:workflow', {}, async ({ response, account, params }) =>
+    route('GET', '/api/workflows/:workflow', { action: 'member' }, async ({ response, account, params }) =>
       json(response, 200, await workflows.workflowDetail(pool, account, params.workflow))),
     route('PUT', '/api/workflows/:workflow', { body: { 'definition.steps[].roleId': 'role' }, json: true, fields: ['name', 'definition'] }, async ({ response, account, params, body }) =>
       json(response, 200, await workflows.saveWorkflow(pool, account, params.workflow, body))),
@@ -600,7 +604,9 @@ export async function createApp ({
       ['unpublish', workflows.unpublish, {}],
       ['copy', workflows.addToProject, { projectId: 'project' }],
       ['library', workflows.takeLibraryVersion, {}]
-    ].map(([action, act, refs]) => route('POST', `/api/workflows/:workflow/${action}`, { json: true, body: refs },
+    ].map(([action, act, refs]) => route('POST', `/api/workflows/:workflow/${action}`, {
+      ...(action === 'copy' && { action: 'member' }), json: true, body: refs
+    },
       async ({ response, account, params, body }) => json(response, 200, await act(pool, account, params.workflow, body)))),
     route('POST', '/api/workflows/:workflow/publish', {}, async ({ response, account, params }) =>
       json(response, 200, await workflows.publish(pool, account, params.workflow))),
@@ -609,7 +615,7 @@ export async function createApp ({
       channel.tick()
       return json(response, result.existing ? 200 : 201, result)
     }),
-    route('GET', '/api/runs/:run', {}, async ({ response, account, params }) =>
+    route('GET', '/api/runs/:run', { action: 'member' }, async ({ response, account, params }) =>
       json(response, 200, await workflows.runDetail(pool, account, params.run))),
     route('POST', '/api/runs/:run/stop', {}, async ({ response, account, params }) => {
       const result = await workflows.stopRun(pool, account, params.run)

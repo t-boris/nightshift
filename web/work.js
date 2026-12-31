@@ -201,7 +201,8 @@ export async function renderItems (item) {
   const selectedItem = item?.id
   const { el, api, draw } = ui
   const overview = ui.overview()
-  const items = overview.within((await api('/api/items')).items)
+  const address = overview.project ? `/api/items?project=${encodeURIComponent(overview.project)}` : '/api/items'
+  const items = overview.within((await api(address)).items)
   const repositories = overview.projectRepositories.filter(r => r.clones.length)
   draw('item-list', [items, selectedItem, repositories.map(r => r.id)], () => {
     $('item-list').replaceChildren(

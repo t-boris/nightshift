@@ -621,7 +621,8 @@ export async function renderDiscovery (space) {
   selected = space?.id
   const { draw } = ui
   const { project } = ui.overview()
-  const everything = (await ui.api('/api/discoveries')).spaces
+  const address = project ? `/api/discoveries?project=${encodeURIComponent(project)}` : '/api/discoveries'
+  const everything = (await ui.api(address)).spaces
   // Inside a project: its calls. At the top: only what belongs to no project.
   const spaces = project ? everything.filter(s => s.project_id === project) : everything.filter(s => !s.project_id)
   const page = $('discovery-page')
