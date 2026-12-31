@@ -69,7 +69,7 @@ export async function eraseOutput (pool, accountId, taskId) {
 
 const age = "make_interval(days => (p.output_policy->>'days')::int)"
 const scope = 'JOIN task t ON t.id = a.task_id LEFT JOIN repository r ON r.id = coalesce(a.repository_id, t.repository_id) ' +
-  'JOIN project p ON p.id = coalesce(a.rule_project_id, r.project_id) AND p.account_id = t.account_id'
+  'JOIN project p ON p.id = coalesce(a.rule_project_id, r.project_id) AND (p.account_id = t.account_id OR t.shared_project_id = p.id)'
 
 export async function expireOutput (pool) {
   const { rows } = await pool.query('UPDATE event e SET body = ' + clear('e.body', 'e.kind') + ' FROM attempt a ' + scope +

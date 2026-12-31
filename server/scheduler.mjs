@@ -53,7 +53,9 @@ export async function nextEligible (db, device, attemptId) {
          (r.kind = 'concierge' OR t.project_repository_id IS NULL OR r.project_id IS NOT DISTINCT FROM
            (SELECT l.project_id FROM project_repository l WHERE l.id = t.project_repository_id)) AS project_agrees,
          (SELECT jsonb_array_length(coalesce(p.output_policy->'secretFiles', '[]'::jsonb)) > 0
-          FROM project p WHERE p.account_id = t.account_id AND p.id = CASE WHEN r.kind = 'concierge' THEN
+          FROM project p WHERE (p.account_id = t.account_id OR EXISTS
+            (SELECT 1 FROM project_member m WHERE m.project_id = p.id AND m.account_id = t.account_id))
+            AND p.id = CASE WHEN r.kind = 'concierge' THEN
             coalesce(t.data->'manager'->>'project', (SELECT d.project_id FROM discovery d WHERE d.id = t.data->'call'->>'id'))
             ELSE r.project_id END
          ) AS needs_output_redaction,

@@ -1,6 +1,8 @@
 // Discovery before a project (F39), transcripts of recordings (F44, F46) and requirements a local agent
 // proposes from them (F42). The service holds text and metadata only: a recording never reaches it.
 import { newId, sha256 } from '../shared/protocol.mjs'
+import { projectMembership } from './access.mjs'
+import { projectForMember } from './project-members.mjs'
 import { person, record } from './activity.mjs'
 import { transaction } from './db.mjs'
 import { HttpError } from './errors.mjs'
@@ -67,7 +69,7 @@ export async function insertSpace (db, accountId, input, by = person(accountId))
   const hours = Number(input?.retentionHours ?? 72)
   if (!Number.isInteger(hours) || hours < 1 || hours > 720) throw new HttpError(400, 'Retention is 1 to 720 hours')
   const id = newId('disc')
-  const projectId = await ownedProject(db, accountId, input?.projectId)
+  const projectId = await projectForMember(db, accountId, input?.projectId)
   const startsAt = startOf(input?.startsAt)
   const minutes = input?.minutes === undefined ? 30 : minutesOf(input.minutes)
   const venue = venueOf(input?.venue ?? '')
@@ -139,7 +141,7 @@ export async function startProject (pool, accountId, id, input) {
   })
 }
 
-export async function listSpaces (pool, accountId) {
+export async function listSpaces (pool, accountId, projectId = null) {
   const { rows } = await pool.query(
     `SELECT d.id, d.title, d.retention_hours, d.created_at, d.project_id, d.starts_at, d.planned_minutes, d.venue,
        coalesce(d.starts_at, r.first_at, d.created_at) AS happens_at,
@@ -155,7 +157,9 @@ export async function listSpaces (pool, accountId) {
               coalesce(sum(duration_ms), 0)::float AS ms,
               min(created_at) AS first_at
        FROM recording WHERE discovery_id = d.id) r
-     WHERE d.account_id = $1 AND d.removed_at IS NULL ORDER BY happens_at DESC, d.created_at DESC`, [accountId])
+     WHERE d.removed_at IS NULL AND (($2::text IS NULL AND d.account_id = $1) OR
+       (d.project_id = $2 AND (d.account_id = $1 OR ${projectMembership('$2', '$1')})))
+     ORDER BY happens_at DESC, d.created_at DESC`, [accountId, projectId])
   return { spaces: rows }
 }
 
@@ -200,7 +204,10 @@ function judge (candidate, passages) {
 }
 
 export async function detail (pool, accountId, spaceId) {
-  const found = await space(pool, accountId, spaceId)
+  const { rows: [found] } = await pool.query(
+    `SELECT d.* FROM discovery d WHERE d.id = $1 AND d.removed_at IS NULL
+      AND (d.account_id = $2 OR ${projectMembership('d.project_id', '$2')})`, [spaceId, accountId])
+  if (!found) throw new HttpError(404, 'Unknown discovery space')
   const [sources, passages, recordings, candidates, analyses, live] = await Promise.all([
     pool.query(`SELECT id, kind, title, revision, revoked_at, recording_id, created_at FROM source
                 WHERE discovery_id = $1 ORDER BY created_at`, [spaceId]),
@@ -380,10 +387,12 @@ export async function promote (pool, accountId, spaceId, input) {
 }
 
 /** For a work item: what came from a discovery space, and the passages behind each line. */
-export async function originOf (pool, itemId) {
+export async function originOf (pool, itemId, accountId) {
   const { rows } = await pool.query(
     `SELECT c.id, c.kind, c.body, c.citations, c.discovery_id, d.title AS space FROM candidate c
-     JOIN discovery d ON d.id = c.discovery_id WHERE c.work_item_id = $1 ORDER BY c.seq`, [itemId])
+     JOIN discovery d ON d.id = c.discovery_id WHERE c.work_item_id = $1
+       AND (d.account_id = $2 OR ${projectMembership('d.project_id', '$2')})
+     ORDER BY c.seq`, [itemId, accountId])
   return rows
 }
 

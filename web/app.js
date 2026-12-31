@@ -47,6 +47,22 @@ if (location.search) history.replaceState(null, '', location.pathname + location
 if (arrived) sessionStorage.setItem('nightshift.pair', arrived)
 arrived = sessionStorage.getItem('nightshift.pair')
 
+const PROJECT_INVITATION = 'nightshift.project-invitation'
+const PROJECT_OAUTH = 'nightshift.project-oauth'
+function captureProjectInvitation () {
+  const invite = /^#join-project=([A-Za-z0-9_-]{32,100})$/.exec(location.hash)
+  if (!invite) return false
+  sessionStorage.setItem(PROJECT_INVITATION, invite[1])
+  history.replaceState(null, '', location.pathname)
+  return true
+}
+if (sessionStorage.getItem(PROJECT_OAUTH)) {
+  if (location.hash === '#/projects' && !arrivedError) sessionStorage.removeItem(PROJECT_INVITATION)
+  sessionStorage.removeItem(PROJECT_OAUTH)
+}
+captureProjectInvitation()
+currentHash = location.hash
+
 /** Build an element. Text is always inserted as text, never as markup. */
 function el (tag, attributes = {}, ...children) {
   const node = document.createElement(tag)
@@ -145,6 +161,7 @@ function navigate (hash) {
 // refresh must finish before a new one can draw into the same DOM.
 function visit ({ fresh = false } = {}) {
   saveInputs()
+  if (captureProjectInvitation()) loginMode = 'invitation'
   currentHash = location.hash
   loading = true
   const fromMissing = view === 'missing'
@@ -342,6 +359,18 @@ async function refresh ({ fresh = true } = {}) {
     if (!result) {
       result = await api('/api/overview')
       rawOverview = result
+    }
+    const invitation = sessionStorage.getItem(PROJECT_INVITATION)
+    if (invitation) {
+      try {
+        const joined = await api('/api/project-invitations/accept', { method: 'POST', body: { code: invitation } })
+        sessionStorage.removeItem(PROJECT_INVITATION)
+        return navigate(nav.address({ view: 'projects', project: joined.projectId }))
+      } catch (error) {
+        if (error.status === 401) throw error
+        sessionStorage.removeItem(PROJECT_INVITATION)
+        alertLine(error.message)
+      }
     }
     if (overview && result.accountId !== overview.accountId) {
       loading = true
@@ -772,7 +801,7 @@ function renderTask (task, items) {
 }
 
 // Which way in the signed-out screen offers: sign in, the first account, or an invitation.
-let loginMode = 'signin'
+let loginMode = sessionStorage.getItem(PROJECT_INVITATION) ? 'invitation' : 'signin'
 let providers = []
 
 async function showLogin () {
@@ -814,6 +843,7 @@ function renderLogin () {
   $('register-form').hidden = !creating
   $('grant-name').textContent = loginMode === 'setup' ? 'Setup secret' : 'Invitation'
   $('grant-label').hidden = !creating
+  if (loginMode === 'invitation' && !$('grant').value) $('grant').value = sessionStorage.getItem(PROJECT_INVITATION) ?? ''
   $('login-or-text').textContent = creating ? 'or with a password' : 'or'
   $('have-invitation').hidden = loginMode === 'setup'
   $('have-invitation').textContent = loginMode === 'signin' ? 'I have an invitation' : 'Back to sign in'
@@ -830,7 +860,8 @@ function grantMissing () {
 
 async function withProvider (provider, purpose) {
   const grant = $('grant').value.trim()
-  const returnTo = location.hash
+  const joining = purpose !== 'link' && loginMode === 'invitation' && grant === sessionStorage.getItem(PROJECT_INVITATION)
+  const returnTo = joining ? '#/projects' : location.hash
   const body = purpose === 'link'
     ? { purpose, returnTo }
     : loginMode === 'setup' ? { setupSecret: grant, returnTo }
@@ -839,6 +870,7 @@ async function withProvider (provider, purpose) {
   if (purpose !== 'link' && loginMode !== 'signin' && !grant) return grantMissing()
   try {
     const { url } = await api(`/api/auth/${provider.id}/start`, { method: 'POST', body })
+    if (joining) sessionStorage.setItem(PROJECT_OAUTH, 'pending')
     location.assign(url)
   } catch (error) {
     $('login-error').textContent = error.message
@@ -851,6 +883,10 @@ async function enter (path, body) {
   pageError(null)
   try {
     await api(path, { method: 'POST', body })
+    if (path === '/api/register' && body.invitation && body.invitation === sessionStorage.getItem(PROJECT_INVITATION)) {
+      sessionStorage.removeItem(PROJECT_INVITATION)
+      navigate('#/projects')
+    }
     for (const id of ['signin-password', 'register-password', 'grant']) $(id).value = ''
     loginMode = 'signin'
     refresh()

@@ -138,8 +138,9 @@ export function resolveWorkerSettings (defaults = {}, choices = {}, agents = [])
 export async function repositoryDefaults (db, account, repository) {
   const { rows: [row] } = await db.query(
     `SELECT p.settings->'worker' AS worker
-     FROM project p WHERE p.account_id = $1 AND p.id = coalesce(
-       (SELECT project_id FROM project_repository WHERE id = $2 AND account_id = $1),
+     FROM project p WHERE (p.account_id = $1 OR EXISTS
+       (SELECT 1 FROM project_member m WHERE m.project_id = p.id AND m.account_id = $1)) AND p.id = coalesce(
+       (SELECT project_id FROM project_repository WHERE id = $2),
        (SELECT CASE WHEN pr.id IS NULL THEN r.project_id ELSE pr.project_id END
         FROM repository r JOIN device d ON d.id = r.device_id
         LEFT JOIN project_repository pr ON pr.id = r.project_repository_id

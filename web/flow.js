@@ -509,12 +509,14 @@ export async function renderFlows ({ kind, id, detail }) {
   const overview = ui.overview()
   const inProject = Boolean(overview.project)
   const [{ workflows: library, runs }, listed, own] = await Promise.all([
-    api('/api/workflows'), api('/api/items'), inProject ? api(`/api/workflows?project=${encodeURIComponent(overview.project)}`) : null])
+    api('/api/workflows'),
+    api(inProject ? `/api/items?project=${encodeURIComponent(overview.project)}` : '/api/items'),
+    inProject ? api(`/api/workflows?project=${encodeURIComponent(overview.project)}`) : null])
   const workflows = inProject ? own.workflows : library
   const items = overview.within(listed.items)
   // Workflow definitions are shared. Inside a project: its runs, and the items they start on. At the top level a run
   // can only be one of a repository that belongs to no project.
-  const shown = inProject ? overview.within(runs)
+  const shown = inProject ? overview.within(own.runs)
     : runs.filter(r => !overview.everything.find(x => x.id === r.repository_id)?.project_id)
   const stateOf = w => w.unpublished ? 'unpublished' : w.version ? `v${w.version}` : 'draft'
   draw('flow-list', [workflows, library, shown, selected, inProject, pendingImport], () => {

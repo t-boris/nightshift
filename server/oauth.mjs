@@ -6,6 +6,7 @@ import { newSecret, sha256 } from '../shared/protocol.mjs'
 import { createAccount, hasAccount } from './accounts.mjs'
 import { transaction } from './db.mjs'
 import { HttpError } from './errors.mjs'
+import { acceptProjectGrant } from './project-members.mjs'
 
 export const STATE_COOKIE = 'ns_oauth'
 export const STATE_SECONDS = 600
@@ -132,6 +133,9 @@ export async function finish (pool, provider, origin, { state, code, cookieState
         throw new HttpError(403, `No NightShift account uses this ${provider.name} login. ` +
           'Sign in another way and link it in your profile')
       }
+      return known.account_id
+    }
+    if (known && attempt.purpose === 'invitation' && await acceptProjectGrant(db, attempt.grant_hash, known.account_id)) {
       return known.account_id
     }
     if (known) throw new HttpError(409, `This ${provider.name} account already has a NightShift account. Sign in`)

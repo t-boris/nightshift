@@ -1,6 +1,8 @@
 // Publishing workflows and running them (F53). The engine keeps no memory of its own: each pass reads the
 // run from the database and starts what has become possible, so any instance can continue any run.
 import { newId, sha256 } from '../shared/protocol.mjs'
+import { projectMembership } from './access.mjs'
+import { projectForMember } from './project-members.mjs'
 import { blockReason } from '../shared/agents.mjs'
 import { transaction } from './db.mjs'
 import { person, record, system } from './activity.mjs'
@@ -94,7 +96,10 @@ export async function saveWorkflow (pool, accountId, id, input = {}) {
 }
 
 export async function workflowDetail (pool, accountId, id) {
-  const workflow = await ownedWorkflow(pool, accountId, id)
+  const { rows: [workflow] } = await pool.query(
+    `SELECT w.* FROM workflow w WHERE w.id = $1 AND w.removed_at IS NULL
+      AND (w.account_id = $2 OR ${projectMembership('w.project_id', '$2')})`, [id, accountId])
+  if (!workflow) throw new HttpError(404, 'Unknown workflow')
   const { rows: versions } = await pool.query(
     'SELECT id, number, published_at FROM workflow_version WHERE workflow_id = $1 ORDER BY number DESC', [id])
   return {
@@ -128,7 +133,8 @@ export async function listWorkflows (pool, accountId, projectId = null) {
   const [workflows, runs] = await Promise.all([
     pool.query(`SELECT w.id, w.name, w.project_id, w.source_id, w.unpublished_at IS NOT NULL AS unpublished,
                   (SELECT max(number) FROM workflow_version v WHERE v.workflow_id = w.id) AS version
-                FROM workflow w WHERE w.account_id = $1 AND w.removed_at IS NULL AND w.project_id IS NOT DISTINCT FROM $2
+                FROM workflow w WHERE w.removed_at IS NULL AND w.project_id IS NOT DISTINCT FROM $2
+                  AND (w.account_id = $1 OR ${projectMembership('w.project_id', '$1')})
                 ORDER BY w.created_at`, [accountId, projectId || null]),
     pool.query(`SELECT r.id, r.number, r.status, r.reason, r.created_at, w.name, v.number AS version,
                   i.title AS item, r.repository_id,
@@ -137,7 +143,11 @@ export async function listWorkflows (pool, accountId, projectId = null) {
                 FROM run r JOIN workflow_version v ON v.id = r.version_id JOIN workflow w ON w.id = v.workflow_id
                 JOIN work_item i ON i.id = r.work_item_id JOIN repository repo ON repo.id = r.repository_id
                 LEFT JOIN project_repository p ON p.id = i.project_repository_id
-                WHERE r.account_id = $1 ORDER BY r.number DESC LIMIT 50`, [accountId])
+                WHERE ($2::text IS NULL AND r.account_id = $1) OR
+                 ($2::text = CASE WHEN p.id IS NULL THEN repo.project_id ELSE p.project_id END
+                   AND (r.account_id = $1 OR ${projectMembership('$2', '$1')}))
+                ORDER BY CASE WHEN $2::text IS NOT NULL THEN r.created_at END DESC, r.number DESC, r.id
+                LIMIT 50`, [accountId, projectId || null])
   ])
   return { workflows: workflows.rows, runs: runs.rows }
 }
@@ -189,7 +199,7 @@ export async function addToProject (pool, accountId, id, input) {
   return transaction(pool, async db => {
     const source = await ownedWorkflow(db, accountId, id, true)
     if (source.project_id) throw new HttpError(409, 'Only a workflow of the library can be added to a project')
-    const projectId = await ownedProject(db, accountId, input?.projectId)
+    const projectId = await projectForMember(db, accountId, input?.projectId)
     if (!projectId) throw new HttpError(400, 'Choose a project')
     // A library workflow that is in use brings what was published, so that the copy can run at once.
     const { rows: [published] } = source.unpublished_at ? { rows: [] } : await db.query(
@@ -327,7 +337,8 @@ export async function runDetail (pool, accountId, id) {
      FROM run r JOIN workflow_version v ON v.id = r.version_id JOIN workflow w ON w.id = v.workflow_id
      JOIN work_item i ON i.id = r.work_item_id JOIN repository repo ON repo.id = r.repository_id
                 LEFT JOIN project_repository p ON p.id = i.project_repository_id
-     WHERE r.id = $1 AND r.account_id = $2`, [id, accountId])
+     WHERE r.id = $1 AND (r.account_id = $2 OR
+       ${projectMembership('CASE WHEN p.id IS NULL THEN repo.project_id ELSE p.project_id END', '$2')})`, [id, accountId])
   if (!run) throw new HttpError(404, 'Unknown run')
   const { rows: steps } = await pool.query(
     `SELECT s.step_id, s.iteration, s.current, s.status, s.task_id, s.output, s.started_at, s.finished_at, s.decided_account,
@@ -339,7 +350,7 @@ export async function runDetail (pool, accountId, id) {
      LEFT JOIN attempt a ON a.task_id = t.id AND (a.id = s.attempt_id OR (s.attempt_id IS NULL AND t.status <> 'waiting' AND a.generation = t.generation))
      LEFT JOIN device d ON d.id = a.device_id
      WHERE s.run_id = $1 ORDER BY s.started_at, s.iteration`, [id])
-  const waiting = await automaticWaits(pool, accountId, steps.filter(s => s.status === 'active')
+  const waiting = await automaticWaits(pool, run.account_id, steps.filter(s => s.status === 'active')
     .map(s => ({ ...s, id: s.task_id, status: s.task_status, agent: s.requested_agent })))
   const detail = steps.map(({ routing, mode, project_repository_id, required_labels, required_commit,
     fallback_agents, requested_agent, worker_settings, ...step }) => ({
