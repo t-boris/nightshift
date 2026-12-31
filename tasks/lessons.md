@@ -411,3 +411,8 @@ person's computer", my own assumption, where the owner wanted the opposite.
 - A success that repeats an earlier answer must compare everything that was asked, not only the decision (S5). Store what was really granted next to the decision, written by the service only, and answer a different request with 409 that names the saved one. Records older than the field claim nothing.
 - A name is not an identity in a list a person chooses from (S6). Build the labels in one place on the service, make them unique against each other and against the fixed entries of the same list, and test a project named exactly like another one's label.
 - On the stand, a link cut for a browser check must stay well under the 60 s lease: wait for "offline" and restore at once. A longer cut ends the attempt and looks like a defect of the card.
+
+### P2 Stage 1 · Qualification without provider quota
+
+- A local protocol fixture proves how NightShift handles a limit and a timed retry. Count a provider limit only when it was observed on the authenticated agent. Restarting a container with systemd proves process startup and pairing recovery in that environment. Keep the native reboot check open.
+- Rehearse the exact database upgrade and rollback with the old production revision and the new candidate against disposable records. Check readiness, applied migrations and runtime grants in both directions before considering production.

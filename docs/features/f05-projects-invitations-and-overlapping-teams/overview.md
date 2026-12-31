@@ -2,7 +2,7 @@
 type: feature
 id: f05-projects-invitations-and-overlapping-teams
 title: P2.11 · F05 Share a project with people
-status: in-review
+status: done
 owner: Boris Tsekinovsky
 created: 2026-12-29
 provenance: Created by an AI agent through MarkView from NS-03A · V48 · docs/architecture/orders.md
