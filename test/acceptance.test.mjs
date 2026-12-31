@@ -163,8 +163,17 @@ test('an expired lease stops the run and the old attempt cannot advance the task
   await waitFor(id, t => t.attempts[0]?.turn_id, 'the turn')
   await service.stop()
   await new Promise(resolve => setTimeout(resolve, 10000))
+  const restart = Date.now()
   await service.start()
+  // A reconnect may sleep for 15 s × 1.5. Wait for a fresh heartbeat before timing the report.
+  await until(async () => {
+    const { computer } = await service.task(id)
+    return computer.online && Date.parse(computer.last_seen_at) >= restart
+  }, 'the executor to reconnect after lease expiry', 30000)
   const done = await waitFor(id, t => t.status === 'interrupted' && t.attempts[0].result, 'the late report')
+  assert.equal(done.attempts.length, 1)
+  const late = await service.app.pool.query("SELECT disposition FROM event WHERE attempt_id = $1 AND kind = 'finished'", [done.attempts[0].id])
+  assert.deepEqual(late.rows, [{ disposition: 'stale' }])
   assert.equal(done.attempts[0].state, 'expired')
   assert.equal(done.attempts[0].result.status, 'interrupted')
   assert.equal(executor.turns(), turns + 1)
