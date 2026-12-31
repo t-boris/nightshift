@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NightShift · Repository routing</title>
+<style>
+  :root { color-scheme: light dark; --surface: light-dark(#fff,#1b2028); --canvas: light-dark(#f3f5f8,#11151b); --line: light-dark(#cbd3df,#465264); --accent: light-dark(#2346ab,#b3c6ff); --muted: light-dark(#49566b,#bdc8db); }
+  * { box-sizing: border-box; } body { margin: 0; background: var(--canvas); font: 1rem/1.5 system-ui,sans-serif; }
+  main { max-width: 64rem; margin: auto; padding: clamp(1rem,4vw,3rem); } h1,h2,p { margin: 0; } h1 { font-size: clamp(1.55rem,5vw,2.3rem); } h2 { font-size: 1.2rem; }
+  nav,fieldset,.row { display: flex; flex-wrap: wrap; gap: .6rem 1rem; } section { margin-top: 1.25rem; padding: clamp(1rem,3vw,1.5rem); border-radius: 1rem; border: 1px solid var(--line); background: var(--surface); }
+  section > * + * { margin-top: .8rem; } small, .muted { color: var(--muted); } code { overflow-wrap: anywhere; } ul { padding: 0; list-style: none; } li { border-block-start: 1px solid var(--line); padding: .65rem 0; justify-content: space-between; }
+  button,select,input { font: inherit; } button,select { padding: .4rem .7rem; border: 1px solid var(--line); border-radius: .45rem; } button { cursor: pointer; color: var(--accent); } select { max-width: 100%; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; } fieldset { border: 0; padding: 0; margin-inline: 0; } legend { margin-bottom: .4rem; }
+</style>
+<main>
+  <p class="muted">Alpha / Settings</p>
+  <h1>Repositories</h1>
+  <section aria-labelledby="repo">
+    <h2 id="repo">sum</h2>
+    <p><code>https://github.com/example/sum.git</code></p>
+    <ul>
+      <li class="row"><strong>Mac Studio</strong><small>Stand A · macOS / arm64</small></li>
+      <li class="row"><strong>Mac mini</strong><small>Stand A · macOS / arm64</small></li>
+      <li class="row"><strong>Linux runner</strong><small>Stand A · Linux / arm64 · Git, Docker</small></li>
+    </ul>
+  </section>
+  <section aria-labelledby="task"><h2 id="task">New task</h2>
+    <label>Computer <select id="target"><option value="">Any of my computers that fits</option><option>Mac Studio</option><option>Mac mini</option><option>Linux runner</option></select></label>
+    <fieldset><legend>Required labels</legend><label><input id="linux" type="checkbox"> Linux</label><label><input type="checkbox"> Docker</label></fieldset>
+    <p><button id="start" type="button">Preview assignment</button></p>
+    <p id="reason" role="status">Choose a computer or let NightShift assign one.</p>
+    <p id="move" hidden><button id="transfer" type="button">Move to Linux runner</button></p>
+  </section>
+</main>
+<script>
+  const target = document.querySelector('#target')
+  const reason = document.querySelector('#reason')
+  const move = document.querySelector('#move')
+  document.querySelector('#start').onclick = () => {
+    const offline = target.value === 'Mac mini'
+    move.hidden = !offline
+    reason.textContent = offline ? 'Mac mini is offline. This task has not started.' :
+      target.value ? 'Selected computer: ' + target.value : 'Linux runner has the clone, a free slot and the required labels.'
+  }
+  document.querySelector('#transfer').onclick = () => {
+    target.value = 'Linux runner'
+    move.hidden = true
+    reason.textContent = 'Task moved to Linux runner. It will start when a slot is available.'
+  }
+</script>
+</html>
