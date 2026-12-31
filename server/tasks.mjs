@@ -255,10 +255,10 @@ export async function insertTask (db, accountId, requestKey, input, by = person(
     [newId('task'), requestKey, hash, payload.repositoryId, payload.instruction, payload.testCommand, payload.baseRef,
       accountId, payload.agent ?? 'codex', mode, input?.data ?? {}, payload.workItemId ?? null, input?.criteria ?? [],
       payload.priority ?? 0, payload.fallbackAgents ?? [], mode === 'concierge', authorAccount, authorDevice,
-      input?.projectRepository ?? null, routing?.computer ?? null, routing?.labels ?? [], routing?.device ?? null, input?.requiredCommit ?? null, routing && !input?.workItemId ? {
+      input?.projectRepository ?? null, routing?.computer ?? null, routing?.labels ?? [], routing?.device ?? null, input?.requiredCommit ?? null, (routing || payload.roleId) && !input?.workItemId && mode !== 'concierge' ? {
         repositoryId: payload.repositoryId, instruction: payload.instruction, testCommand: payload.testCommand,
         baseRef: payload.baseRef, agent: payload.agent, mode, priority: PRIORITIES[payload.priority ?? 0],
-        fallbackAgents: payload.fallbackAgents, routing, settings: selected
+        fallbackAgents: payload.fallbackAgents, routing, roleId: payload.roleId, settings: choices
       } : null, selected, role])
   if (inserted.rowCount) {
     const id = inserted.rows[0].id

@@ -226,6 +226,21 @@ test('002.1, 004.3: same-named project, personal and imported roles stay distinc
   } finally { await browser.close() }
 })
 
+test('002.5: Resend same request reuses the original task after role defaults change', async () => {
+  const role = await custom('Replay', { permission: 'ask', model: 'haiku' }, project)
+  for (const routing of [undefined, { computer: 'named', device }]) {
+    const id = await taskFor('mode', undefined, { routing, roleId: role.id })
+    const task = await completed(id)
+    assert.equal(task.status, 'succeeded')
+    await edit(await call('roles/' + role.id), { settings: { model: 'sonnet' } })
+    const result = await raw('tasks', 'POST', task.routing_request ?? {}, { 'idempotency-key': task.request_key })
+    assert.equal(result.status, 200, JSON.stringify(result.body))
+    assert.equal(result.body.existing, true)
+    assert.equal(result.body.id, id)
+    assert.equal((await service.task(id)).attempts.length, 1)
+  }
+})
+
 test('002.2–3 ACP: role and fixed rules prefix the first message only', async () => {
   const role = await custom('ACP tester')
   const id = await taskFor('mode', { permission: 'full' }, { roleId: role.id, agent: 'copilot' })
