@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NightShift · Always allowed</title>
+<style>
+:root{color-scheme:light dark;font:16px/1.5 system-ui;--line:color-mix(in srgb,CanvasText 18%,Canvas);--accent:light-dark(#185f50,#80dbbc)}
+body{margin:3rem auto;padding:0 1rem;max-width:36rem}section{border:1px solid var(--line);border-radius:14px;padding:1.25rem;margin:1rem 0}
+h2{margin:0;font-size:1.1rem}small{color:var(--accent);font-weight:600}button,select{font:inherit;border:1px solid var(--line);background:Canvas;color:CanvasText;border-radius:8px;padding:.4rem .7rem;margin:.35rem 0;max-width:100%}
+button{cursor:pointer}button:hover,button:focus-visible{border-color:var(--accent)}pre{padding:.7rem;background:var(--line);border-radius:6px}article{margin-top:.7rem;border-top:1px solid var(--line);padding:.6rem 0}code{font-weight:600}strong{color:var(--accent)}
+</style>
+<small>NightShift · Stand M1</small>
+<section id="ask"><h2>Waiting for you</h2>Alpha · Codex asks to run a command
+<pre>npm test</pre>
+<button onclick="answer()">Allow once</button> <button onclick="answer()">Decline</button>
+<p>Always allow “npm test …” on Stand M1</p>
+<button onclick="answer('Alpha')">Only in Alpha</button> <button onclick="answer('Everything on this computer')">Everything on this computer</button>
+</section>
+<section><h2>Always allowed</h2><label>Scope <select id="scope" onchange="render()"><option>All rules</option><option>Everything on this computer</option><option>Alpha</option><option>Beta</option></select></label><div id="list" aria-live="polite"></div></section>
+<button onclick="location.reload()">Reset example</button>
+<script>
+const rules = [['git status …','Everything on this computer']]
+function answer(project){ if(project)rules.push(['npm test …',project]);document.querySelector('#ask').hidden=true;render() }
+function render(){
+ const filter=document.querySelector('#scope'),list=document.querySelector('#list')
+ list.replaceChildren()
+ rules.forEach(([name,scope],i)=>{
+   if(filter.selectedIndex && filter.value!==scope)return
+   const row=document.createElement('article')
+   row.innerHTML='<code>'+name+'</code><br><strong>'+scope+'</strong><br>'
+   function action(text,fn){const button=document.createElement('button');button.textContent=text;button.onclick=()=>{fn();render()};row.append(button,' ')}
+   if(scope.startsWith('Everything'))for(const p of ['Alpha','Beta'])action('Limit to '+p,()=>{rules[i][1]=p})
+   action('Remove',()=>rules.splice(i,1)); list.append(row)
+ })
+ if(!list.children.length)list.textContent='No rules in this scope.'
+}
+render()
+</script></html>

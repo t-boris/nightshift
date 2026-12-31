@@ -42,3 +42,13 @@ test('a script of any length can be allowed, word for word', () => {
 test('always allowing files does not allow commands', () => {
   assert.equal(covered([{ files: true }], ...command('brew install gh')), false)
 })
+
+test('a guest cannot use a blanket rule or a project rule made by anyone but the computer owner', () => {
+  const request = command('npm test')
+  const rule = { command: 'npm test' }
+  const context = { owner: 'host', actor: 'guest', projectId: 'A' }
+  assert.equal(covered([rule], ...request, context), false)
+  assert.equal(covered([{ rule, ownerId: 'guest', projectId: 'A' }], ...request, context), false)
+  assert.equal(covered([{ rule, ownerId: 'host', projectId: 'B' }], ...request, context), false)
+  assert.equal(covered([{ rule, ownerId: 'host', projectId: 'A' }], ...request, context), true)
+})

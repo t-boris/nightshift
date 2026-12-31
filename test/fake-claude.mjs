@@ -195,7 +195,9 @@ createInterface({ input: process.stdin }).on('line', line => {
     if (text.startsWith('slow') || text.startsWith('Count')) return
     marker = text.includes('executed.marker')
     // `run: <command>` names the command the agent asks to run.
-    const command = /run: (.+)$/m.exec(text)?.[1] ?? 'node --test'
+    if (text.startsWith('scope edit')) return send({ type: 'control_request', request_id: 'q1',
+      request: { subtype: 'can_use_tool', tool_name: 'Edit', input: { file_path: text.slice(11).split('\n')[0] } } })
+    const command = text.startsWith('scope missing') ? undefined : /run: (.+)$/m.exec(text)?.[1] ?? 'node --test'
     send({ type: 'control_request', request_id: 'q1', request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command } } })
   }
 })

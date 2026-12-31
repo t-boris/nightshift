@@ -27,12 +27,15 @@ createInterface({ input: process.stdin }).on('line', line => {
     if (process.env.ROLE_LOG) appendFileSync(process.env.ROLE_LOG, JSON.stringify({ given: text }) + '\n')
     if (text.startsWith('slow') || text.startsWith('Count')) return
     marker = text.includes('executed.marker')
+    const input = text.startsWith('scope missing') ? {} : text.startsWith('scope args') ? { args: { CommandLine: 'npm test' } }
+      : text.startsWith('scope upper') ? { rawInput: { CommandLine: 'npm test' } }
+        : { rawInput: { command: text.startsWith('scope npm') ? 'npm test' : 'node --test' } }
     send({
       id: 'q1',
       method: 'session/request_permission',
       params: {
         sessionId: params.sessionId,
-        toolCall: { toolCallId: 't1', kind: 'execute', title: 'node --test', rawInput: { command: 'node --test' } },
+        toolCall: { toolCallId: 't1', kind: 'execute', title: 'Run tests', ...input },
         options: [{ optionId: 'yes', kind: 'allow_once', name: 'Allow' }, { optionId: 'no', kind: 'reject_once', name: 'Deny' }]
       }
     })

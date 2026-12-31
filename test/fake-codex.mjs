@@ -87,7 +87,7 @@ function turn (turnId, text, skills = []) {
     complete(turnId, 'completed')
   }
   send({ id: 900 + turnCount, method: 'item/commandExecution/requestApproval',
-    params: { threadId, turnId, itemId: 'i1', command: text.startsWith('install') ? 'brew install gh' : 'node --test', cwd, reason: 'Run the tests' } })
+    params: { threadId, turnId, itemId: 'i1', command: text.startsWith('scope missing') ? null : text.startsWith('scope npm') ? "/bin/zsh -lc 'npm test'" : text.startsWith('install') ? 'brew install gh' : 'node --test', cwd, reason: 'Run the tests' } })
 }
 
 createInterface({ input: process.stdin }).on('line', line => {
