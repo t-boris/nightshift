@@ -2,7 +2,7 @@
 type: feature
 id: always-allow-for-one-project
 title: P2.06 · F94 Always allow for one project
-status: backlog
+status: in-review
 owner: Boris Tsekinovsky
 created: 2026-12-30
 provenance: "Created by an AI agent through MarkView from Second-wave review 2026-12-30: device.allow_rules are per computer and applied to every task on it (server/channel.mjs)"
@@ -21,6 +21,7 @@ understanding:
 schema: 1
 ui_change: yes
 priority: critical
+updated: 2026-12-31
 ---
 
 # P2.06 · F94 Always allow for one project
@@ -42,3 +43,7 @@ priority: critical
 ## Problem
 
 ## Scope
+
+## Preview
+
+[Open the HTML preview](preview/index.html)

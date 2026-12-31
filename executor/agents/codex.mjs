@@ -69,7 +69,8 @@ export function createSession ({ cwd, resume, systemPrompt, model: chosen, permi
       if (!turnId) early = { id, outcome }
       else if (id === turnId) settle(outcome)
     } else if (method === 'item/started' && params.item?.type === 'fileChange') {
-      fileChanges.set(params.item.id, params.item.changes?.map(c => c.path) ?? [])
+      const paths = (params.item.changes ?? []).flatMap(c => [c.path, c.kind?.move_path]).filter(Boolean)
+      fileChanges.set(params.item.id, [...new Set(paths)])
     } else if (method === 'item/completed') {
       const item = params.item
       if (item?.type === 'agentMessage' && item.text) {
@@ -117,7 +118,8 @@ export function createSession ({ cwd, resume, systemPrompt, model: chosen, permi
     }
     const decision = await hooks.approve(kind, {
       command: params.command ?? null,
-      cwd: params.cwd ?? null,
+      // FileChangeRequestApprovalParams omits cwd; anchor file changes to the session's worktree.
+      cwd: kind === 'file_change' ? cwd : (params.cwd ?? null),
       reason: params.reason ?? null,
       files: fileChanges.get(params.itemId) ?? null,
       grantRoot: params.grantRoot ?? null,

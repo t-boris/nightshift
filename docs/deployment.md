@@ -31,6 +31,7 @@ DATABASE_URL="$(neonctl connection-string main --project-id <id> --role-name nig
 ```
 
 Migrations must only add, so that the previous release keeps serving after them.
+Project-scoped standing permissions live in their own nullable column (`device.project_rules`) rather than `device.allow_rules`: during a rollback to a pre-F94 release, computer-wide rules remain visible and editable, project rules stay inactive and untouched (never applied or overwritten), and they resume automatically after upgrading again.
 
 Agents work with full access unless a launch or the computer says otherwise. `NIGHTSHIFT_DEFAULT_PERMISSION=ask` (or `auto`)
 on the service changes that default for everything nobody chose.

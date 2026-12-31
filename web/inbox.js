@@ -47,14 +47,32 @@ export function card (approval, agent, place) {
     d.input && el('pre', {}, JSON.stringify(d.input, null, 2)),
     d.network && el('p', {}, `Network access: ${d.network.protocol}://${d.network.host}`),
     d.grantRoot && el('p', {}, `Requested write access: ${d.grantRoot}`),
+    d.outsideWorktree && el('p', { class: 'hint' }, 'Points outside the working folder.'),
     d.cwd && el('small', {}, `in ${d.cwd}`),
     d.reason && el('p', {}, d.reason),
     el('div', { class: 'actions' },
       el('button', { onclick: () => send({ decision: 'accept' }) }, 'Allow once'),
-      d.always && el('button', { class: 'plain', onclick: () => send({ decision: 'accept', always: true }) },
-        d.always.files ? 'Always allow file changes'
-          : d.always.exact ? 'Always allow this exact command' : `Always allow “${d.always.command} …”`),
-      el('button', { class: 'danger', onclick: () => send({ decision: 'decline' }) }, 'Decline')))
+      el('button', { class: 'danger', onclick: () => send({ decision: 'decline' }) }, 'Decline')),
+    d.always && el('div', { class: 'always-options', role: 'group', 'aria-label': 'Always allow' },
+      el('b', {}, 'Always allow ', d.always.files ? 'file changes' : d.always.exact ? 'this exact command' : `“${d.always.command} …”`,
+        d.ruleComputer && ` on ${d.ruleComputer}`),
+      el('div', { class: 'actions' },
+        d.ruleProject && el('button', { class: 'plain always-project',
+          onclick: () => send({ decision: 'accept', always: 'project', projectId: d.ruleProject.id }) }, `Only in ${projectLabel(d.ruleProject)}`),
+        el('button', { class: 'plain always-computer', onclick: () => send({ decision: 'accept', always: true }) },
+          'Everything on this computer'))))
+}
+
+/** The label a project has now among the owner's projects: two of one name are told apart. */
+const projectLabel = ({ id, name }) => ui.overview().projects?.find(p => p.id === id)?.scope_label ?? name
+
+/** How far an allowed request reaches from then on, in words; nothing for an answer recorded without it. */
+export function reach (granted) {
+  if (!granted) return ''
+  if (granted.scope === 'computer') return ', always, everything on this computer'
+  if (granted.scope !== 'project') return ' once'
+  const known = ui.overview().projects?.find(p => p.id === granted.projectId)
+  return `, always, only in ${known ? known.scope_label ?? known.name : 'a project that has since been deleted'}`
 }
 
 const summaryOf = q => q.kind === 'question'
@@ -69,6 +87,7 @@ function entries ({ questions, gates, calls = [] }) {
       const where = concierge ? `Concierge · ${q.computer}` : `Task #${q.task_number} · ${q.repository} · ${q.computer}`
       return {
         id: q.id, address: q.address,
+        sig: JSON.stringify([q.revision, q.detail.always ?? null, q.detail.ruleProject && projectLabel(q.detail.ruleProject), q.routed_to ?? null, q.manager_note ?? null]),
         title: concierge ? `The concierge of ${q.computer} needs you` : `${ui.agentName(q.agent)} needs you: task #${q.task_number}`,
         body: summaryOf(q),
         build: place => el('div', { class: 'waiting-item' },
@@ -77,13 +96,13 @@ function entries ({ questions, gates, calls = [] }) {
       }
     }),
     ...calls.map(c => ({
-      id: c.id, address: c.address,
+      id: c.id, address: c.address, sig: '',
       title: `A call is on at ${c.computer}`,
       body: `${c.apps.join(', ')} uses the microphone. Record it?`,
       build: () => callCard(c)
     })),
     ...gates.map(g => ({
-      id: `${g.run_id}.${g.step_id}`, address: g.address,
+      id: `${g.run_id}.${g.step_id}`, address: g.address, sig: JSON.stringify([g.item, g.step_id]),
       title: `Workflow run ${g.run_number} waits for your approval`,
       body: `${g.item}: ${g.step_id}`,
       build: () => el('div', { class: 'waiting-item' },
@@ -160,14 +179,16 @@ function callCard (call, focused = false) {
 /** Keep the nodes that are still wanted, so that what is being typed is never replaced. */
 function sync (place, container, list, wrap) {
   const nodes = shown[place]
-  for (const [id, node] of nodes) {
-    if (!list.some(entry => entry.id === id)) { node.remove(); nodes.delete(id) }
+  for (const [id, item] of nodes) {
+    if (!list.some(entry => entry.id === id)) { item.node.remove(); nodes.delete(id) }
   }
   for (const entry of list) {
-    if (nodes.has(entry.id)) continue
+    const existing = nodes.get(entry.id)
+    if (existing && existing.sig === entry.sig) continue
     const node = wrap(entry, entry.build(place))
-    nodes.set(entry.id, node)
-    container.append(node)
+    if (existing) existing.node.replaceWith(node)
+    else container.append(node)
+    nodes.set(entry.id, { node, sig: entry.sig })
   }
 }
 
@@ -257,7 +278,7 @@ export async function forget () {
 }
 
 export function hide () {
-  for (const nodes of Object.values(shown)) { for (const node of nodes.values()) node.remove(); nodes.clear() }
+  for (const nodes of Object.values(shown)) { for (const item of nodes.values()) item.node.remove(); nodes.clear() }
   $('inbox').hidden = true
   document.title = 'NightShift'
 }

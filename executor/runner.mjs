@@ -5,7 +5,8 @@ import { CALL_PROMPT, fullAccessAllowed, MANAGER_PROMPT, PROMPT } from './concie
 import { chosen as chosenSkills, claudePlugin, lendToCodex } from './skills.mjs'
 import { record } from './live.mjs'
 import { projectDirectory } from './workspace.mjs'
-import { join } from 'node:path'
+import { lstatSync, readlinkSync, realpathSync } from 'node:fs'
+import { dirname, isAbsolute, join, parse, resolve, sep } from 'node:path'
 import { AGENTS } from './agents/index.mjs'
 import { runCheck } from './check.mjs'
 import { readChecks, rerunFailed } from './ci.mjs'
@@ -36,6 +37,67 @@ const tail = (value, limit) => value.length > limit ? `…${value.slice(-limit)}
 const ends = value => value.length > STEP_LIMIT
   ? `${value.slice(0, STEP_LIMIT / 2)}\n… ${value.length - STEP_LIMIT} characters left out …\n${value.slice(-STEP_LIMIT / 2)}`
   : value
+
+/**
+ * Resolve every file path on disk in POSIX component order (never collapsing `symlink/..` lexically)
+ * and confirm it stays strictly inside `rootDir` without crossing outside through any symlink.
+ */
+function pathsRealInside (rootDir, files) {
+  if (typeof rootDir !== 'string' || !isAbsolute(rootDir)) return false
+  let rootReal
+  try { rootReal = realpathSync(rootDir) } catch { return false }
+  const insideRoot = p => p === rootReal || p.startsWith(rootReal + sep)
+  for (const candidate of files) {
+    if (typeof candidate !== 'string' || !candidate || candidate.includes('\\') || candidate.includes('\0')) return false
+    let built, rest
+    if (isAbsolute(candidate)) {
+      const parsedStart = parse(candidate)
+      built = parsedStart.root
+      rest = candidate.slice(parsedStart.root.length).split(sep).filter(Boolean)
+    } else {
+      built = rootReal
+      rest = candidate.split(sep).filter(Boolean)
+    }
+    let links = 0
+    let fromSymlinkInRoot = false
+    while (rest.length) {
+      const part = rest.shift()
+      if (part === '.') continue
+      if (part === '..') {
+        built = dirname(built)
+        if (fromSymlinkInRoot && !insideRoot(built)) return false
+        continue
+      }
+      const next = join(built, part)
+      let stat
+      try { stat = lstatSync(next) } catch (error) {
+        if (error.code === 'ENOENT') { built = next; continue }
+        return false
+      }
+      if (stat.isSymbolicLink()) {
+        if (++links > 40) return false
+        const target = readlinkSync(next)
+        const wasInside = insideRoot(built)
+        if (wasInside) fromSymlinkInRoot = true
+        if (isAbsolute(target)) {
+          // An absolute symlink inside the worktree must point inside the real worktree.
+          if (wasInside && !insideRoot(resolve(target)) && !resolve(target).startsWith(resolve(rootDir) + sep) && resolve(target) !== resolve(rootDir)) {
+            return false
+          }
+          const parsed = parse(target)
+          built = parsed.root
+          rest = [...target.slice(parsed.root.length).split(sep).filter(Boolean), ...rest]
+        } else {
+          rest = [...target.split(sep).filter(Boolean), ...rest]
+        }
+      } else {
+        built = next
+      }
+    }
+    if (!built.startsWith(rootReal + sep)) return false
+  }
+  return true
+}
 
 export class Runner {
   #session
@@ -309,8 +371,8 @@ export class Runner {
           if (this.#stopReason) this.#session.cancel()
         },
         progress: item => this.#progress(item),
-        approve: (kind, detail) => this.#approve(kind, detail),
-        ask: questions => this.#approve('question', { questions })
+        approve: (kind, detail) => this.#approve(kind, detail, cwd),
+        ask: questions => this.#approve('question', { questions }, cwd)
       }
     })
     const task = `${command.instruction}\n\nThe repository is your current directory. ` +
@@ -335,10 +397,15 @@ export class Runner {
     this.#emit('progress', { ...item, text: clip(item.text, limit), ...(output ? { output: ends(String(output)) } : {}) })
   }
 
-  #approve (kind, detail) {
+  #approve (kind, detail, cwd) {
     const refused = kind === 'question' ? null : 'decline'
     if (this.#stopReason || !this.authorized()) return Promise.resolve(refused)
-    if (JSON.stringify(detail).length > APPROVAL_LIMIT) {
+    let checked = detail
+    if (kind === 'file_change' && Array.isArray(detail?.files) && detail.files.length &&
+        !pathsRealInside(detail.cwd ?? cwd, detail.files)) {
+      checked = { ...detail, outsideWorktree: true }
+    }
+    if (JSON.stringify(checked).length > APPROVAL_LIMIT) {
       this.#emit('progress', { type: 'blocked', text: 'Declined a request too large to show in full' })
       return Promise.resolve(refused)
     }
@@ -348,7 +415,7 @@ export class Runner {
       this.#approvals.set(question, kind === 'question'
         ? (decision, answers) => resolve(decision === 'accept' ? answers ?? null : null)
         : resolve)
-      this.#emit('approval_requested', { question, revision: 1, kind, detail })
+      this.#emit('approval_requested', { question, revision: 1, kind, detail: checked })
     })
   }
 

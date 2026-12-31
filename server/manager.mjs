@@ -11,7 +11,7 @@ import { blockReason } from '../shared/agents.mjs'
 import { transaction } from './db.mjs'
 import { deliver } from './computers.mjs'
 import { HttpError } from './errors.mjs'
-import { ANYTHING, plain } from './rules.mjs'
+import { ANYTHING, FILE_TOOLS, plain } from './rules.mjs'
 import { lockDevice } from './scheduler.mjs'
 import { system } from './activity.mjs'
 import { queueAttempt, settle } from './tasks.mjs'
@@ -46,11 +46,13 @@ function plainCommand (command) {
 
 /** Files that are all inside the folder the worker works in, and none of them where code runs by itself. */
 function insideFolder (detail) {
-  if (typeof detail.cwd !== 'string' || !Array.isArray(detail.files) || !detail.files.length) return false
-  const normal = path => path.replace(/^\/private/, '')
-  const root = posix.resolve('/', normal(detail.cwd))
+  if (typeof detail.cwd !== 'string' || !posix.isAbsolute(detail.cwd) || !Array.isArray(detail.files) || !detail.files.length) return false
+  if (detail.tool !== undefined && !FILE_TOOLS.has(detail.tool)) return false
+  if (detail.tool === 'move' && detail.files.length < 2) return false
+  const normal = path => path.replace(/^\/private\//, '/')
+  const root = posix.resolve(normal(detail.cwd))
   return detail.files.every(file => {
-    if (typeof file !== 'string' || !file) return false
+    if (typeof file !== 'string' || !file || file.includes('\\') || file.includes('\0')) return false
     const full = posix.resolve(root, normal(file))
     const inside = full.slice(root.length)
     return full.startsWith(`${root}/`) && !/(^|\/)(\.git|\.github)(\/|$)/.test(inside) && !/(^|\/)\.env[^/]*$/.test(inside)
@@ -63,7 +65,7 @@ function insideFolder (detail) {
  */
 export function routable (kind, detail) {
   if (kind === 'question') return true
-  if (!detail || detail.network || detail.grantRoot) return false
+  if (!detail || detail.network || detail.grantRoot || detail.outsideWorktree) return false
   if (kind === 'command') return plainCommand(detail.command)
   if (kind === 'file_change') return insideFolder(detail)
   return false
@@ -78,7 +80,7 @@ async function findManager (db, accountId, projectId) {
     `SELECT mt.id, d.name AS computer_name, d.agents AS computer_agents,
             coalesce(mt.agent, d.concierge_settings->>'agent') AS manager_agent
      FROM task mt JOIN repository r ON r.id = mt.repository_id JOIN device d ON d.id = r.device_id
-     WHERE mt.mode = 'concierge' AND mt.account_id = $1 AND mt.data->'manager'->>'project' = $2
+     WHERE mt.mode = 'concierge' AND mt.account_id = $1 AND mt.data->'manager'->>'project' = $2 AND NOT (mt.data ? 'call')
        AND NOT (mt.data @> '{"dismissed": true}') AND mt.status = ANY($3) AND ${REACHABLE}
      ORDER BY mt.number DESC LIMIT 1`, [accountId, projectId, STARTING])
   return manager
@@ -149,9 +151,26 @@ export async function safely (db, work) {
   }
 }
 
-/** Hand a request back to the owner. */
+/** Hand a request back to the owner. A verdict that was not applied goes with it. */
 const hand = (db, id, note) => db.query(
-  `UPDATE approval SET routed_to = NULL, manager_note = left($2::text, 500) WHERE id = $1 AND routed_to = 'manager'`, [id, note])
+  `UPDATE approval SET routed_to = NULL, manager_verdict = NULL, manager_note = left($2::text, 500)
+   WHERE id = $1 AND routed_to = 'manager'`, [id, note])
+
+const MOVED = 'The work is no longer in the project of this manager'
+
+/**
+ * Whether the request still belongs to the manager that has it: the attempt started in the manager's project and
+ * its folder is in that project now. Asked again before the manager is told and before its decision is applied.
+ */
+async function inCare (db, approvalId) {
+  const { rows: [found] } = await db.query(
+    `SELECT (p.rule_project_id IS NOT NULL AND p.rule_project_id = r.project_id
+             AND mt.data->'manager'->>'project' = p.rule_project_id AND NOT (mt.data ? 'call')) AS same
+     FROM approval a JOIN attempt p ON p.id = a.attempt_id JOIN task t ON t.id = p.task_id
+     JOIN repository r ON r.id = coalesce(p.repository_id, t.repository_id)
+     LEFT JOIN task mt ON mt.id = a.routed_task WHERE a.id = $1`, [approvalId])
+  return found?.same === true
+}
 
 /**
  * A new request of a worker, while its computer's events are ingested: when its project has a manager that can be asked,
@@ -159,9 +178,12 @@ const hand = (db, id, note) => db.query(
  */
 export async function route (db, attemptId, approvalId, kind, detail) {
   if (!routable(kind, detail)) return false
+  // The project is the one the attempt started in. A folder that has moved since is in no manager's care.
   const { rows: [worker] } = await db.query(
-    `SELECT t.account_id, t.mode, r.project_id, r.destinations FROM attempt a JOIN task t ON t.id = a.task_id
-     JOIN repository r ON r.id = t.repository_id WHERE a.id = $1`, [attemptId])
+    `SELECT t.account_id, t.mode, r.destinations,
+            CASE WHEN a.rule_project_id = r.project_id THEN a.rule_project_id END AS project_id
+     FROM attempt a JOIN task t ON t.id = a.task_id
+     JOIN repository r ON r.id = coalesce(a.repository_id, t.repository_id) WHERE a.id = $1`, [attemptId])
   if (!worker?.project_id || worker.mode === 'concierge') return false
   const manager = await findManager(db, worker.account_id, worker.project_id)
   if (!manager) return false
@@ -255,6 +277,7 @@ export async function deliverRouted (pool) {
          FROM approval a JOIN attempt p ON p.id = a.attempt_id JOIN task t ON t.id = p.task_id JOIN repository r ON r.id = t.repository_id
          WHERE a.id = $1 AND a.routed_to = 'manager' AND a.status = 'pending' AND a.routed_sent_at IS NULL FOR UPDATE OF a`, [row.id])
       if (!approval) return
+      if (!await inCare(db, approval.id)) return hand(db, approval.id, MOVED)
       // Told when it has started: the next tick.
       if (manager?.status === 'assigned') return
       if (manager && await tell(db, manager, describe(approval.id, approval.kind, approval.detail, approval), approval.id)) {
@@ -281,6 +304,7 @@ export async function applyVerdicts (pool) {
          FROM approval a JOIN attempt t ON t.id = a.attempt_id JOIN task k ON k.id = t.task_id JOIN device d ON d.id = t.device_id
          WHERE a.id = $1 AND a.status = 'pending' AND a.manager_verdict IS NOT NULL FOR UPDATE OF a`, [row.id])
       if (!approval) return
+      if (!await inCare(db, approval.id)) return hand(db, approval.id, MOVED)
       const open = approval.state === 'open' && approval.leased && !approval.revoked_at && approval.task_status !== 'cancelling'
       if (!open) return
       const { decision, answers, note } = approval.manager_verdict

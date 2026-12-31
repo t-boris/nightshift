@@ -587,7 +587,7 @@ function activityCard (item) {
 function renderOverview () {
   const { projectRepositories, tasks, active } = overview
   const repositories = projectRepositories.filter(r => r.clones.length)
-  draw('now', active, () => {
+  draw('now', [active, overview.projects.map(p => p.scope_label)], () => {
     $('now').replaceChildren(
       el('h2', {}, 'Running now'),
       ...(active.length ? active.map(activityCard) : [el('p', { class: 'hint' }, 'No agent is working.')]))
@@ -728,7 +728,7 @@ function resultView (attempt) {
 const STALE_OFFLINE = /^(Paused on the (site|computer)|Outside working hours |Waiting for a free slot )/
 
 function renderTask (task, items) {
-  draw('detail', [task, items, overview.devices.map(d => [d.online, d.accepting])], () => {
+  draw('detail', [task, items, overview.devices.map(d => [d.online, d.accepting]), overview.projects.map(p => p.scope_label)], () => {
     const attempt = task.attempts.at(-1)
     const pending = task.approvals.filter(a => a.status === 'pending')
     const hideOfflineReason = task.status === 'waiting' && task.routing !== 'any' && !task.computer.online &&
@@ -962,7 +962,7 @@ function historyView (task) {
             ? `Tokens: ${used.totalTokens?.toLocaleString()} (input ${used.input ?? '?'}, cached ${used.cacheRead ?? '?'}, output ${used.output ?? '?'})`
             : 'Tokens: not reported')),
           el('ol', {}, events.map(eventLine)),
-          answered.length > 0 && el('p', {}, el('small', {}, `Your answers: ${answered.map(a => a.answers ? Object.values(a.answers).join('; ') : a.decision).join(', ')}`)),
+          answered.length > 0 && el('p', {}, el('small', {}, `Your answers: ${answered.map(a => a.answers ? Object.values(a.answers).join('; ') : a.decision === 'accept' && a.detail.granted ? `allowed${inbox.reach(a.detail.granted)}` : a.decision).join('; ')}`)),
           !open && test && el('pre', {}, test.output || '(no output)'))
       })))
   }

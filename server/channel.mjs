@@ -45,14 +45,18 @@ async function dispatchOne (pool, deviceId, leaseSeconds) {
       if (project) next.manager = { ...next.manager, folder: folderOfProject(project) }
     }
     // An assistant of a call works in a folder of the call, inside the folder of the call's project when it has one.
+    // Standing permissions follow the project this attempt works for, and no project when that is not plain.
+    let ruleProject = task.project_agrees ? task.project_id : null
     if (next.call) {
       const { rows: [found] } = await db.query(
         `SELECT d.id, d.title, p.id AS project_id, p.name AS project FROM discovery d LEFT JOIN project p ON p.id = d.project_id WHERE d.id = $1`, [next.call.id])
+      // A conversation is a manager or the assistant of a call. One recorded as both gets the rules of neither.
+      ruleProject = next.manager ? null : found?.project_id
       if (found) next.call = { id: found.id, title: found.title, folder: found.project_id ? folderOfProject({ id: found.project_id, name: found.project }) : null }
     }
-    await db.query(`INSERT INTO attempt (id, task_id, device_id, generation, lease_expires_at, agent, mode, reason, repository_id, agent_role)
-      VALUES ($1,$2,$3,$4, now() + make_interval(secs => $5), $6, $7, $8, $9, $10)`,
-    [attemptId, task.id, deviceId, generation, leaseSeconds, agent, next.mode, why, task.clone_id, task.agent_role])
+    await db.query(`INSERT INTO attempt (id, task_id, device_id, generation, lease_expires_at, agent, mode, reason, repository_id, agent_role, rule_project_id)
+      VALUES ($1,$2,$3,$4, now() + make_interval(secs => $5), $6, $7, $8, $9, $10, (SELECT id FROM project WHERE id = $11))`,
+    [attemptId, task.id, deviceId, generation, leaseSeconds, agent, next.mode, why, task.clone_id, task.agent_role, ruleProject])
     await recordHolds(db, task, attemptId)
     await db.query(`UPDATE task SET status = 'assigned', status_reason = NULL, generation = $2, repository_id = $3, updated_at = now()
       WHERE id = $1`, [task.id, generation, task.clone_id])
@@ -239,7 +243,7 @@ async function tolerateBadData (db, work) {
 /** Project one event onto the task. Only the open attempt of the current generation may advance it. */
 async function applyEvent (db, deviceId, event) {
   const { rows: [attempt] } = await db.query(
-    `SELECT a.id, a.task_id, a.state, a.generation, a.mode, a.invocation_id, a.created_at, t.account_id, t.status,
+    `SELECT a.id, a.task_id, a.state, a.generation, a.mode, a.invocation_id, a.created_at, t.account_id, t.author_account, t.status,
        t.generation AS current, t.test_command, t.work_item_id, t.criteria
      FROM attempt a JOIN task t ON t.id = a.task_id
      WHERE a.id = $1 AND a.device_id = $2 FOR UPDATE OF a, t`, [event.attempt, deviceId])
@@ -290,19 +294,30 @@ async function applyEvent (db, deviceId, event) {
     case 'approval_requested': {
       if (attempt.status === 'cancelling') return false
       const kind = String(data.kind)
-      const detail = data.detail ?? {}
-      const rule = ruleFor(kind, detail)
+      const detail = { ...data.detail }
+      // No executor-supplied rule, scope or auto-answer marker is authoritative.
+      for (const key of ['always', 'ruleProject', 'ruleComputer', 'byRule', 'granted']) delete detail[key]
       const { rows: [computer] } = await db.query(
-        `SELECT d.id, d.allow_rules, a.generation FROM attempt a JOIN device d ON d.id = a.device_id WHERE a.id = $1`,
-        [attempt.id])
-      // Allowed before with "Always allow": answered at once and kept in the history as such.
-      const allowed = covered(computer.allow_rules, kind, detail)
+        `SELECT d.id, d.name, d.account_id, d.allow_rules, coalesce(d.project_rules, '[]'::jsonb) AS project_rules,
+                a.generation, p.id AS project_id, p.name AS project
+         FROM attempt a JOIN device d ON d.id = a.device_id
+         LEFT JOIN project p ON p.id = a.rule_project_id WHERE a.id = $1`, [attempt.id])
+      const actor = attempt.author_account ?? attempt.account_id
+      const allowed = covered([...computer.allow_rules, ...computer.project_rules], kind, detail, {
+        projectId: computer.project_id, owner: computer.account_id, actor
+      })
+      const rule = !allowed && actor === computer.account_id && ruleFor(kind, detail)
+      if (rule) {
+        detail.always = rule
+        detail.ruleComputer = computer.name
+        if (computer.project_id) detail.ruleProject = { id: computer.project_id, name: computer.project }
+      }
       const approvalId = newId('apr')
       const inserted = await db.query(`INSERT INTO approval (id, attempt_id, question, revision, kind, detail, status, decision, answered_at, answered_by)
         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,CASE WHEN $8::text IS NULL THEN NULL ELSE now() END, CASE WHEN $8::text IS NULL THEN NULL ELSE 'rule' END)
         ON CONFLICT (attempt_id, question) DO NOTHING`,
       [approvalId, attempt.id, String(data.question), data.revision ?? 1, kind,
-        allowed ? { ...detail, byRule: true } : rule ? { ...detail, always: rule } : detail,
+        allowed ? { ...detail, byRule: true } : detail,
         allowed ? 'answered' : 'pending', allowed ? 'accept' : null])
       if (allowed && inserted.rowCount) {
         await appendCommand(db, computer.id, attempt.id, {

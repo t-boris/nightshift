@@ -2,11 +2,19 @@
 import { jsonLines } from './process.mjs'
 
 const commandOf = call => call?.rawInput?.command ?? call?.rawInput?.CommandLine ?? call?.args?.CommandLine ?? null
+const PATH_FIELDS = [
+  'path', 'file_path', 'TargetFile',
+  'source', 'src', 'from', 'old_path', 'oldPath', 'sourcePath', 'source_path',
+  'destination', 'dest', 'dst', 'to', 'new_path', 'newPath', 'destinationPath', 'destination_path',
+  'target', 'targetPath', 'target_path'
+]
 const pathsOf = call => [...new Set([
-  ...(call?.locations ?? []).map(l => l.path),
-  ...(call?.content ?? []).filter(c => c.type === 'diff').map(c => c.path),
-  call?.rawInput?.path ?? call?.rawInput?.file_path ?? call?.rawInput?.TargetFile
-].filter(Boolean))]
+  ...(call?.locations ?? []).map(l => l?.path),
+  ...(call?.content ?? []).filter(c => c?.type === 'diff').map(c => c.path),
+  ...PATH_FIELDS.map(key => call?.rawInput?.[key]),
+  ...(Array.isArray(call?.rawInput?.files) ? call.rawInput.files : []),
+  ...(Array.isArray(call?.rawInput?.paths) ? call.rawInput.paths : [])
+].filter(value => typeof value === 'string' && value))]
 
 /** Counters differ in whether cached input is part of the input. The total settles which it is. */
 export function usageOf (usage) {

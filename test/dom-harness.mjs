@@ -180,6 +180,11 @@ if (!isMainThread) {
     set textContent (v) { this._text = String(v) }
     get isConnected () { let p = this.parentElement; while (p) { if (p === document.documentElement) return true; p = p.parentElement } return false }
     remove () { this.parentElement?._removeChild(this) }
+    replaceWith (...nodes) {
+      if (!this.parentElement) return
+      this.before(...nodes)
+      this.remove()
+    }
   }
 
   function isHiddenOrDisconnected (el) {
@@ -358,6 +363,11 @@ if (!isMainThread) {
       checkActiveElement()
     }
     remove () { this.parentElement?._removeChild(this) }
+    replaceWith (...nodes) {
+      if (!this.parentElement) return
+      this.before(...nodes)
+      this.remove()
+    }
     replaceChildren (...nodes) {
       for (const c of this._children) c.parentElement = null
       this._children = []

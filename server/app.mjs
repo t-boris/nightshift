@@ -26,6 +26,7 @@ import { COMPUTER_KINDS } from './access.mjs'
 import { checkBody, checkPath, describe, find, pickBody, pickSearch, route, table } from './router.mjs'
 import * as oauth from './oauth.mjs'
 import * as outage from './outage.mjs'
+import { scopeLabels } from './rules.mjs'
 import * as projects from './projects.mjs'
 import * as callassistant from './callassistant.mjs'
 import * as callnotice from './callnotice.mjs'
@@ -476,6 +477,10 @@ export async function createApp ({
         return json(response, 200, result)
       })),
     // What the computers may do, what it costs and what stops it.
+    route('PATCH', '/api/devices/:device/rules', {
+      json: true, fields: ['index', 'revision', 'action'], body: { projectId: 'project' }
+    }, async ({ response, account, params, body }) =>
+      json(response, 200, await tasks.changeRule(pool, account, params.device, body))),
     route('PATCH', '/api/devices/:device/limits', {
       json: true, fields: ['slots', 'hours', 'allowedAgents', 'paused', 'name', 'concierge', 'allowRules']
     }, async ({ response, account, params, body }) => {
@@ -638,7 +643,7 @@ export async function createApp ({
       channel.tick()
       return json(response, 200, result)
     }),
-    route('POST', '/api/approvals/:approval', { json: true, fields: ['decision', 'revision', 'answers', 'always'] }, async ({ response, account, params, body }) => {
+    route('POST', '/api/approvals/:approval', { json: true, body: { projectId: 'project' }, fields: ['decision', 'revision', 'answers', 'always'] }, async ({ response, account, params, body }) => {
       const result = await tasks.answerApproval(pool, account, params.approval, body)
       channel.tick()
       return json(response, 200, result)
@@ -754,7 +759,15 @@ export async function createApp ({
           channel.tick()
         }
         const { devices } = await tasks.overview(pool, device.account_id)
-        return json(response, 200, devices.find(d => d.id === deviceId))
+        const found = devices.find(d => d.id === deviceId)
+        const scopedIds = [...new Set((found?.allow_rules ?? []).map(r => r.projectId).filter(Boolean))]
+        // Only the projects its rules name are told to a computer, each under the label that tells it apart.
+        const all = scopedIds.length
+          ? (await pool.query('SELECT id, name FROM project WHERE account_id = $1 ORDER BY name, created_at', [device.account_id])).rows
+          : []
+        const labels = scopeLabels(all)
+        const projects = all.filter(p => scopedIds.includes(p.id)).map(p => ({ ...p, label: labels.get(p.id) }))
+        return json(response, 200, found ? { ...found, projects } : found)
       }
       if (path === '/api/executor/agents' && method === 'PUT') {
         await reportAgents(pool, deviceId, body)

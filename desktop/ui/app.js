@@ -1,5 +1,6 @@
 // Settings window of the menu bar app. It only calls the executor program and shows what it answers.
 import { icon } from './shared/icons.js'
+import { describeRule } from './rules.js'
 const { invoke } = window.__TAURI__.core
 const $ = id => document.getElementById(id)
 const REFRESH_MS = 2000
@@ -149,10 +150,14 @@ function renderConcierge (tools) {
         MODES.map(([id, text]) => [id, text, id === 'full' && !full.checked]), v => change('modes', v)),
       el('label', { class: 'check' }, full, ' Allow full access here: any command, without asking'))
   }))
+  const projects = concierge.projects ?? []
   $('rules-block').hidden = !concierge.rules.length
-  $('rules').replaceChildren(...concierge.rules.map(rule => el('li', {},
-    el('code', {}, rule.files ? 'file changes' : `${rule.command}${rule.exact ? '' : ' …'}`),
-    el('button', { class: 'plain', onclick: () => saveSettings({ allowRules: concierge.rules.filter(r => r !== rule) }) }, 'Remove'))))
+  $('rules').replaceChildren(...concierge.rules.map(entry => {
+    const { what, scope } = describeRule(entry, projects)
+    return el('li', {},
+      el('div', {}, el('code', {}, what), el('small', {}, scope)),
+      el('button', { class: 'plain', onclick: () => saveSettings({ allowRules: concierge.rules.filter(r => r !== entry) }) }, 'Remove'))
+  }))
 }
 
 async function refreshConcierge () {

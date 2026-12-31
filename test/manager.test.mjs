@@ -135,6 +135,20 @@ test('a plain command is allowed or declined by the manager, once, and never mak
   assert.equal(pushes.length, before)
 })
 
+test('D2: a symlink escape flagged outsideWorktree is never routed to the project manager', async () => {
+  const before = pushes.length
+  const id = await work('routed-symlink-1', 'scope edit-symlink')
+  const pending = await until(async () => (await open()).find(q => q.task_id === id), 'symlink approval to reach owner', 30000)
+  assert.equal(pending.routed_to, null)
+  assert.equal(pending.detail.outsideWorktree, true)
+  await until(async () => pushes.length > before, 'the push')
+  const declined = await service.call(`/api/approvals/${pending.id}`,
+    { method: 'POST', body: { decision: 'decline', revision: pending.revision } })
+  assert.equal(declined.status, 200)
+  const task = await ended(id)
+  assert.equal(task.approvals[0].answered_by, 'owner')
+})
+
 test('a manager that passes a question on hands it to the owner with its reason, and the owner is pushed then', async () => {
   const before = pushes.length
   const id = await work('escalated-1', 'question (escalate)')
@@ -278,6 +292,13 @@ test('only questions, plain commands and files of the worker\'s own folder are p
   }
   assert.equal(routable('command', { command: 'npm test', network: { host: 'x' } }), false)
   assert.equal(routable('file_change', { files: ['/work/tree/a'], cwd: '/work/tree', grantRoot: '/etc' }), false)
+  assert.equal(routable('file_change', { files: ['/work/tree/link.txt'], cwd: '/work/tree', tool: 'Edit', outsideWorktree: true }), false)
+  assert.equal(routable('file_change', { files: ['/work/tree/a.js'], cwd: '/work/tree', tool: 'WebFetch' }), false)
+  assert.equal(routable('file_change', { files: ['/work/tree/a.js'], cwd: '/work/tree', tool: 'mcp__demo__fetch' }), false)
+  assert.equal(routable('file_change', { files: ['/work/tree/a.js'], cwd: '/work/tree', tool: 'move' }), false)
+  assert.equal(routable('file_change', { files: ['/work/tree/a.js', '/work/tree/b.js'], cwd: '/work/tree', tool: 'move' }), true)
+  assert.equal(routable('file_change', { files: ['/work/tree/a\\b.js'], cwd: '/work/tree', tool: 'Edit' }), false)
+  assert.equal(routable('file_change', { files: ['a.js'], cwd: 'relative', tool: 'Edit' }), false)
   assert.equal(routable('something_else', {}), false)
 })
 

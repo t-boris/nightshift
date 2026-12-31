@@ -24,6 +24,7 @@ let device = null
 let chosen = null
 let launching = false
 let configuring = false
+let ruleFilter = ''
 // The first press on "delete all stopped" asks to be pressed again.
 let clearing = false
 // The first press on "remove this computer" asks to be pressed again.
@@ -52,6 +53,7 @@ export function setup (helpers) {
 
 /** Show one computer. */
 export function choose (id, conversation) {
+  if (device !== id) ruleFilter = ''
   device = id
   chosen = conversation
   configuring = launching = clearing = removing = false
@@ -150,7 +152,7 @@ function transcript (task, outputs) {
           } else if (asked) {
             add('asks', `? Permission to ${asked.kind === 'command' ? `run: ${asked.detail.command}` : 'change files'}` +
               (asked.detail.byRule ? ' — allowed by your rule'
-                : asked.decision ? ` — ${asked.decision === 'accept' ? 'allowed' : 'declined'}${BY[asked.answered_by] ?? ''}`
+                : asked.decision ? ` — ${asked.decision === 'accept' ? `allowed${inbox.reach(asked.detail.granted)}` : 'declined'}${BY[asked.answered_by] ?? ''}`
                   : asked.routed_to && asked.status === 'pending' ? ' — with the project manager' : ' — waiting for you'))
           }
         }
@@ -310,6 +312,56 @@ function launchForm (computer, projects) {
   return form
 }
 
+function rulesPanel (computer) {
+  const { el, act } = ui
+  const projects = ui.overview().projects
+  const all = 'Everything on this computer'
+  // Projects go under labels that no two of them share, and that the whole computer does not share either.
+  const label = p => p.scope_label ?? p.name
+  const options = () => projects.map(p => el('option', { value: p.id }, label(p)))
+  const rules = computer.allow_rules
+  const list = el('div', { class: 'rule-list', 'aria-live': 'polite' })
+  const filter = el('select', { class: 'rule-filter', 'aria-label': 'Filter rules by scope', 'data-focus': 'rule-filter' },
+    el('option', { value: '' }, 'All rules'), el('option', { value: 'global' }, all), options())
+  if (!rules.length || (ruleFilter !== 'global' && !projects.some(p => p.id === ruleFilter))) ruleFilter = ''
+  filter.value = ruleFilter
+  const render = () => {
+    const rows = []
+    rules.forEach((entry, index) => {
+      if (ruleFilter && ruleFilter !== (entry.projectId ?? 'global')) return
+      const rule = entry.rule ?? entry
+      const what = rule.files ? 'File changes' : rule.command + (rule.exact ? '' : ' …')
+      const owner = entry.projectId && projects.find(p => p.id === entry.projectId)
+      const scope = entry.projectId ? owner ? label(owner) : 'Deleted project · inactive' : all
+      const change = (action, projectId) => act(async () => {
+        await ui.api(`/api/devices/${computer.id}/rules`, {
+          method: 'PATCH', body: { action, index, revision: computer.rules_revision, projectId }
+        })
+        filter.focus({ preventScroll: true })
+      })
+      const key = `rule-target-${computer.id}-${computer.rules_revision}-${index}`
+      const target = el('select', { class: 'rule-target', 'aria-label': `Limit ${what} to project`, 'data-keep': key },
+        el('option', { value: '' }, 'Choose a project'), options())
+      const narrow = el('button', { class: 'plain rule-narrow', disabled: true, 'data-focus': key + '-action',
+        onclick: () => change('narrow', target.value) }, 'Limit to project')
+      const update = () => { narrow.disabled = !target.value }
+      target.addEventListener('change', update)
+      target.addEventListener('input', update)
+      rows.push(el('div', { class: 'rule-entry' },
+        el('div', { class: 'rule-title' }, el('code', {}, what),
+          el('span', { class: entry.projectId ? 'rule-local' : 'rule-global' }, scope)),
+        !entry.projectId && projects.length > 0 && el('div', { class: 'rule-restrict' }, target, narrow),
+        el('button', { class: 'plain rule-remove', 'aria-label': `Remove ${what} · ${scope}`,
+          'data-focus': key + '-remove', onclick: () => change('remove') }, 'Remove')))
+    })
+    list.replaceChildren(...(rows.length ? rows : [el('span', {}, rules.length ? 'No rules in this scope.' : 'No saved rules on this computer.')]))
+  }
+  filter.addEventListener('change', () => { ruleFilter = filter.value; render() })
+  render()
+  return el('div', { class: 'rule-panel' },
+    el('div', { class: 'rule-heading' }, el('h3', {}, 'Always allowed'), filter), list)
+}
+
 /** Which agent is the concierge by default, and each agent's model and mode there, and what no longer needs asking. */
 function settingsPanel (computer) {
   const { el, act, agentName } = ui
@@ -329,6 +381,7 @@ function settingsPanel (computer) {
       tool('x', 'Close', () => { configuring = false; ui.refresh() })),
     nameForm(computer),
     softwareRow(computer),
+    rulesPanel(computer),
     el('h3', {}, 'Defaults for the agents launched here'),
     el('label', {}, 'Concierge by default',
       select('Concierge agent', saved.agent ?? 'codex', agents.map(a => [a.id, agentName(a.id)]),
@@ -343,11 +396,6 @@ function settingsPanel (computer) {
         MODES.map(([id, text]) => [id, text, id === 'full' && !a.fullAccess]), mode => change('modes', a.id, mode)),
       !a.fullAccess && el('small', { class: 'block' }, 'Full access is turned off for this agent on the computer: NightShift app → This computer.')),
     ),
-    computer.allow_rules?.length > 0 && el('div', {},
-      el('h3', {}, 'Always allowed'),
-      el('ul', {}, computer.allow_rules.map(rule => el('li', {},
-        el('code', {}, rule.files ? 'file changes' : `${rule.command}${rule.exact ? '' : ' …'}`),
-        tool('x', 'Remove this rule', () => save({ allowRules: computer.allow_rules.filter(r => r !== rule) })))))),
     limitsForm(computer),
     removeRow(computer))
 }
