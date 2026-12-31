@@ -347,6 +347,12 @@ export async function createApp ({
       own: 'a share granted by the one-time invitation supplied by the caller', json: true, fields: ['code']
     }, async ({ response, account, body }) =>
       json(response, 200, await projectMembers.acceptInvitation(pool, account, body))),
+    route('PATCH', '/api/projects/:project/default-workflow', {
+      action: 'member', json: true, body: { defaultWorkflowId: 'workflow' }
+    }, async ({ response, account, params, body }) =>
+      json(response, 200, await projects.changeDefaults(pool, account, params.project, body))),
+    route('GET', '/api/projects/:project/history', { action: 'member' }, async ({ response, account, params }) =>
+      json(response, 200, await projects.projectActivity(pool, account, params.project))),
     route('GET', '/api/projects/:project/member-usage', { action: 'member' }, async ({ response, account, params }) =>
       json(response, 200, await projectMembers.memberUsage(pool, account, params.project))),
     route('GET', '/api/projects/:project/shared-tasks', { action: 'member' }, async ({ response, account, params }) =>
@@ -617,12 +623,12 @@ export async function createApp ({
     }),
     route('GET', '/api/runs/:run', { action: 'member' }, async ({ response, account, params }) =>
       json(response, 200, await workflows.runDetail(pool, account, params.run))),
-    route('POST', '/api/runs/:run/stop', {}, async ({ response, account, params }) => {
+    route('POST', '/api/runs/:run/stop', { action: 'member' }, async ({ response, account, params }) => {
       const result = await workflows.stopRun(pool, account, params.run)
       channel.tick()
       return json(response, 200, result)
     }),
-    route('POST', '/api/runs/:run/steps/:step', { json: true, values: { step: /^[\w-]+$/ }, fields: ['approve'] }, async ({ response, account, params, body }) => {
+    route('POST', '/api/runs/:run/steps/:step', { action: 'member', json: true, values: { step: /^[\w-]+$/ }, fields: ['approve'] }, async ({ response, account, params, body }) => {
       const result = await workflows.decide(pool, account, params.run, params.step, body)
       channel.tick()
       return json(response, 200, result)
@@ -681,8 +687,8 @@ export async function createApp ({
     }),
     route('GET', '/api/tasks/:task', {}, async ({ response, account, params }) =>
       json(response, 200, await tasks.taskDetail(pool, account, params.task))),
-    route('POST', '/api/tasks/:task/cancel', {}, async ({ response, account, params }) => {
-      const result = await tasks.cancelTask(pool, account, params.task, activity.person(account))
+    route('POST', '/api/tasks/:task/cancel', { action: 'cancel' }, async ({ response, account, params }) => {
+      const result = await tasks.cancelVisibleTask(pool, account, params.task)
       channel.tick()
       return json(response, 200, result)
     }),
