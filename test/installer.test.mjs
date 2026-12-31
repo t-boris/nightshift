@@ -271,6 +271,14 @@ test('on Linux the service also starts at boot, which needs lingering: set once,
   assert.match(systemd.systemctl(), /--user disable --now nightshift-executor\.service/)
 })
 
+test('systemd WorkingDirectory and output paths use literal absolute paths with escaped specifiers', () => {
+  const home = '/home/me/NightShift 100%'
+  const plan = servicePlan({ system: 'linux', home, node: '/usr/bin/node', cli: '/x/cli.mjs', path: '/usr/bin', user: '/home/me' })
+  assert.ok(plan.content.includes('\nWorkingDirectory=/home/me/NightShift 100%%\n'))
+  assert.ok(plan.content.includes('\nStandardOutput=append:/home/me/NightShift 100%%/executor.log\n'))
+  assert.throws(() => servicePlan({ system: 'linux', home: '/home/me/bad\nOverride=value', cli: '/x/cli.mjs' }), /absolute path/i)
+})
+
 test('lingering that was on already is not the installer\'s to turn off', async () => {
   const plan = linuxPlan('linger-own')
   const systemd = fakeSystemd('yes')

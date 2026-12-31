@@ -59,6 +59,12 @@ const tidy = path => [...new Set((path ?? '').split(':').filter(Boolean))].filte
 const xml = value => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
 const quoted = value => `"${String(value).replaceAll('\\', '\\\\').replaceAll('"', '\\"').replaceAll('%', '%%')}"`
 
+// Unlike ExecStart= and Environment=, these systemd path fields treat quotation marks as literal characters.
+function systemdPath (value) {
+  if (!value.startsWith('/') || /[\0\r\n]/.test(value)) throw new Error('The service needs an absolute path on one line')
+  return value.replaceAll('%', '%%')
+}
+
 /**
  * The files and commands that run the executor at login. Returned, not run, so the owner can read them (`--dry-run`)
  * and tests can check them. `path` is the PATH of the terminal that asks: an agent's own program is found through it.
@@ -110,11 +116,11 @@ After=network-online.target
 [Service]
 ExecStart=${quoted(node)} ${quoted(cli)} start
 Environment=${quoted(`PATH=${path}`)}
-${custom ? `Environment=${quoted(`NIGHTSHIFT_HOME=${home}`)}\n` : ''}WorkingDirectory=${quoted(home)}
+${custom ? `Environment=${quoted(`NIGHTSHIFT_HOME=${home}`)}\n` : ''}WorkingDirectory=${systemdPath(home)}
 Restart=on-failure
 RestartSec=30
-StandardOutput=append:${log}
-StandardError=append:${log}
+StandardOutput=append:${systemdPath(log)}
+StandardError=append:${systemdPath(log)}
 
 [Install]
 WantedBy=default.target
