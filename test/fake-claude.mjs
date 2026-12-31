@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Stand-in for `claude -p` with stream-JSON input and output. Behaviour follows words in the instruction.
-import { existsSync, readdirSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readdirSync, writeFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { join } from 'node:path'
 
@@ -77,6 +77,9 @@ createInterface({ input: process.stdin }).on('line', line => {
     const text = introduced ? given.split('\n\n').at(-1) : given
 
     const arg = flag => { const i = process.argv.indexOf(flag); return i > 0 ? process.argv[i + 1] : null }
+    if (process.env.ROLE_LOG) appendFileSync(process.env.ROLE_LOG, JSON.stringify({
+      system: arg('--append-system-prompt'), resume: arg('--resume'), given
+    }) + '\n')
     const initModel = /\[init-model:(\S+)\](?=\s|$)/.exec(text)?.[1] ?? arg('--model')
     const initMode = /\[init-mode:(\S+)\](?=\s|$)/.exec(text)?.[1] ?? arg('--permission-mode')
     const pluginDir = arg('--plugin-dir')
