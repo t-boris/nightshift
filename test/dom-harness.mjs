@@ -604,6 +604,27 @@ if (!isMainThread) {
   Object.defineProperty(globalThis, 'localStorage', { value: localStore, configurable: true })
   Object.defineProperty(globalThis, 'sessionStorage', { value: sessionStore, configurable: true })
   Object.defineProperty(globalThis, 'fetch', { value: wrappedFetch, configurable: true })
+  const RealFormData = globalThis.FormData
+  Object.defineProperty(globalThis, 'FormData', {
+    value: class extends RealFormData {
+      constructor (form) {
+        if (form instanceof MiniElement) {
+          super()
+          for (const ctrl of form.querySelectorAll('input, select, textarea')) {
+            const name = ctrl.getAttribute('name')
+            if (!name || ctrl.disabled) continue
+            const type = (ctrl.getAttribute('type') || '').toLowerCase()
+            if ((type === 'checkbox' || type === 'radio') && !ctrl.checked) continue
+            const val = ctrl.tagName === 'TEXTAREA' && ctrl.value === '' ? ctrl.textContent : ctrl.value
+            this.append(name, val ?? '')
+          }
+        } else {
+          super(form)
+        }
+      }
+    },
+    configurable: true
+  })
   Object.defineProperty(globalThis, 'CSS', { value: { escape: s => String(s).replace(/([^\w-])/g, '\\$1') }, configurable: true })
   Object.defineProperty(globalThis, 'DOMParser', {
     value: class { parseFromString () { return { documentElement: new MiniElement('svg') } } },

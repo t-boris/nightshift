@@ -121,7 +121,11 @@ function stepEditor (workflow, step) {
     if (value !== undefined) node.value = value
     return node
   }
-  const profile = rolePicker(ui, workflow.projectId, step?.roleId, settings => updateOptions(settings))
+  let roleDefaults = {}
+  const profile = rolePicker(ui, workflow.projectId, step?.roleId, values => {
+    roleDefaults = values ?? {}
+    updateOptions()
+  })
   const node = form(`step-${workflow.id}-${step?.id ?? 'new'}`, step ? 'Save step' : 'Add step', [
     !step && field('Step id', el('input', { name: 'id', required: true, pattern: '[a-z][a-z0-9-]{0,30}', placeholder: 'tests' })),
     field('Name', el('input', { name: 'name', value: step?.name, maxlength: 100 })),
@@ -179,16 +183,34 @@ function stepEditor (workflow, step) {
       ...(Object.keys(perAgent).length ? { agents: perAgent } : {})
     }
   }
+  const effectiveInherited = (ids, multi) => {
+    if (!multi) return { ...agentInherited(inherited, ids[0]), ...roleDefaults }
+    const agentsMap = { ...(inherited.agents ?? {}) }
+    const first = ids[0]
+    if (first && (roleDefaults.model || roleDefaults.skills?.length)) {
+      agentsMap[first] = {
+        ...agentInherited(inherited, first),
+        ...(roleDefaults.model ? { model: roleDefaults.model } : {}),
+        ...(roleDefaults.skills?.length ? { skills: roleDefaults.skills } : {})
+      }
+    }
+    return {
+      ...inherited,
+      ...(roleDefaults.permission ? { permission: roleDefaults.permission } : {}),
+      ...(Object.keys(agentsMap).length ? { agents: agentsMap } : {})
+    }
+  }
   const updateOptions = (saved = options?.value() ?? {}) => {
     const isAgent = node.querySelector('[name=kind]').value === 'agent'
     const ids = selected()
     const multi = ids.length > 1 || Boolean(saved?.agents && Object.keys(saved.agents).length > 1)
     const mode = multi ? 'multi' : 'single'
+    const nextInherited = effectiveInherited(ids, multi)
     if (mode !== optionsMode) {
       optionsMode = mode
       options = multi
-        ? multiWorkerFields(el, { id: `step-launch-${workflow.id}`, inherited, agentName: ui.agentName })
-        : workerFields(el, { id: `step-launch-${workflow.id}`, inherited: agentInherited(inherited, ids[0]) })
+        ? multiWorkerFields(el, { id: `step-launch-${workflow.id}`, inherited: nextInherited, agentName: ui.agentName })
+        : workerFields(el, { id: `step-launch-${workflow.id}`, inherited: nextInherited })
       optionsWrap.replaceChildren(options.node)
     }
     profile.node.hidden = !isAgent
@@ -196,8 +218,8 @@ function stepEditor (workflow, step) {
     options.node.hidden = !isAgent
     options.node.disabled = !isAgent
     const profiles = workerAgents(overview, clones, { ids })
-    if (multi) options.setAgents(profiles, toMulti(saved, ids), { order: ids })
-    else options.setAgents(profiles, toSingle(saved, ids[0]), agentInherited(inherited, ids[0]))
+    if (multi) options.setAgents(profiles, toMulti(saved, ids), { order: ids, inherited: nextInherited })
+    else options.setAgents(profiles, toSingle(saved, ids[0]), nextInherited)
   }
   updateOptions(step?.settings ?? {})
   for (const control of node.querySelectorAll('[name=kind], [name=agents]')) {
@@ -413,9 +435,13 @@ function importer (projectId) {
     el('h3', { tabindex: '-1' }, `Review before importing: ${pendingImport.document.name || 'Workflow'}`),
     pendingImport.document.version === 3 && el('div', { class: 'role-import' },
       el('b', {}, 'Import these roles as new copies?'),
-      (Array.isArray(pendingImport.document.roles) ? pendingImport.document.roles : []).map(r =>
-        el('details', {}, el('summary', {}, String(r?.name || 'Unnamed role')),
-          el('pre', {}, String(r?.prompt ?? '')), el('code', {}, JSON.stringify(r?.settings ?? {}))))),
+      (Array.isArray(pendingImport.document.roles) ? pendingImport.document.roles : []).map(r => {
+        const s = summarizeStepSettings({ settings: r?.settings }, ui.agentName)
+        return el('details', {},
+          el('summary', {}, ...[String(r?.name || 'Unnamed role'), s.hasFull && ' ', s.hasFull && el('span', { class: 'badge failed' }, 'Full access')].filter(Boolean)),
+          s.items.length > 0 && el('p', { class: 'hint' }, s.items.join(' · ')),
+          el('pre', {}, String(r?.prompt ?? '')))
+      })),
     (pendingImport.configured.some(e => e.hasFull) || (Array.isArray(pendingImport.document.roles) &&
       pendingImport.document.roles.some(r => r?.settings?.permission === 'full'))) && el('p', { class: 'import-warning', role: 'status' },
       el('span', { class: 'badge failed' }, 'Full access'),

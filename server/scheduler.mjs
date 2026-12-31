@@ -69,7 +69,7 @@ export async function nextEligible (db, device, attemptId) {
              OR EXISTS (
                SELECT 1 FROM jsonb_to_recordset($5::jsonb) AS a(id text, destination text, models text[], skills text[], full_access boolean, worker_settings boolean, agent_roles boolean)
                WHERE (a.id = t.agent OR a.id = ANY(t.fallback_agents))
-                 AND a.destination = ANY(r.destinations) AND (t.agent_role IS NULL OR a.agent_roles)
+                 AND a.destination = ANY(r.destinations) AND (t.agent_role IS NULL OR coalesce((t.agent_role->>'builtin')::boolean, false) OR a.agent_roles)
                  AND (
                    (
                      NOT (t.worker_settings ? 'permission')

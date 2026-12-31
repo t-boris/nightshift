@@ -14,7 +14,17 @@ import { ownedProject } from './projects.mjs'
 import { move } from './work.mjs'
 
 const CONTEXT = 6000
-const VERDICT = /(?:^|\n)VERDICT: *(approve|changes)\s*$/gi
+const VERDICT_LINE = /^[`*_>#\s]*VERDICT:\s*(approve|changes)[`*_.\s!]*$/i
+
+/** Accept standalone verdict lines (including Markdown emphasis or punctuation) while ignoring embedded prose. */
+export function parseVerdict (summary) {
+  let found
+  for (const line of String(summary ?? '').split(/\r?\n/)) {
+    const match = VERDICT_LINE.exec(line.trim())
+    if (match) found = match[1].toLowerCase()
+  }
+  return found
+}
 
 /** Whether any connected, ready agent of this account can take a step. */
 async function eligibility (db, accountId) {
@@ -246,7 +256,7 @@ export async function importWorkflow (pool, accountId, document, input = {}) {
       const index = document.definition.steps[i]?.roleIndex
       if (index === undefined || document.version < 3) continue
       if (step.kind !== 'agent' || !Number.isInteger(index) || index < 0 || index >= document.roles.length) throw new HttpError(400, 'Invalid step role')
-      if (!imported.has(index)) imported.set(index, await createRole(db, accountId, document.roles[index], projectId))
+      if (!imported.has(index)) imported.set(index, await createRole(db, accountId, document.roles[index], projectId, { imported: true }))
       step.roleId = imported.get(index).id
     }
     if (document.version === 3 && imported.size !== document.roles.length) throw new HttpError(400, 'Unused workflow role')
@@ -313,7 +323,7 @@ export async function runDetail (pool, accountId, id) {
   const { rows: steps } = await pool.query(
     `SELECT s.step_id, s.iteration, s.current, s.status, s.task_id, s.output, s.started_at, s.finished_at, s.decided_account,
             t.number AS task_number, t.status AS task_status, t.status_reason, t.instruction AS input,
-            a.agent, a.launch, coalesce(a.agent_role, t.agent_role) - 'prompt' - 'settings' AS role, d.name AS computer, t.routing, t.mode, t.project_repository_id, t.required_labels,
+            a.agent, a.launch, coalesce(a.agent_role, t.agent_role) - 'prompt' - 'settings' - 'builtin' AS role, d.name AS computer, t.routing, t.mode, t.project_repository_id, t.required_labels,
             t.required_commit, t.fallback_agents, t.agent AS requested_agent, t.worker_settings, a.result->'usage'->>'totalTokens' AS tokens, a.cost->>'usd' AS usd,
             (SELECT count(*)::int FROM approval p WHERE p.attempt_id = a.id AND p.status = 'pending') AS questions
      FROM run_step s LEFT JOIN task t ON t.id = s.task_id
@@ -414,7 +424,7 @@ async function pass (db, run, steps) {
     const { rows: [attempt] } = await db.query(
       'SELECT id, result FROM attempt WHERE task_id = $1 AND generation = $2', [task.id, task.generation])
     const summary = attempt?.result?.summary ?? ''
-    const verdict = [...summary.matchAll(VERDICT)].at(-1)?.[1].toLowerCase()
+    const verdict = parseVerdict(summary)
     const passed = task.status === 'succeeded' && (step.role !== 'review' || verdict === 'approve')
     const output = step.kind === 'check' || (!passed && task.status !== 'succeeded')
       ? [attempt?.result?.test ? `Exit ${attempt.result.test.exitCode}\n${String(attempt.result.test.output ?? '')}` : task.status_reason, summary].filter(Boolean).join('\n')
@@ -559,7 +569,11 @@ async function start (db, run, steps, step, rows) {
     baseRef: mode === 'change' ? null : change?.head ?? null,
     agent,
     fallbackAgents,
-    ...(step.kind === 'agent' ? { settings: step.settings, defaults: run.worker_defaults, snapshot: step.roleId ? run.role_snapshots[step.id] : null } : {}),
+    ...(step.kind === 'agent' ? {
+      settings: step.settings,
+      defaults: run.worker_defaults,
+      snapshot: step.roleId && Object.hasOwn(run.role_snapshots, step.id) ? run.role_snapshots[step.id] : null
+    } : {}),
     mode,
     priority: ['normal', 'high', 'urgent'][run.priority],
     workItemId: item.id,

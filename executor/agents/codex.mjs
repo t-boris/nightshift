@@ -146,7 +146,8 @@ export function createSession ({ cwd, resume, systemPrompt, model: chosen, permi
       let thread
       let threadInfo = null
       if (resume) {
-        const resumed = await codex.request('thread/resume', { threadId: resume, ...policy }).catch(() => null)
+        const resumed = await codex.request('thread/resume',
+          systemPrompt ? { threadId: resume, ...policy, developerInstructions: systemPrompt } : { threadId: resume, ...policy }).catch(() => null)
         thread = resumed?.thread
         threadInfo = resumed
         model = resumed?.model

@@ -342,8 +342,8 @@ export async function createApp ({
     route('POST', '/api/projects', { own: 'a new project of the caller', json: true, fields: ['name', 'color'] }, async ({ response, account, body }) =>
       json(response, 201, await projects.create(pool, account, body))),
     route('PATCH', '/api/projects/:project', {
-      json: true, body: { 'settings.deviceId': 'device' },
-      fields: ['name', 'color', 'settings.agent', 'settings.model', 'settings.permission', 'settings.worker.model', 'settings.worker.permission', 'settings.worker.skills', 'settings.worker.agents']
+      json: true, body: { 'settings.deviceId': 'device', 'settings.roleId': 'role' },
+      fields: ['name', 'color', 'settings.agent', 'settings.model', 'settings.permission', 'settings.skills', 'settings.worker.model', 'settings.worker.permission', 'settings.worker.skills', 'settings.worker.agents']
     }, async ({ response, account, params, body }) =>
       json(response, 200, await projects.change(pool, account, params.project, body))),
     route('DELETE', '/api/projects/:project', {}, async ({ response, account, params }) =>

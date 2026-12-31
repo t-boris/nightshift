@@ -1,4 +1,5 @@
 import { workerSettings } from './worker-settings.mjs'
+import { scopedRole } from './roles.mjs'
 // Projects group repositories. New repositories are cloned or created by the owner's computer on request.
 import { folderNameOf, folderOfProject, isFolderName, isRepositoryAddress } from '../shared/address.mjs'
 import { newId } from '../shared/protocol.mjs'
@@ -16,11 +17,11 @@ const nameOf = value => {
 }
 
 /** What a project manager is launched with from the project. Only these fields are kept, each checked. */
-async function settingsOf (pool, accountId, input) {
+async function settingsOf (pool, accountId, projectId, input) {
   if (input === null || typeof input !== 'object' || Array.isArray(input)) throw new HttpError(400, 'Settings are an object')
   const settings = {}
   // Each value is a string or left out; empty means "not set".
-  for (const key of ['deviceId', 'agent', 'model', 'permission']) {
+  for (const key of ['deviceId', 'agent', 'model', 'permission', 'roleId']) {
     if (input[key] !== undefined && input[key] !== null && typeof input[key] !== 'string') throw new HttpError(400, `${key} must be text`)
   }
   if (input.deviceId) {
@@ -40,6 +41,14 @@ async function settingsOf (pool, accountId, input) {
   if (input.permission) {
     if (!['ask', 'auto', 'full'].includes(input.permission)) throw new HttpError(400, 'The mode is ask, auto or full')
     settings.permission = input.permission
+  }
+  if (input.roleId) {
+    await scopedRole(pool, accountId, input.roleId, projectId)
+    settings.roleId = input.roleId
+  }
+  if (input.skills !== undefined) {
+    const skills = workerSettings({ skills: input.skills }, { singleAgent: true, stripClears: true }).skills
+    if (skills?.length) settings.skills = skills
   }
   return settings
 }
@@ -79,7 +88,7 @@ export async function insertProject (db, accountId, input) {
 export async function change (pool, accountId, id, input) {
   const name = input?.name === undefined ? null : nameOf(input.name)
   if (input?.color !== undefined && !COLORS.includes(input.color)) throw new HttpError(400, 'Unknown colour')
-  const settings = input?.settings === undefined ? null : await settingsOf(pool, accountId, input.settings)
+  const settings = input?.settings === undefined ? null : await settingsOf(pool, accountId, id, input.settings)
   const worker = input?.settings?.worker === undefined ? null : workerSettings(input.settings.worker, { project: true })
   const manager = worker && Object.keys(input.settings).every(key => key === 'worker') ? null : settings
   // The history keeps what was set, as it was kept.

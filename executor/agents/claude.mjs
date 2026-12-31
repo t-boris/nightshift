@@ -166,7 +166,9 @@ export function createSession ({ cwd, resume, systemPrompt, model, permission = 
           '--setting-sources', '', '--strict-mcp-config', '--tools', plugin ? `${TOOLS},Skill` : TOOLS,
           // The skills the owner chose, and only those.
           ...(plugin ? ['--plugin-dir', plugin] : []),
-          ...(resume ? ['--resume', resume] : systemPrompt ? ['--append-system-prompt', systemPrompt] : []),
+          ...(resume ? ['--resume', resume] : []),
+          // Re-send system prompt on resume too so role and fixed rules survive compaction without duplicating.
+          ...(systemPrompt ? [`--append-system-prompt=${systemPrompt}`] : []),
           // Each message is echoed when the agent takes it up, so that none is left behind.
           '--replay-user-messages',
           ...(requested ? ['--model', requested] : [])

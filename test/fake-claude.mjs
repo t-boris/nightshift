@@ -76,7 +76,12 @@ createInterface({ input: process.stdin }).on('line', line => {
     const introduced = given.startsWith('You are the concierge') || given.startsWith('You are the manager') || given.startsWith('You are the assistant of a call')
     const text = introduced ? given.split('\n\n').at(-1) : given
 
-    const arg = flag => { const i = process.argv.indexOf(flag); return i > 0 ? process.argv[i + 1] : null }
+    const arg = flag => {
+      const prefixed = process.argv.find(a => a.startsWith(flag + '='))
+      if (prefixed !== undefined) return prefixed.slice(flag.length + 1)
+      const i = process.argv.indexOf(flag)
+      return i > 0 ? process.argv[i + 1] : null
+    }
     if (process.env.ROLE_LOG) appendFileSync(process.env.ROLE_LOG, JSON.stringify({
       system: arg('--append-system-prompt'), resume: arg('--resume'), given
     }) + '\n')
@@ -143,7 +148,8 @@ createInterface({ input: process.stdin }).on('line', line => {
       return result('success', reply)
     }
     const answer = text.startsWith('[plan]') ? 'Plan: make sum add.'
-      : text.startsWith('[review]') ? 'It adds now.\nVERDICT: approve' : null
+      : text.startsWith('[review-md]') ? 'It adds now.\n**VERDICT: approve**'
+        : text.startsWith('[review]') ? 'It adds now.\nVERDICT: approve' : null
     if (answer) {
       say(answer)
       return result('success', answer)

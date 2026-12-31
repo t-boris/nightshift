@@ -265,7 +265,8 @@ function launchForm (computer, projects) {
   const manager = () => role.value === 'manager'
   const profiles = el('div')
   function setProfile (reset = true) {
-    const apply = values => {
+    const apply = (values, initial) => {
+      if (initial) return
       draft.profile = field.value()
       draft.model = values.model
       draft.mode = values.permission
@@ -274,7 +275,7 @@ function launchForm (computer, projects) {
     }
     const field = rolePicker(ui, manager() ? project.value : null, reset ? null : draft.profile, apply, manager() ? 'Project manager' : 'Concierge')
     profiles.replaceChildren(field.node)
-    if (reset) apply({})
+    if (reset) apply({}, false)
   }
   setProfile(false)
   const arrange = () => {
@@ -518,12 +519,13 @@ function card (computer, task) {
         // What the launch asked for is asked again; the rest is as the computer is set up now.
         await post(`/api/computers/${computer.id}/concierge`, {
           ...(task.manager_project ? { manager: { project: task.manager_project } } : { text: task.instruction }),
-          fresh: true, agent: task.agent, model: task.model ?? undefined,
+          fresh: true, agent: task.agent, roleId: task.role?.id, model: task.model ?? undefined,
           permission: task.permission ?? undefined, skills: task.skills?.length ? task.skills : undefined
         })
       }), 'go')),
     el('div', { class: 'meta' },
       el('span', {}, `${agentName(task.agent)} · ${task.model ?? 'default model'}`),
+      task.role && el('span', {}, `${task.role.name}, v${task.role.version}`),
       task.works_as && el('span', {}, MODE_NAMES[task.works_as] ?? task.works_as),
       task.skills?.length > 0 && el('span', { title: task.skills.join(', ') }, icon('sparkles', 12), `${task.skills.length} ${task.skills.length === 1 ? 'skill' : 'skills'}`),
       took && el('span', {}, icon('clock', 12), live ? `running ${took}` : `ran ${took}`),
@@ -592,7 +594,7 @@ export async function renderComputers (detail) {
   const health = await ui.api('/api/diagnostics').catch(() => null)
   const minute = Math.floor(Date.now() / 30000)
   draw('computer-agents', [health && { ...health, checkedAt: null }, device, chosen, launching, configuring, clearing, removing, asking, minute, voice.voiceState(), skillLists.get(device)?.at, computer && [computer.online, computer.paused, computer.concierge,
-    computer.name, siteVersion?.commit, computer.concierge_settings, computer.allow_rules, computer.agents, computer.stats, computer.note], shown.map(t => [t.id, t.status, t.steps, t.tail, t.pending_approvals, t.with_manager, t.model, t.works_as, t.result, t.manager_project_name]), projects.map(p => [p.id, p.name])], () => {
+    computer.name, siteVersion?.commit, computer.concierge_settings, computer.allow_rules, computer.agents, computer.stats, computer.note], shown.map(t => [t.id, t.status, t.steps, t.tail, t.pending_approvals, t.with_manager, t.model, t.works_as, t.result, t.manager_project_name, t.role?.id, t.role?.version]), projects.map(p => [p.id, p.name])], () => {
     if (!computer) return $('computer-agents').replaceChildren()
     const active = here.filter(c => ACTIVE.includes(c.status) && c.status !== 'cancelling')
     const stopped = here.filter(c => !ACTIVE.includes(c.status) && c.status !== 'succeeded')

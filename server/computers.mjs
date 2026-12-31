@@ -1,6 +1,7 @@
 // The owner's conversations with the agents on their computers: the concierge of each computer, and a word
 // into any agent that is working.
 import { listRoles, scopedRole, snapshot } from './roles.mjs'
+import { resolveWorkerSettings, settingsForAgent } from './worker-settings.mjs'
 import { folderOfProject } from '../shared/address.mjs'
 import { blockReason } from '../shared/agents.mjs'
 import { newId, sha256 } from '../shared/protocol.mjs'
@@ -88,11 +89,14 @@ export async function talk (pool, accountId, deviceId, requestKey, input) {
     // A conversation keeps the model, mode and skills it was launched with, and a manager its project.
     const data = { ...(task ? { model: task.data?.model, permission: task.data?.permission, skills: task.data?.skills, manager: task.data?.manager, call: task.data?.call } : {}), ...chosen,
       ...(lead ? { manager: lead } : {}), ...(call ? { call } : {}), ...(input?.note === true ? { note: true } : {}) }
+    if (input?.model === null) delete data.model
+    if (input?.permission === null) delete data.permission
+    if (Array.isArray(input?.skills) && !input.skills.length) delete data.skills
     for (const key of Object.keys(data)) if (data[key] === undefined) delete data[key]
     const by = person(accountId)
     if (!task) {
       const purpose = lead ? 'manager' : call ? 'call' : 'concierge'
-      const scope = lead?.project ?? null
+      const scope = lead?.project ?? call?.project ?? null
       const role = input.roleId
         ? await scopedRole(db, accountId, input.roleId, scope)
         : (await listRoles(db, accountId, scope)).find(r => r.starter === purpose)
@@ -107,7 +111,21 @@ export async function talk (pool, accountId, deviceId, requestKey, input) {
       await deliver(db, task.id, text)
       await record(db, { owner: accountId, by, subject: 'task', id: task.id, action: 'say' })
     } else if (FINISHED.includes(task.status)) {
-      await queueAttempt(db, task, { requestKey, hash: sha256(text), body: text, mode: 'concierge', data, agent, by })
+      let options = null
+      if (Object.keys(task.worker_settings ?? {}).length) {
+        const nextAgent = agent ?? task.agent
+        const switched = Boolean(agent && agent !== task.agent)
+        const current = settingsForAgent(task.worker_settings, task.agent)
+        const base = switched ? (current.permission ? { permission: current.permission } : {}) : current
+        const nextChoices = {
+          ...chosen,
+          ...(input?.model === null && { model: null }),
+          ...(input?.permission === null && { permission: null }),
+          ...(input?.skills !== undefined && { skills: chosen.skills ?? [] })
+        }
+        options = resolveWorkerSettings(base, nextChoices, [nextAgent])
+      }
+      await queueAttempt(db, task, { requestKey, hash: sha256(text), body: text, mode: 'concierge', data, agent, options, by })
       await record(db, { owner: accountId, by, subject: 'task', id: task.id, action: 'follow_up' })
     } else {
       throw new HttpError(409, 'The concierge has not started on the earlier message yet. Try again in a moment')
@@ -120,13 +138,13 @@ export async function talk (pool, accountId, deviceId, requestKey, input) {
 async function callLaunch (db, accountId, input) {
   const id = String(input?.id ?? '')
   const { rows: [call] } = await db.query(
-    'SELECT id, title FROM discovery WHERE id = $1 AND account_id = $2 AND removed_at IS NULL FOR UPDATE', [id, accountId])
+    'SELECT id, title, project_id FROM discovery WHERE id = $1 AND account_id = $2 AND removed_at IS NULL FOR UPDATE', [id, accountId])
   if (!call) throw new HttpError(404, 'Unknown call')
   const { rows: [existing] } = await db.query(
     `SELECT id FROM task WHERE account_id = $1 AND mode = 'concierge' AND data->'call'->>'id' = $2 AND NOT ${GONE}
        AND status IN ('assigned', 'running', 'waiting', 'succeeded') LIMIT 1`, [accountId, id])
   if (existing) throw new HttpError(409, 'This call has an assistant already')
-  return { id: call.id, title: call.title }
+  return { id: call.id, title: call.title, ...(call.project_id ? { project: call.project_id } : {}) }
 }
 
 const MANAGER_START = 'You are now the manager of this project. Wait for requests from its workers.'
@@ -147,8 +165,9 @@ async function managerLaunch (db, accountId, requestKey, input, { desk, agent })
   const { rows: repositories } = await db.query(
     `SELECT name, destinations FROM repository WHERE project_id = $1 AND device_id = (SELECT device_id FROM repository WHERE id = $2) AND removed_at IS NULL`,
     [project.id, desk.id])
+  const checkedAgent = agent ?? 'codex'
   for (const repository of repositories) {
-    const reason = agent ? blockReason(desk.agents, agent, repository.destinations, desk.computer) : null
+    const reason = blockReason(desk.agents, checkedAgent, repository.destinations, desk.computer)
     if (reason) throw new HttpError(400, `${repository.name}: ${reason}`)
   }
   return { project: project.id, folder: folderOfProject(project) }

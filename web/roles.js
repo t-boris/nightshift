@@ -33,13 +33,15 @@ export function rolePicker ({ el, api }, project, initial, choose, purpose = '')
         ...groups.map(({ roles }, i) => el('optgroup', { label: scopes[i] ? 'Project' : 'Personal' },
           roles.map(role => el('option', { value: role.id },
             displayName(role, roles) + ', version ' + role.version + (project && !scopes[i] ? ' · Personal' : ''))))))
-      hint.textContent = defaultsHint(list.find(r => r.id === selected)?.settings)
+      const current = list.find(r => r.id === selected)?.settings ?? {}
+      hint.textContent = defaultsHint(current)
       if (selected && !list.some(role => role.id === selected)) {
         select.append(el('option', { value: selected }, 'Unavailable role · choose another'))
         hint.textContent = 'This role is unavailable.'
       }
       select.value = selected
       select.disabled = false
+      choose(current, true)
     } catch (error) {
       select.replaceChildren(el('option', {}, 'Roles unavailable'))
       hint.textContent = error.message
@@ -50,7 +52,7 @@ export function rolePicker ({ el, api }, project, initial, choose, purpose = '')
     selected = select.value
     const values = list.find(r => r.id === selected)?.settings ?? {}
     hint.textContent = defaultsHint(values)
-    choose(values)
+    choose(values, false)
   })
   render()
   return { node: el('label', { class: 'role-picker' }, 'Agent role', select, hint), value: () => selected || undefined }
@@ -80,6 +82,14 @@ export function rolesPage ({ el, api }, project, projects) {
   const leave = () => !busy && (!dirty || confirm('Discard your unsaved role changes?'))
   const scopeField = el('select', { 'aria-label': 'Role library' }, el('option', { value: '' }, 'Personal'),
     projects.map(p => el('option', { value: p.id }, p.name)))
+  const scopeNote = el('p', { class: 'hint role-scope-note', hidden: true },
+    'Computer Concierge is personal and edited in Account › Roles. ',
+    button('Open Personal roles', () => {
+      if (!leave()) return
+      scope = ''
+      scopeField.value = ''
+      load()
+    }))
   scopeField.value = scope || ''
   scopeField.addEventListener('change', () => {
     if (!leave()) { scopeField.value = scope || ''; return }
@@ -133,7 +143,7 @@ export function rolesPage ({ el, api }, project, projects) {
       field('Name', name), field('System prompt', prompt),
       el('div', { class: 'role-fixed' }, el('b', {}, 'Always included · Read only'),
         el('div', {}, role?.fixed ?? rows[0]?.fixed),
-        el('small', {}, 'Manager and review steps also enforce their response format.')),
+        el('small', {}, 'Manager and review response formats apply when a role runs as a project manager or workflow review step.')),
       el('div', { class: 'role-defaults' }, field('Model', model), field('Permission', mode), field('Skills', skills)),
       el('small', {}, 'The computer must allow the selected model, mode and skills. Changes apply to new launches.'),
       el('div', { class: 'actions' }, el('button', { type: 'submit' }, id ? 'Save changes' : 'Create role'),
@@ -165,7 +175,11 @@ export function rolesPage ({ el, api }, project, projects) {
       event.preventDefault()
       safely(() => action(id ? url : '/api/roles', id ? 'PUT' : 'POST', {
         version: role?.version, name: name.value, prompt: prompt.value, projectId: scope || undefined,
-        settings: { model: model.value.trim() || undefined, permission: mode.value || undefined, skills: names(skills) }
+        settings: {
+          model: model.value.trim() || undefined,
+          permission: mode.value || undefined,
+          skills: names(skills).length ? names(skills) : undefined
+        }
       }, 'Saved ' + name.value + '.'))
     })
     editor.replaceChildren(form)
@@ -176,13 +190,14 @@ export function rolesPage ({ el, api }, project, projects) {
     open(rows.find(r => r.id === id) || rows[0])
   }
   function load () {
+    scopeNote.hidden = !scope
     editor.replaceChildren()
     list.replaceChildren()
     safely(() => refresh())
   }
   area.append(el('div', { class: 'role-heading' }, el('h2', {}, 'Roles'), scopeField,
     button('New role', () => { if (leave()) open(null, true) }), button('Reload', () => { if (leave()) load() })),
-  status, el('div', { class: 'roles-grid' }, list, editor))
+  scopeNote, status, el('div', { class: 'roles-grid' }, list, editor))
   load()
   return area
 }

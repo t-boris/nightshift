@@ -42,7 +42,7 @@ export const revisionOnClone = commit => `(r.head_commit = ${commit} OR EXISTS (
 ))`
 
 export function agentReason (device, agent, destinations, settings, role) {
-  if (role && !device.agents?.find(a => a.id === agent)?.agentRoles) return 'Update the executor on ' + device.name + ' to use roles'
+  if (role && !role.builtin && !device.agents?.find(a => a.id === agent)?.agentRoles) return 'Update the executor on ' + device.name + ' to use roles'
   return device.allowed_agents && !device.allowed_agents.includes(agent)
     ? `${agent} is not allowed on ${device.name}`
     : blockReason(device.agents, agent, destinations, device.name) ??

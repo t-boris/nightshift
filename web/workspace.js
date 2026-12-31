@@ -200,7 +200,7 @@ function managerCard (project, summary, overview) {
   return el('section', { class: 'ws-card ws-manager' }, icon('bot', 22),
     el('div', { class: 'who' },
       el('div', {}, el('b', {}, 'Project manager'), ' ', chip(projects.managerState(manager), manager.status === 'running' ? 'run' : 'ok')),
-      el('p', {}, `${ui.agentName(manager.agent)} on ${computer?.name ?? 'a computer'} · ${manager.works_as ?? 'ask'}${manager.started_at ? ` · started ${agoOf(manager.started_at)}` : ''}`),
+      el('p', {}, `${ui.agentName(manager.agent)} on ${computer?.name ?? 'a computer'} · ${manager.works_as ?? 'ask'}${manager.role ? ` · ${manager.role.name}, v${manager.role.version}` : ''}${manager.started_at ? ` · started ${agoOf(manager.started_at)}` : ''}`),
       last && el('p', { class: 'last' }, last.replace(/\s+/g, ' ').slice(0, 200))),
     el('button', { class: 'ib', title: 'Open it on the computer', 'aria-label': 'Open it on the computer', onclick: () => ui.openComputer(manager.device_id, manager.id) }, icon('maximize-2', 15)),
     el('button', { class: 'ib stop', title: 'Stop the project manager', 'aria-label': 'Stop the project manager',
@@ -250,11 +250,15 @@ function managerForm (project, summary, overview) {
   remember.checked = draft.remember
   remember.addEventListener('change', () => { draft.remember = remember.checked })
   fill()
-  const skills = el('input', { placeholder: 'Comma-separated names' })
-  const profile = rolePicker(ui, project.id, null, values => {
+  const skills = el('input', { placeholder: 'Comma-separated names', value: (draft.skills ?? settings.skills ?? []).join(', ') })
+  skills.addEventListener('input', () => { draft.skills = skills.value.split(',').map(s => s.trim()).filter(Boolean) })
+  const profile = rolePicker(ui, project.id, draft.roleId ?? settings.roleId ?? null, (values, initial) => {
+    if (initial) return
+    draft.roleId = profile.value() ?? ''
     draft.model = values.model
     draft.permission = values.permission
-    skills.value = values.skills?.join(', ') ?? ''
+    draft.skills = values.skills ?? []
+    skills.value = draft.skills.join(', ')
     fill()
     if (values.model && model.value !== values.model) {
       model.append(el('option', { value: values.model }, values.model + ' · unavailable'))
@@ -274,12 +278,20 @@ function managerForm (project, summary, overview) {
   form.addEventListener('submit', event => {
     event.preventDefault()
     act(async () => {
+      const chosenSkills = skills.value.split(',').map(s => s.trim()).filter(Boolean)
       await post(`/api/computers/${computer.value}/concierge`, {
         manager: { project: project.id }, fresh: true, agent: agent.value, roleId: profile.value(),
-        skills: skills.value.trim() || profile.value() ? skills.value.split(',').map(s => s.trim()).filter(Boolean) : undefined,
+        skills: chosenSkills.length || profile.value() ? chosenSkills : undefined,
         model: model.value || (profile.value() ? null : undefined), permission: mode.value
       })
-      if (remember.checked) await patch(project.id, { settings: { deviceId: computer.value, agent: agent.value, model: model.value, permission: mode.value } })
+      if (remember.checked) {
+        await patch(project.id, {
+          settings: {
+            deviceId: computer.value, agent: agent.value, model: model.value, permission: mode.value,
+            roleId: profile.value() ?? '', skills: chosenSkills
+          }
+        })
+      }
       state.manager = false
       draft.remember = false
     })

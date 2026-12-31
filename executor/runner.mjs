@@ -285,9 +285,14 @@ export class Runner {
     if ((!concierge || command.agentRole) && command.workerSettings?.permission === 'full' && permission !== 'full') {
       throw new Error('Full access is no longer allowed on this computer')
     }
+    // Derive fixed-rule purpose from actual execution context, never trusting a role's starter name.
+    const rolePurpose = command.manager ? 'manager'
+      : command.call ? 'call'
+        : concierge ? 'concierge'
+          : command.agentRole?.purpose === 'reviewer' ? 'reviewer' : 'worker'
     this.#session = AGENTS[this.#agent].session({
       systemPrompt: command.agentRole
-        ? [command.agentRole.prompt, fixedRules(command.agentRole.purpose)].filter(Boolean).join('\n\n')
+        ? [typeof command.agentRole.prompt === 'string' ? command.agentRole.prompt : '', fixedRules(rolePurpose)].filter(Boolean).join('\n\n')
         : null,
       model: command.model,
       permission,

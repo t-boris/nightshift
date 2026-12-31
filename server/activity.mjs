@@ -6,7 +6,7 @@ import { HttpError } from './errors.mjs'
 // The things whose changes are kept here, and the kind of thing access.mjs checks before their history is shown.
 export const SUBJECTS = [
   'budget', 'candidate', 'device', 'discovery', 'expense', 'item', 'project', 'rate',
-  'repository', 'run', 'source', 'subscription', 'task', 'voice', 'workflow'
+  'repository', 'role', 'run', 'source', 'subscription', 'task', 'voice', 'workflow'
 ]
 
 /** A person who signed in. */

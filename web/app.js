@@ -532,9 +532,9 @@ function renderTaskWorker () {
     taskWorker = workerFields(el, { id: 'task-launch', inherited })
     taskWorker.setAgents(profiles, saved, inherited)
     const roleId = taskRole ? taskRole.value() : draft?.roleId
-    taskRole = rolePicker({ el, api }, projectId, roleId, values => {
-      taskWorker.setAgents(profiles, values, inherited)
-      saveDraft()
+    taskRole = rolePicker({ el, api }, projectId, roleId, (values, initial) => {
+      taskWorker.setAgents(profiles, taskWorker.value(), { ...inherited, ...values })
+      if (!initial) saveDraft()
     })
     $('task-worker-settings').replaceChildren(taskRole.node, taskWorker.node)
   })

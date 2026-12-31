@@ -104,7 +104,9 @@ function modelAndSkillControls (el, { id, inherited = {}, defaults = false, name
     skillMode.disabled = !hasSkills
     noSkillNote.hidden = hasSkills
     skillMode.replaceChildren(
-      option('', defaults ? 'No skills' : inherited.skills?.length ? `Inherit · ${inherited.skills.length} selected` : 'Inherit'),
+      option('', defaults ? 'No skills' : inherited.skills?.length
+        ? `Inherit · ${inherited.skills.length <= 2 ? inherited.skills.join(', ') : `${inherited.skills.length} selected`}`
+        : 'Inherit'),
       ...(!defaults ? [option(DEFAULT, 'No skills')] : []),
       option(CUSTOM, 'Choose skills'))
     extras.replaceChildren(option('', 'Add an offered skill…'), ...[...offeredSkills].sort().map(name => option(name, name)))
@@ -233,7 +235,8 @@ export function multiWorkerFields (el, { id, inherited = {}, defaults = false, a
     note.hidden = !messages.length
   }
 
-  const setAgents = (agents, values = value(), { order = [] } = {}) => {
+  const setAgents = (agents, values = value(), { order = [], inherited: nextInherited } = {}) => {
+    if (nextInherited !== undefined) curInherited = nextInherited ?? {}
     canFull = agents.some(a => a.fullAccess === true)
     permission.replaceChildren(
       option('', defaults ? 'Computer default' : curInherited.permission ? `Inherit · ${MODES[curInherited.permission]}` : 'Inherit'),

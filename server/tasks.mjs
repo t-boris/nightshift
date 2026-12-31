@@ -223,9 +223,11 @@ export async function insertTask (db, accountId, requestKey, input, by = person(
   let role = input.snapshot ?? null
   if (input.roleId && !role) {
     const { rows: [repo] } = await db.query(`SELECT project_id FROM project_repository WHERE id = $1 AND account_id = $2
-      UNION ALL SELECT r.project_id FROM repository r JOIN device d ON d.id = r.device_id
+      UNION ALL SELECT CASE WHEN pr.id IS NULL THEN r.project_id ELSE pr.project_id END AS project_id
+        FROM repository r JOIN device d ON d.id = r.device_id
+        LEFT JOIN project_repository pr ON pr.id = r.project_repository_id
         WHERE r.id = $1 AND d.account_id = $2`, [payload.repositoryId, accountId])
-    role = snapshot(await scopedRole(db, accountId, input.roleId, repo?.project_id))
+    role = snapshot(await scopedRole(db, accountId, input.roleId, repo?.project_id), 'worker')
   }
   const selected = roleOptions(defaults, role, choices, candidates)
   const authorAccount = by.actor === 'person' ? by.account : null
@@ -346,11 +348,11 @@ export async function followUp (pool, accountId, taskId, requestKey, input) {
       nextSettings = resolveWorkerSettings(settingsForAgent(task.worker_settings, task.agent), choices, [nextAgent])
     } else {
       const defaults = await repositoryDefaults(db, accountId, task.project_repository_id ?? task.repository_id)
+      const preservedPermission = task.worker_settings?.permission ?? task.agent_role?.settings?.permission
       const base = {
         ...settingsForAgent(defaults, nextAgent),
-        ...task.agent_role?.settings,
-        // Preserve the task's permission when switching agents so a follow-up never silently escalates it.
-        ...(task.worker_settings?.permission ? { permission: task.worker_settings.permission } : {})
+        // Preserve permission when switching CLIs, never carrying the previous CLI's model or skills.
+        ...(preservedPermission ? { permission: preservedPermission } : {})
       }
       nextSettings = resolveWorkerSettings(base, choices, [nextAgent])
     }
@@ -626,7 +628,7 @@ export async function overview (pool, accountId) {
                 WHERE d.account_id = $1 AND r.removed_at IS NULL AND d.revoked_at IS NULL AND r.kind = 'git'
                 ORDER BY r.name, d.name`, [accountId]),
     pool.query(`SELECT t.id, t.number, t.instruction, t.status, t.status_reason, t.priority, t.created_at,
-                  t.agent_role - 'prompt' - 'settings' AS role, t.routing, t.project_repository_id, t.required_labels, t.required_commit, t.agent, t.fallback_agents, t.mode, t.worker_settings,
+                  t.agent_role - 'prompt' - 'settings' - 'builtin' AS role, t.routing, t.project_repository_id, t.required_labels, t.required_commit, t.agent, t.fallback_agents, t.mode, t.worker_settings,
                   r.name AS repository, CASE WHEN p.id IS NULL THEN r.project_id ELSE p.project_id END AS project_id, t.repository_id,
                   d.name AS device_name, (d.revoked_at IS NULL AND coalesce(d.connected_until > now(), false)) AS device_online,
                   (SELECT mode FROM task_message m WHERE m.task_id = t.id ORDER BY m.created_at DESC, m.id DESC LIMIT 1) AS queued_mode,
@@ -654,7 +656,8 @@ export async function overview (pool, accountId) {
     // The computers that offer a concierge, and the agents each computer has worked with lately.
     pool.query(`SELECT r.device_id FROM repository r JOIN device d ON d.id = r.device_id
                 WHERE d.account_id = $1 AND r.kind = 'concierge' AND r.removed_at IS NULL AND d.revoked_at IS NULL`, [accountId]),
-    pool.query(`SELECT t.id, t.number, t.instruction, t.status, t.status_reason, t.mode, t.agent, t.worker_settings, r.name AS repository,
+    pool.query(`SELECT t.id, t.number, t.instruction, t.status, t.status_reason, t.mode, t.agent, t.worker_settings,
+                  t.agent_role - 'prompt' - 'settings' - 'builtin' AS role, r.name AS repository,
                   t.repository_id, r.device_id, t.created_at, t.updated_at,
                   t.data->>'model' AS model, t.data->>'permission' AS permission, coalesce(t.data->'skills', '[]'::jsonb) AS skills, (t.data @> '{"note": true}') AS note,
                   t.data->'manager'->>'project' AS manager_project, t.data->'call'->>'title' AS call_title,
@@ -768,7 +771,7 @@ export async function taskDetailOn (db, accountId, taskId) {
     `SELECT t.id, t.number, t.request_key, t.instruction, t.test_command, t.base_ref, t.status, t.status_reason,
             t.created_at, t.updated_at, t.cancel_requested_at, t.repository_id, t.agent, t.mode, t.work_item_id,
             t.criteria, t.priority, t.fallback_agents, t.account_id, t.routing, t.required_labels, t.required_commit,
-            t.project_repository_id, t.routing_request, t.worker_settings, t.agent_role - 'prompt' - 'settings' AS role, t.integrated_commit, t.integrated_at, r.name AS repository, r.path, r.default_branch,
+            t.project_repository_id, t.routing_request, t.worker_settings, t.agent_role - 'prompt' - 'settings' - 'builtin' AS role, t.integrated_commit, t.integrated_at, r.name AS repository, r.path, r.default_branch,
             r.head_commit, r.ci, CASE WHEN p.id IS NULL THEN r.project_id ELSE p.project_id END AS project_id,
             (SELECT mode FROM task_message m WHERE m.task_id = t.id ORDER BY m.created_at DESC, m.id DESC LIMIT 1) AS queued_mode
      FROM task t JOIN repository r ON r.id = t.repository_id
@@ -776,7 +779,7 @@ export async function taskDetailOn (db, accountId, taskId) {
     [taskId, accountId])
   if (!task) throw new HttpError(404, 'Unknown task')
   const attempts = await db.query(`SELECT id, generation, state, mode, agent, reason, cost, invocation_id, thread_id, turn_id, branch, base_commit, worktree, device_id, launch_granted_at,
-                  result, launch, agent_role - 'prompt' - 'settings' AS role, created_at, finished_at FROM attempt WHERE task_id = $1 ORDER BY generation`, [taskId])
+                  result, launch, agent_role - 'prompt' - 'settings' - 'builtin' AS role, created_at, finished_at FROM attempt WHERE task_id = $1 ORDER BY generation`, [taskId])
   const approvals = await db.query(`SELECT a.id, a.question, a.revision, a.kind, a.detail, a.status, a.decision, a.answers, a.applied, a.created_at,
                   a.answered_by, a.answered_account, a.routed_to, a.manager_note
                 FROM approval a JOIN attempt p ON p.id = a.attempt_id WHERE p.task_id = $1 ORDER BY a.created_at`, [taskId])
