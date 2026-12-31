@@ -26,7 +26,7 @@ export const isFacet = name => FACETS.some(([id]) => id === name) || name in MOV
 const SPEND_MS = 30000
 const BUDGET_MS = 4000
 const UNITS = { usd: 'USD (API equivalent)', tokens: 'tokens', requests: 'requests', seconds: 'seconds' }
-const MODES = [['ask', 'Ask: every command and change'], ['auto', 'Auto: only risky ones'], ['full', 'Full access: never']]
+const MODES = [['ask', 'Ask: every command and change'], ['auto', 'Auto: only risky ones'], ['full', 'Full access: never ask']]
 const DAY = 86400000
 
 // What is open: the Start menu, the form that starts a manager, the add forms.
@@ -480,8 +480,8 @@ function defaultsCard (project, overview) {
   fill(saved.agent ?? '', saved.model ?? '')
   const form = el('form', { class: 'ws-form' },
     el('div', { class: 'ws-fields' }, el('label', {}, 'Computer', computer), el('label', {}, 'Agent', agent), el('label', {}, 'Model', model), el('label', {}, 'Mode', mode)),
-    el('div', { class: 'ws-row' }, el('span', { class: 'hint' }, 'The project manager uses these preferences. Configure task and workflow defaults separately.'),
-      el('span', { class: 'grow' }), el('button', {}, 'Save')))
+    el('p', { class: 'hint' }, 'The project manager uses these preferences. Configure task and workflow defaults separately.'),
+    el('div', { class: 'actions' }, el('button', {}, 'Save manager defaults')))
   form.addEventListener('submit', event => {
     event.preventDefault()
     act(async () => {
