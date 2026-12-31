@@ -1692,3 +1692,14 @@ PR #87 merged at `10c730b`. MarkView records F87 as Done with all four acceptanc
 - The MarkView browser created a link, registered the invitee and opened the granted project. The second project stayed out of the list and its direct address returned Not found.
 - Node 22 passed 58 targeted and integrated checks. Evidence is saved under `~/nightshift-p2-stage1/evidence/F05/`.
 - REQ-001 is checked for the staged membership scenario. Shared mutations and device boundaries continue under F06, member removal voting under F07 and lending under F23. Named teams and overlapping grants remain in the Later scope.
+
+PR #90 merged at `47598db`. MarkView records the Stage 2 membership card as Done. The Later requirements for named teams remain open.
+
+### P2 Stage 1 · Release candidate verification
+
+- All ten first-stage cards are merged and marked Done. The release candidate for that stage is `264e7d309e46a483d95437250f206df2caf6299d`, before the merge of Stage 2 membership. The candidate came from a clean checkout of main.
+- Node 22 macOS full suite: 393 passed, five platform skips, zero failures. Ubuntu focused suite: 44 passed, zero failures. Compose verified the candidate revision, readiness and served web assets. The macOS build produced `NightShift.app` from the same checkout.
+- Upgrade from the production source revision `3eb14aeba0295e1a32b174a638a588c53ca942e9` advanced the schema from 27 to 35 in an isolated PostgreSQL database. The restricted runtime role served both releases and could not create tables. A fixture project survived upgrade, rollback and re-upgrade.
+- Production reported `3eb14ae` and ready. Cockpit remains paused at step 25 of 43 and its production confirmation is false. Production promotion and the installed Mac executor update remain pending.
+- F79 requires an authenticated Linux agent turn and a native reboot. F83 requires an observed authenticated provider limit. The local protocol fixtures and container restart did not exercise those checks.
+- Logs are under `~/nightshift-p2-stage1/evidence/release-264e7d3/`.
