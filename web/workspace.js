@@ -648,7 +648,9 @@ export async function render () {
     settings: [state.section, project.settings, overview.devices.map(d => [d.id, d.name, d.online, d.revoked_at, d.labels, (d.agents ?? []).map(a => [a.id, a.available, a.models, a.fullAccess, a.skillNames, a.workerSettings])]),
       summary.repositories, summary.projectRepositories, overview.everything.filter(r => !r.project_id).map(r => r.id), overview.requests, summary.manager?.device_id,
       budgets.list.filter(b => b.scope === 'project_total').map(b => [b.id, b.scope_key, b.amount, b.per_step, b.buckets.map(x => [x.bucket, x.used, x.held])]),
-      costs.projectId === project.id ? costs.totals.map(t => [t.key, t.attempts, t.usd, t.totalTokens]) : null]
+      costs.projectId === project.id
+        ? [costs.totals.map(t => [t.key, t.attempts, t.usd, t.totalTokens]), costs.plans.map(p => [p.id, p.computer, p.agent, activePlanLimit(p)])]
+        : null]
   }[facet]
   const signature = facet === 'settings' && section === 'roles' ? [project.id, section, overview.projects.map(p => [p.id, p.name])]
     : [base, shape, overview.devices.map(d => [d.id, d.online])]

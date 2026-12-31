@@ -2,7 +2,7 @@
 type: feature
 id: know-and-respect-the-limits-of-each-subscription
 title: P2.10 · F83 Know and respect the limits of each subscription
-status: in-review
+status: done
 owner: Boris Tsekinovsky
 created: 2026-12-30
 provenance: "Created by an AI agent through MarkView from Second-wave review 2026-12-30: the personal half of F24; nothing in executor/ or server/ detects a plan limit; server/subscriptions.mjs matches by provider name only"
