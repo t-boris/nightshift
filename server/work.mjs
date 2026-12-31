@@ -327,7 +327,7 @@ export async function acceptNote (pool, accountId, noteId, input) {
 
 export async function listItems (pool, accountId) {
   const { rows } = await pool.query(
-    `SELECT w.id, w.number, w.kind, w.title, w.state, w.repository_id, r.name AS repository
+    `SELECT w.id, w.number, w.kind, w.title, w.state, w.repository_id, r.name AS repository, r.project_id
      FROM work_item w JOIN repository r ON r.id = w.repository_id
      WHERE w.account_id = $1 ORDER BY w.number DESC LIMIT 200`, [accountId])
   return { items: rows }
@@ -336,7 +336,10 @@ export async function listItems (pool, accountId) {
 const STATES = ['draft', 'ready', 'implementing', 'checking', 'review', 'done', 'dropped']
 
 export async function itemDetail (pool, accountId, itemId) {
-  const item = await owned(pool, accountId, itemId)
+  const { rows: [item] } = await pool.query(
+    `SELECT w.*, r.project_id FROM work_item w JOIN repository r ON r.id = w.repository_id
+     WHERE w.id = $1 AND w.account_id = $2`, [itemId, accountId])
+  if (!item) throw new HttpError(404, 'Unknown work item')
   const proof = await criteriaWithProof(pool, itemId)
   const [tasks, notes, events] = await Promise.all([
     pool.query(`SELECT id, number, mode, status, instruction, integrated_commit, created_at FROM task

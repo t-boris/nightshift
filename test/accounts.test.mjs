@@ -240,3 +240,57 @@ test('a computer is paired by approving its request in a signed-in browser', asy
     computer.remove()
   }
 })
+
+test('F33 Z3: GitHub and Google sign-in, linking and error return preserve a valid fragment and refuse unsafe returnTo', async () => {
+  // Start with a real browser-like helper that sends every Set-Cookie returned by /start (including ns_oauth_return).
+  async function signInWithCookies (id, user, body = {}, { cookie = '' } = {}) {
+    const started = await post(`/api/auth/${id}/start`, body, cookie)
+    assert.equal(started.status, 200, JSON.stringify(started.body))
+    const url = new URL(started.body.url)
+    const code = `code-z3-${Object.keys(identities).length}`
+    identities[code] = user
+    challenges[code] = url.searchParams.get('code_challenge')
+    const startCookies = started.headers.getSetCookie().map(c => c.split(';')[0])
+    const allCookies = [cookie, ...startCookies].filter(Boolean)
+    const response = await fetch(`${service.url}/api/auth/${id}/callback?state=${url.searchParams.get('state')}&code=${code}`,
+      { redirect: 'manual', headers: { cookie: allCookies.join('; ') } })
+    const sessionCookie = response.headers.getSetCookie().map(c => c.split(';')[0])
+      .find(c => c.startsWith('ns_session=') && c.length > 'ns_session='.length)
+    return { status: response.status, location: response.headers.get('location'), cookie: sessionCookie, setCookies: response.headers.getSetCookie() }
+  }
+
+  // Re-link Google so both providers are active on Ada's account.
+  const relink = await signInWithCookies('google', gmail, { purpose: 'link', returnTo: '#/account' }, { cookie: service.cookie })
+  assert.equal(relink.status, 303)
+  assert.equal(relink.location, '/#/account', 'linking from #/account returns to #/account')
+
+  // Signing in with GitHub and Google while starting on a shared item link preserves the exact fragment.
+  const target = '#/projects/prj_demo1/items/item_demo1'
+  for (const [id, user] of [['github', octocat], ['google', gmail]]) {
+    const res = await signInWithCookies(id, user, { returnTo: target })
+    assert.equal(res.status, 303)
+    assert.ok(res.cookie, `${id} sign-in sets session cookie`)
+    assert.equal(res.location, '/' + target, `${id} callback preserves fragment`)
+    assert.ok(res.setCookies.some(c => c.startsWith('ns_oauth_return=;') || c.includes('ns_oauth_return=; Max-Age=0')),
+      `${id} callback clears ns_oauth_return cookie`)
+  }
+
+  // Legacy task bookmark hash (#task_...) is also preserved.
+  const legacy = await signInWithCookies('github', octocat, { returnTo: '#task_legacy1' })
+  assert.equal(legacy.location, '/#task_legacy1')
+
+  // Failed provider sign-in (unlinked account) preserves the fragment alongside ?error= so retry keeps destination.
+  const unlinked = { id: 99999, login: 'stranger', name: 'Stranger', email: null }
+  const failed = await signInWithCookies('github', unlinked, { returnTo: target })
+  assert.equal(failed.status, 303)
+  assert.equal(failed.cookie, undefined)
+  assert.ok(failed.location.startsWith('/?error=') && failed.location.endsWith(target),
+    `expected error redirect ending with ${target}, got ${failed.location}`)
+
+  // Malicious or non-fragment returnTo values are rejected and fall back safely to '/'.
+  for (const bad of ['//evil.example/x', 'https://evil.example/#a', '/api/overview', 'javascript:alert(1)', '#/bad\r\nX-Test: 1', '#/a?q=1', '#/..']) {
+    const res = await signInWithCookies('github', octocat, { returnTo: bad })
+    assert.equal(res.status, 303)
+    assert.equal(res.location, '/', `unsafe returnTo ${JSON.stringify(bad)} must fall back to /`)
+  }
+})

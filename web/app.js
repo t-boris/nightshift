@@ -16,14 +16,20 @@ import { icon } from './icons.js'
 const $ = id => document.getElementById(id)
 const POLL_MS = 1500
 const ACTIVE = ['waiting', 'assigned', 'running']
+const PENDING_PREFIX = 'nightshift.request.'
+// Clean up obsolete localStorage navigation/draft keys left over from before F33.
+for (const legacy of ['nightshift.project', 'nightshift.facet', 'nightshift.computer', 'nightshift.calls-mode', 'nightshift.draft']) {
+  localStorage.removeItem(legacy)
+}
 let overview = null
+let rawOverview = null
 let timer = null
 let pairRequest = null
 let view = 'work', project = '', facet = '', selected = null
 let route = null
 let currentHash = location.hash
 let tabs, panel
-let rendering = false, again = false
+let rendering = false, again = ''
 let loading = true
 
 const rendered = {}
@@ -83,7 +89,7 @@ function draw (key, data, build) {
   // A control marked `data-focus` that was in focus is in focus again when its redraw is done.
   const held = document.activeElement?.dataset?.focus
   build()
-  if (held) document.querySelector(`[data-focus="${CSS.escape(held)}"]`)?.focus()
+  if (held) document.querySelector(`[data-focus="${CSS.escape(held)}"]`)?.focus({ preventScroll: true })
   for (const { name, value, focused } of kept) {
     const node = document.querySelector(`[data-keep="${CSS.escape(name)}"]`)
     if (!node || !value) continue
@@ -104,7 +110,7 @@ function narrow (result) {
   const inside = view === 'projects' ? project : ''
   const repositories = result.repositories.filter(r => !inside || r.project_id === inside)
   const ids = new Set(repositories.map(r => r.id))
-  const within = list => inside ? list.filter(entry => ids.has(entry.repository_id)) : list
+  const within = list => inside ? list.filter(entry => entry.project_id !== undefined ? entry.project_id === inside : ids.has(entry.repository_id)) : list
   // `allActive` and `allTasks` are kept whole, so that the list of projects can say what each one is doing.
   return { ...result, everything: result.repositories, repositories, tasks: within(result.tasks), active: within(result.active),
     allActive: result.active, allTasks: result.tasks, project: inside, within }
@@ -131,19 +137,23 @@ function navigate (hash) {
 
 // pushState, direct links, Back and Forward all take the same path. A pending
 // refresh must finish before a new one can draw into the same DOM.
-function visit () {
+function visit ({ fresh = false } = {}) {
   saveInputs()
   currentHash = location.hash
   loading = true
-  if (view === 'missing') view = 'work'
+  const fromMissing = view === 'missing'
+  if (fromMissing) view = 'work'
   clearTimeout(searching)
   inbox.toggle(false)
   pageError(null)
   alertLine('')
-  $('destination').hidden = false
-  $('destination').textContent = 'Opening…'
-  $('stage').hidden = true
-  refresh()
+  // Only show "Opening…" on initial load or when leaving Not found; in-app moves keep the stage visible and preserve focus.
+  if (!rawOverview || fromMissing) {
+    $('destination').hidden = false
+    $('destination').textContent = 'Opening…'
+    $('stage').hidden = true
+  }
+  refresh({ fresh: fresh || !rawOverview || fromMissing })
 }
 
 function chooseProject (id, next = 'overview') {
@@ -280,28 +290,73 @@ function pageError (text) {
   $('page-error').textContent = text ?? ''
 }
 
-async function refresh () {
+function focusHeading (container) {
+  const heading = container?.querySelector('h1, h2, h3')
+  if (!heading) return
+  if (!heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1')
+  heading.focus({ preventScroll: true })
+}
+
+function placeFocus (page) {
+  if (page.id) {
+    if (page.kind === 'notice') focusHeading($('waiting-page'))
+    else $('tabs').querySelector('[aria-current]')?.focus({ preventScroll: true })
+    return
+  }
+  if (page.section) {
+    document.querySelector('.ws-tabs [aria-selected="true"]')?.focus({ preventScroll: true })
+    return
+  }
+  const active = document.activeElement
+  if (active && active !== document.body && active.isConnected && !active.closest('[hidden]')) return
+  focusHeading(document.querySelector('#stage main:not([hidden])'))
+}
+
+async function refresh ({ fresh = true } = {}) {
   clearTimeout(timer)
-  if (rendering) { again = true; return }
+  if (rendering) {
+    again = fresh || again === 'fresh' ? 'fresh' : 'nav'
+    return
+  }
   rendering = true
   const hash = currentHash
   try {
-    const result = await api('/api/overview')
+    let parsed = null
+    let result = null
+    if (!fresh && rawOverview) {
+      parsed = nav.parse(hash)
+      const hasProject = !parsed.project || rawOverview.projects.some(p => p.id === parsed.project)
+      const hasDevice = !parsed.device || rawOverview.devices.some(d => d.id === parsed.device && !d.revoked_at)
+      if (hasProject && hasDevice) result = rawOverview
+    }
+    if (!result) {
+      result = await api('/api/overview')
+      rawOverview = result
+    }
     if (overview && result.accountId !== overview.accountId) {
       loading = true
       clearWindow()
       return location.reload()
     }
-    const page = await nav.resolve(nav.parse(hash), result, api)
+    parsed ??= nav.parse(hash)
+    const page = await nav.resolve(parsed, result, api)
     if (hash !== currentHash) return
     const entering = loading
     if (entering && page.view === 'computers' && !page.device) {
       const first = result.devices.find(d => !d.revoked_at)
       if (first) {
         history.replaceState(null, '', nav.address({ view: page.view, device: first.id }))
-        return visit()
+        return visit({ fresh: false })
       }
     }
+    const nextScreen = page.view === 'projects' && page.project ? workspace.BORROWED[page.facet] ?? 'projects' : page.view
+    const taskItems = nextScreen === 'work' && page.kind === 'task' ? (await api('/api/items')).items : null
+    if (hash !== currentHash) return
+    const prev = route
+    const sectionOnly = entering && Boolean(
+      prev && prev.view === page.view && prev.project === page.project &&
+      prev.facet === 'settings' && page.facet === 'settings' && !prev.id && !page.id
+    )
     if (entering) enterRoute(page, result.accountId)
     route = page
     overview = narrow(result)
@@ -321,7 +376,7 @@ async function refresh () {
     if (here === 'discovery') await discovery.renderDiscovery(page.detail)
     if (here === 'spending') await spend.renderSpending()
     if (here === 'inbox') inbox.renderNotice(page.detail)
-    if (here === 'work' && selected) renderTask(page.detail, (await api('/api/items')).items)
+    if (here === 'work' && selected) renderTask(page.detail, taskItems)
     if (hash !== currentHash) return
     tabs.open(page)
     show(true)
@@ -331,9 +386,8 @@ async function refresh () {
     loading = false
     if (entering) {
       restoreInputs()
-      if (page.id) $('tabs').querySelector('[aria-current]')?.focus({ preventScroll: true })
-      else if (page.section) document.querySelector('.ws-tabs [aria-selected="true"]')?.focus({ preventScroll: true })
-      window.scrollTo(0, 0)
+      placeFocus(page)
+      if (!sectionOnly) window.scrollTo(0, 0)
       if (query.has('inbox')) { inbox.toggle(true); query.delete('inbox') }
     }
     await inbox.render()
@@ -365,9 +419,10 @@ async function refresh () {
       $('tabs').hidden = true
       $('stage').hidden = true
       $('destination').hidden = false
-      $('destination').replaceChildren(el('h2', {}, 'Not found'),
+      $('destination').replaceChildren(el('h2', { tabindex: '-1' }, 'Not found'),
         el('p', {}, 'This address is unavailable for this account.'),
         el('a', { href: '#/projects' }, 'View my projects'))
+      $('destination').querySelector('h2')?.focus({ preventScroll: true })
       $('connection').textContent = ''
       loading = true
       return
@@ -378,8 +433,11 @@ async function refresh () {
     $('connection').textContent = message
   } finally {
     rendering = false
-    if (again) { again = false; timer = setTimeout(refresh, 0) }
-    else if ($('login').hidden && view !== 'missing') timer = setTimeout(refresh, POLL_MS)
+    if (again) {
+      const next = again
+      again = ''
+      timer = setTimeout(() => refresh({ fresh: next === 'fresh' }), 0)
+    } else if ($('login').hidden && view !== 'missing') timer = setTimeout(() => refresh({ fresh: true }), POLL_MS)
   }
 }
 
@@ -672,9 +730,12 @@ function grantMissing () {
 
 async function withProvider (provider, purpose) {
   const grant = $('grant').value.trim()
+  const returnTo = location.hash
   const body = purpose === 'link'
-    ? { purpose }
-    : loginMode === 'setup' ? { setupSecret: grant } : loginMode === 'invitation' ? { invitation: grant } : {}
+    ? { purpose, returnTo }
+    : loginMode === 'setup' ? { setupSecret: grant, returnTo }
+      : loginMode === 'invitation' ? { invitation: grant, returnTo }
+        : { returnTo }
   if (purpose !== 'link' && loginMode !== 'signin' && !grant) return grantMissing()
   try {
     const { url } = await api(`/api/auth/${provider.id}/start`, { method: 'POST', body })
@@ -816,6 +877,9 @@ function clearWindow () {
   for (const key of Object.keys(sessionStorage)) {
     if (key.startsWith('nightshift.window.')) sessionStorage.removeItem(key)
   }
+  for (const key of Object.keys(localStorage)) {
+    if (key.startsWith(PENDING_PREFIX)) localStorage.removeItem(key)
+  }
 }
 
 /** A computer asked to be paired. Its owner compares the code and approves. */
@@ -954,7 +1018,31 @@ $('task-form').addEventListener('input', saveDraft)
 $('task-form').addEventListener('change', saveDraft)
 
 
-// The request key stays with the draft until the service confirms it, so a retry cannot create a second task.
+// Unconfirmed request idempotency keys live in localStorage per account + request signature so a retry
+// after "Not confirmed" and a closed window or crash reuses the same key instead of starting a second agent.
+function loadPending (owner) {
+  try { return JSON.parse(localStorage.getItem(PENDING_PREFIX + owner)) ?? {} } catch { return {} }
+}
+function savePending (owner, entries) {
+  const keys = Object.keys(entries)
+  if (!keys.length) return localStorage.removeItem(PENDING_PREFIX + owner)
+  localStorage.setItem(PENDING_PREFIX + owner, JSON.stringify(Object.fromEntries(keys.slice(-10).map(k => [k, entries[k]]))))
+}
+function pendingRequestKey (owner, signature) {
+  const entries = loadPending(owner)
+  if (typeof entries[signature] === 'string') return entries[signature]
+  const key = crypto.randomUUID()
+  entries[signature] = key
+  savePending(owner, entries)
+  return key
+}
+function clearPendingRequest (owner, signature, key) {
+  const entries = loadPending(owner)
+  if (entries[signature] !== key) return
+  delete entries[signature]
+  savePending(owner, entries)
+}
+
 $('task-form').addEventListener('submit', async event => {
   event.preventDefault()
   $('task-error').textContent = ''
@@ -968,21 +1056,20 @@ $('task-form').addEventListener('submit', async event => {
     ...($('investigate').checked ? { mode: 'investigate', testCommand: null } : {})
   }
   const signature = JSON.stringify(body)
+  const owner = overview.accountId
   const scope = panel
   const saved = JSON.stringify(scope.get('draft'))
-  let draft = scope.get('request')
-  if (draft?.signature !== signature) draft = { signature, key: crypto.randomUUID() }
-  scope.put('request', draft)
+  const key = pendingRequestKey(owner, signature)
   try {
-    const task = await api('/api/tasks', { method: 'POST', body, headers: { 'Idempotency-Key': draft.key } })
-    if (scope.get('request')?.key !== draft.key) return
-    scope.put('request', null)
+    const task = await api('/api/tasks', { method: 'POST', body, headers: { 'Idempotency-Key': key } })
+    clearPendingRequest(owner, signature, key)
     if (JSON.stringify(scope.get('draft')) === saved) {
       scope.put('draft', null)
       if (scope === panel) $('instruction').value = ''
     }
     if (scope === panel && !loading) select(task.id)
   } catch (error) {
+    if (error.status && error.status < 500) clearPendingRequest(owner, signature, key)
     if (scope === panel) $('task-error').textContent = error.status
       ? error.message
       : 'Not confirmed. Submit again: the same request ID is reused'
@@ -1006,12 +1093,12 @@ const helpers = {
   chooseProject,
   setFacet,
   openObject, navigate,
-  forget: (kind, id) => tabs.close(nav.objectLink(kind, id, project)),
+  forget: (kind, id) => tabs.close({ kind, id }),
   panel: () => panel,
   openProjectTask: select,
   openTask: id => {
     const task = overview.allTasks.find(t => t.id === id)
-    const owner = overview.everything.find(r => r.id === task?.repository_id)?.project_id
+    const owner = task?.project_id ?? overview.everything.find(r => r.id === task?.repository_id)?.project_id
     openObject('task', id, owner ?? project)
   },
   openComputer: (device, id) => navigate(nav.address({ view: 'computers', device, id }))
@@ -1020,7 +1107,6 @@ const helpers = {
 for (const module of [work, flow, spend, health, discovery, projects, workspace]) module.setup(helpers)
 computers.setup({ ...helpers, agentName })
 inbox.setup(helpers)
-navigator.serviceWorker?.addEventListener('message', event => { if (event.data === 'inbox') inbox.toggle(true) })
 
 $('repository').addEventListener('change', renderAgents)
 $('agent').addEventListener('change', agentNote)
@@ -1031,6 +1117,6 @@ $('gallery-link').hidden = !['localhost', '127.0.0.1'].includes(location.hostnam
 setupAppearance()
 pageError(arrivedError)
 
-addEventListener('hashchange', visit)
-addEventListener('pageshow', event => { if (event.persisted) visit() })
+addEventListener('hashchange', () => visit())
+addEventListener('pageshow', event => { if (event.persisted) visit({ fresh: true }) })
 refresh()

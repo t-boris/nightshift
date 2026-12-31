@@ -514,7 +514,7 @@ export async function overview (pool, accountId) {
                 WHERE d.account_id = $1 AND r.removed_at IS NULL AND d.revoked_at IS NULL AND r.kind = 'git'
                 ORDER BY r.name, d.name`, [accountId]),
     pool.query(`SELECT t.id, t.number, t.instruction, t.status, t.status_reason, t.priority, t.created_at,
-                  r.name AS repository, t.repository_id,
+                  r.name AS repository, r.project_id, t.repository_id,
                   (SELECT count(*)::int FROM approval a JOIN attempt p ON p.id = a.attempt_id
                    WHERE p.task_id = t.id AND a.status = 'pending' AND a.routed_to IS NULL) AS pending_approvals
                 FROM task t JOIN repository r ON r.id = t.repository_id
@@ -609,7 +609,7 @@ export async function taskDetailOn (db, accountId, taskId) {
     `SELECT t.id, t.number, t.request_key, t.instruction, t.test_command, t.base_ref, t.status, t.status_reason,
             t.created_at, t.updated_at, t.cancel_requested_at, t.repository_id, t.agent, t.mode, t.work_item_id,
             t.criteria, t.priority, t.fallback_agents, t.integrated_commit, t.integrated_at, r.name AS repository, r.path, r.default_branch,
-            r.head_commit, r.ci
+            r.head_commit, r.ci, r.project_id
      FROM task t JOIN repository r ON r.id = t.repository_id WHERE t.id = $1 AND t.account_id = $2`,
     [taskId, accountId])
   if (!task) throw new HttpError(404, 'Unknown task')
@@ -656,7 +656,7 @@ export async function taskDetail (pool, accountId, taskId) {
     `SELECT t.id, t.number, t.request_key, t.instruction, t.test_command, t.base_ref, t.status, t.status_reason,
             t.created_at, t.updated_at, t.cancel_requested_at, t.repository_id, t.agent, t.mode, t.work_item_id,
             t.criteria, t.priority, t.fallback_agents, t.integrated_commit, t.integrated_at, r.name AS repository, r.path, r.default_branch,
-            r.head_commit, r.ci
+            r.head_commit, r.ci, r.project_id
      FROM task t JOIN repository r ON r.id = t.repository_id WHERE t.id = $1 AND t.account_id = $2`,
     [taskId, accountId])
   if (!task) throw new HttpError(404, 'Unknown task')

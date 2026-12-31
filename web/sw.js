@@ -22,5 +22,10 @@ self.addEventListener('push', event => event.waitUntil(announce()))
 self.addEventListener('notificationclick', event => {
   event.notification.close()
   const address = event.notification.data?.address
-  event.waitUntil(self.clients.openWindow(address?.startsWith('#/') ? '/' + address : '/?inbox'))
+  const target = address?.startsWith('#/') ? '/' + address : '/?inbox'
+  const targetUrl = new URL(target, self.location.origin).href
+  event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
+    const existing = list.find(client => client.url === targetUrl)
+    return existing ? existing.focus() : self.clients.openWindow(target)
+  }))
 })

@@ -177,6 +177,13 @@ export async function createApp ({
     return json(response, 201, {})
   }
 
+  const OAUTH_RETURN_COOKIE = 'ns_oauth_return'
+  // Only allow safe NightShift hash addresses (no host, scheme, query or control chars).
+  const safeFragment = value => {
+    if (typeof value !== 'string' || value.length > 512) return ''
+    return /^#(?:\/[\w-]{1,160}(?:\/[\w-]{1,160})*|task_[\w-]{1,160})$/.test(value) ? value : ''
+  }
+
   async function providerStart (request, response, provider) {
     const body = await readBody(request)
     const session = await accounts.findSession(pool, request)
@@ -189,29 +196,40 @@ export async function createApp ({
     else attempt = { purpose: 'signin' }
     const { url, state } = await oauth.start(pool, provider, originOf(request), attempt)
     setCookie(response, request, oauth.STATE_COOKIE, state, oauth.STATE_SECONDS)
+    const returnTo = safeFragment(body.returnTo)
+    setCookie(response, request, OAUTH_RETURN_COOKIE, returnTo ? encodeURIComponent(returnTo) : '', returnTo ? oauth.STATE_SECONDS : 0)
     return json(response, 200, { url })
   }
 
   /** The browser arrives here from the provider, so the answer is a page to return to, never JSON. */
   async function providerCallback (request, response, provider) {
     const query = new URL(request.url, 'http://localhost').searchParams
+    const cookieState = accounts.cookieValue(request, oauth.STATE_COOKIE)
+    const stateMatches = Boolean(query.get('state') && query.get('state') === cookieState)
+    let returnTo = ''
+    try {
+      const raw = accounts.cookieValue(request, OAUTH_RETURN_COOKIE)
+      if (raw) returnTo = safeFragment(decodeURIComponent(raw))
+    } catch { returnTo = '' }
     let location = '/'
     try {
       const accountId = await oauth.finish(pool, provider, originOf(request), {
         state: query.get('state'),
         code: query.get('code'),
-        cookieState: accounts.cookieValue(request, oauth.STATE_COOKIE),
+        cookieState,
         session: await accounts.findSession(pool, request)
       })
       if (accountId) {
         const token = await accounts.openSession(pool, accountId, request.headers['user-agent'])
         setCookie(response, request, accounts.SESSION_COOKIE, token, accounts.SESSION_SECONDS)
       }
+      if (returnTo) location = `/${returnTo}`
     } catch (error) {
       if (!(error instanceof HttpError)) throw error
-      location = `/?error=${encodeURIComponent(error.message)}`
+      location = `/?error=${encodeURIComponent(error.message)}${stateMatches ? returnTo : ''}`
     }
     setCookie(response, request, oauth.STATE_COOKIE, '', 0)
+    setCookie(response, request, OAUTH_RETURN_COOKIE, '', 0)
     response.writeHead(303, { Location: location, 'Cache-Control': 'no-store' }).end()
   }
 
@@ -308,6 +326,8 @@ export async function createApp ({
       json(response, 200, { accountId: account, ...await tasks.overview(pool, account), ...await projects.list(pool, account) })),
     route('GET', '/api/questions', { own: "the questions waiting for the caller" }, async ({ response, account }) =>
       json(response, 200, await questions.open(pool, account))),
+    route('GET', '/api/call-notices/:callNotice', {}, async ({ response, account, params }) =>
+      json(response, 200, await callnotice.detail(pool, account, params.callNotice))),
     route('POST', '/api/call-notices/:callNotice/answer', { json: true, body: { projectId: 'project' }, fields: ['action'] },
       async ({ response, account, params, body }) =>
         json(response, 200, await callnotice.answer(pool, account, params.callNotice, body))),

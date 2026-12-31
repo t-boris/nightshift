@@ -3,7 +3,7 @@
 const pages = ['projects', 'tasks', 'items', 'flows', 'discovery', 'computers', 'account', 'usage', 'spending', 'inbox']
 const facets = ['overview', 'agents', 'tasks', 'items', 'flows', 'discovery', 'settings']
 const settings = ['general', 'repositories', 'computers', 'costs']
-const endpoints = { task: 'tasks', item: 'items', run: 'runs', workflow: 'workflows', call: 'discoveries', conversation: 'tasks' }
+const endpoints = { task: 'tasks', item: 'items', run: 'runs', workflow: 'workflows', call: 'discoveries', conversation: 'tasks', notice: 'call-notices' }
 const kinds = { tasks: 'task', items: 'item', discovery: 'call', computers: 'conversation', inbox: 'notice' }
 const missing = () => { throw Object.assign(new Error('Not found'), { status: 404 }) }
 
@@ -58,15 +58,14 @@ export async function resolve (route, overview, api) {
   if (project && !overview.projects.some(p => p.id === project)) return missing()
   if (device && !overview.devices.some(d => d.id === device && !d.revoked_at)) return missing()
   if (!kind) return route
-  if (kind === 'notice') {
-    const detail = (await api('/api/questions')).calls.find(c => c.id === id)
-    return detail ? { ...route, detail } : missing()
-  }
   const detail = await api('/api/' + endpoints[kind] + '/' + id)
+  if (kind === 'notice') return { ...route, detail }
   if (kind === 'conversation') {
     if (detail.computer.id !== device) return missing()
   } else {
-    const parent = detail.projectId ?? detail.project_id ?? overview.repositories.find(r => r.id === detail.repository_id)?.project_id
+    const parent = detail.projectId !== undefined ? detail.projectId
+      : detail.project_id !== undefined ? detail.project_id
+        : overview.repositories.find(r => r.id === detail.repository_id)?.project_id
     if ((project || ['workflow', 'call', 'run'].includes(kind)) && (parent || '') !== project) return missing()
   }
   return { ...route, detail }
@@ -89,10 +88,11 @@ export function session (storage, owner, project) {
 export function tabs (storage, owner) {
   const state = session(storage, owner, '')
   const list = () => state.get('tabs') ?? []
+  const sameObject = (tab, kind, id, href) => (tab.id && id ? tab.kind === kind && tab.id === id : tab.href === href)
   return {
     list,
     open (route) {
-      const { kind, detail } = route
+      const { kind, id, detail } = route
       if (!detail || kind === 'notice') return
       const href = address(route)
       const title = {
@@ -100,13 +100,17 @@ export function tabs (storage, owner) {
         conversation: 'Chat #' + detail.number, call: 'Call', workflow: 'Workflow'
       }[kind]
       const label = (detail.title || detail.item || detail.name || detail.instruction || '').split('\n')[0].slice(0, 60)
-      const entry = { href, kind, title, label }
+      const entry = { href, kind, id, title, label }
       const current = list()
-      const index = current.findIndex(t => t.href === href)
+      const index = current.findIndex(t => sameObject(t, kind, id, href))
       if (index < 0) current.push(entry)
       else current[index] = entry
       state.put('tabs', current.slice(-8))
     },
-    close (href) { state.put('tabs', list().filter(t => t.href !== href)) }
+    close (target) {
+      state.put('tabs', list().filter(t => typeof target === 'string'
+        ? t.href !== target
+        : !sameObject(t, target.kind, target.id, target.href ?? '')))
+    }
   }
 }

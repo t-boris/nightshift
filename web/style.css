@@ -23,6 +23,7 @@ body > *:not(#backdrop) { position: relative; z-index: 1; }
 body > header:not(#backdrop) { z-index: 10; }
 a { color: var(--blue); }
 :focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+h1[tabindex="-1"]:focus:not(:focus-visible), h2[tabindex="-1"]:focus:not(:focus-visible), h3[tabindex="-1"]:focus:not(:focus-visible) { outline: none; }
 
 /* Header */
 header {

@@ -561,7 +561,7 @@ export async function renderComputers (detail) {
         ? paired.map(d => {
           const agents = conversations.filter(c => c.device_id === d.id && !c.note)
           const working = agents.filter(c => c.status === 'running').length
-          return el('button', { class: `rail ${d.id === device ? 'selected' : ''}`.trim(), onclick: () => ui.openComputer(d.id) },
+          return el('button', { class: `rail ${d.id === device ? 'selected' : ''}`.trim(), 'data-focus': `computer-${d.id}`, onclick: () => ui.openComputer(d.id) },
             el('b', {}, el('i', { class: `dot ${d.online ? 'ok' : 'off'}` }), d.name),
             el('div', { class: 'chips' }, el('span', { class: 'chip' }, `${agents.filter(isLive).length} agents`),
               el('span', { class: 'chip' }, !d.online ? 'offline' : working ? `${working} working` : 'idle')))

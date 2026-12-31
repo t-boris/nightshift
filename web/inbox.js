@@ -97,15 +97,41 @@ function entries ({ questions, gates, calls = [] }) {
 
 /** A computer noticed a call. Nothing is recorded before the owner answers here. */
 export function renderNotice (call) {
-  ui.draw('call-notice', call, () => $('waiting-page').replaceChildren(callCard(call, true)))
+  ui.draw('call-notice', call, () => {
+    const view = call.state === 'asking' && !call.device_revoked ? callCard(call, true) : callStatusCard(call)
+    $('waiting-page').replaceChildren(view)
+  })
+}
+
+function callStatusCard (call) {
+  const { el } = ui
+  const where = call.answered_on === 'computer' ? ' on the computer' : call.answered_on === 'site' ? ' on the site' : ''
+  const summary = {
+    declined: `Not recorded. Answered${where}.`,
+    expired: `This call notice expired before it was answered.${call.note ? ' ' + call.note : ''}`,
+    accepted: `Recording accepted${where}.`,
+    recording: 'This call is being recorded.',
+    ended: 'Call recording finished.',
+    failed: `Recording failed.${call.note ? ' ' + call.note : ''}`
+  }[call.state] ?? (call.device_revoked ? 'The computer was revoked.' : `This call notice is ${call.state}.`)
+  return el('div', { class: 'waiting-item', 'data-approval': call.id },
+    el('div', { class: 'approval' },
+      el('h3', { tabindex: '-1' }, `A call on ${call.computer}`),
+      el('p', {}, `${(call.apps ?? []).join(', ')} used the microphone.`),
+      el('p', { class: 'hint', role: 'status' }, summary),
+      el('div', { class: 'actions' },
+        call.discoveryId && el('button', {
+          type: 'button',
+          onclick: () => ui.openObject('call', call.discoveryId, call.discoveryProjectId ?? '')
+        }, 'Open call'),
+        el('button', { type: 'button', class: 'plain', onclick: () => ui.open('discovery') }, 'View calls'))))
 }
 
 function callCard (call, focused = false) {
   const { el } = ui
-  const place = el('select', { 'aria-label': 'Where the call belongs' }, el('option', { value: '' }, 'Outside of projects'))
-  ui.api('/api/overview').then(({ projects }) => {
-    for (const p of projects ?? []) place.append(el('option', { value: p.id }, p.name))
-  }).catch(() => {})
+  const place = el('select', { 'aria-label': 'Where the call belongs' },
+    el('option', { value: '' }, 'Outside of projects'),
+    ...(ui.overview()?.projects ?? []).map(p => el('option', { value: p.id }, p.name)))
   const note = el('p', { class: 'hint', role: 'status' })
   const answer = async action => {
     note.textContent = ''
@@ -121,7 +147,7 @@ function callCard (call, focused = false) {
   }
   return el('div', { class: 'waiting-item', 'data-approval': call.id },
     el('div', { class: 'approval' },
-      el('h3', {}, `A call is on at ${call.computer}`),
+      el('h3', { tabindex: '-1' }, `A call is on at ${call.computer}`),
       el('p', {}, `${call.apps.join(', ')} uses the microphone.`),
       el('p', { class: 'hint' }, 'If you record, tell everyone in the call that it is recorded and transcribed. Nothing is recorded before you answer.'),
       place,
