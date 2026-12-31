@@ -7,7 +7,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { installService, lingerNote, removeService, servicePlan, update } from '../executor/install.mjs'
+import { installService, lingerNote, removeService, servicePlan, serviceRunning, update } from '../executor/install.mjs'
 import { createBrowser } from './dom-harness.mjs'
 import { createDatabase, root, Service } from './helpers.mjs'
 
@@ -399,4 +399,15 @@ test('a computer without logind says it could not check, and macOS has no linger
   const mac = servicePlan({ system: 'darwin', home: '/h/.nightshift', node: '/n', cli: '/c', path: '/usr/bin', user: '/h', uid: 501 })
   assert.equal(mac.linger, undefined)
   assert.equal(lingerNote(mac, undefined), '')
+})
+
+test('checks a macOS LaunchAgent by passing all launchctl arguments as one list', async () => {
+  const plan = servicePlan({ system: 'darwin', home: '/h/.nightshift', node: '/n', cli: '/c', path: '/usr/bin', user: '/h', uid: 501 })
+  const bin = mkdtempSync(join(scratch, 'launchctl-'))
+  const mock = join(bin, 'launchctl')
+  writeFileSync(mock, '#!/bin/sh\n[ "$1" = print ] && [ "$2" = gui/501/ai.nightshift.executor ]\n')
+  chmodSync(mock, 0o755)
+  const env = { ...process.env, PATH: bin }
+  assert.equal(await serviceRunning(plan, { env }), true)
+  assert.equal(await serviceRunning({ ...plan, status: ['launchctl', 'print', 'wrong-target'] }, { env }), false)
 })
