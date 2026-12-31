@@ -42,13 +42,11 @@ export function workerFields (el, { id, inherited = {}, defaults = false, onChan
     chosen.hidden = skillMode.value !== CUSTOM
     skills.disabled = chosen.hidden
     extras.disabled = chosen.hidden || extras.options.length <= 1
-    const selected = value()
+    const effective = { ...inherited, ...value() }
     const messages = []
-    if ((selected.permission ?? (!Object.hasOwn(selected, 'permission') ? inherited.permission : null)) === 'full' && !canFull) {
-      messages.push('Full access is unavailable for this selection.')
-    }
-    if (selected.model && !offeredModels.has(selected.model)) messages.push('Work waits until a computer reports this model.')
-    const absent = selected.skills?.find(name => !offeredSkills.has(name))
+    if (effective.permission === 'full' && !canFull) messages.push('Full access is unavailable for this selection.')
+    if (effective.model && !offeredModels.has(effective.model)) messages.push(`Work waits for the model “${effective.model}”.`)
+    const absent = effective.skills?.find(name => !offeredSkills.has(name))
     if (absent) messages.push(`Work waits for the skill “${absent}”.`)
     note.textContent = messages.join(' ')
     note.hidden = !messages.length
