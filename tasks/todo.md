@@ -1655,3 +1655,14 @@ Branch `feat/nightshift-on-windows-and-linux`. Scope of this step: the Linux par
 - Full Ubuntu suite before the unit syntax correction: 385/386. The backup and restore test requires Docker for `pg_dump`; the Ubuntu test container had no Docker socket. The macOS backup and restore test passed. The exact final unit was tested directly in the systemd container, and the final focused Linux suite passed 25/25.
 - Full macOS suite: 381 passed, 5 platform skips and 1 failure. The roles browser test was selecting a restart button without targeting the computer and the intended conversation. The scoped browser test passed in the roles suite, 28/28.
 - MarkView criteria 1, 3 and 5 are checked. Criteria 2 and 4 remain open for an authenticated model turn and a native Linux reboot.
+
+### P2.08 · F80 · Computer setup verification
+
+| REQ-001 | Acceptance evidence |
+| --- | --- |
+| 1 · Repeat install | Installer test moves to the second exact Git revision, keeps the original computer ID and leaves the unused pairing code redeemable. It refuses to update an installation paired with another site. |
+| 2 · Working folder | Computers shows the pending change while the executor is stopped. A queued new project repository is created in the confirmed folder after reconnect. The old folder remains selected if the new one is invalid. |
+| 3 · Dependencies | A clean noninteractive test with neither Git nor Node gets platform-specific instructions before any checkout. With Homebrew and an interactive terminal, installing prerequisites requires one affirmative answer. No package manager on the owner's Mac was exercised. |
+| 4 · Install panel | The product browser test checks that install and update behaviour is explained before Copy. The MarkView preview's Start at login option and working-folder form were exercised. |
+
+Node 22 on product code `2b8f6ba`: macOS 47/47 for installer, projects and access, Ubuntu 31/31 for installer and projects. Evidence is in `~/nightshift-p2-stage1/evidence/F80/`. Tests used isolated accounts and local fixtures.
