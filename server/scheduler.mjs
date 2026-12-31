@@ -1,3 +1,4 @@
+import { billingOn, fundingBlock, limitReason } from './plan-limits.mjs'
 // Which waiting task a computer takes next, with which agent, and why (F19, F21).
 import { reserve } from './budget.mjs'
 import { agentReason, AGENT_MODES, closedReason, managerBlock, revisionOnClone } from './routing.mjs'
@@ -27,6 +28,7 @@ const waiting = (db, task, reason) => task.status_reason !== reason &&
  * A task that cannot says why and lets the ones behind it run.
  */
 export async function nextEligible (db, device, attemptId) {
+  const bindings = await billingOn(db, device.id)
   const busy = await db.query(
     `SELECT count(*)::int AS n FROM attempt WHERE device_id = $1 AND state = 'open' AND mode <> 'concierge'`, [device.id])
   const full = busy.rows[0].n >= device.slots ? `Waiting for a free slot (${busy.rows[0].n} of ${device.slots} busy)` : null
@@ -36,14 +38,14 @@ export async function nextEligible (db, device, attemptId) {
   const canTakeAny = Boolean(device.online && !closed)
   const usableAgents = (device.agents ?? [])
     .filter(a => a.available && a.destination && a.destination !== 'unknown' &&
-      (!device.allowed_agents || device.allowed_agents.includes(a.id)))
+      (!device.allowed_agents || device.allowed_agents.includes(a.id)) && !fundingBlock(device, bindings.get(a.id), false))
     .map(a => ({ id: a.id, destination: a.destination, models: a.models ?? [], skills: (a.skills ?? []).map(s => s.name),
       full_access: a.fullAccess === true, agent_roles: a.agentRoles === true, worker_settings: a.workerSettings === true }))
 
   let cursor = null
   for (let page = 0; page < MAX_PAGES; page++) {
     const { rows } = await db.query(
-      `SELECT t.*, r.destinations, r.name AS repository_name, r.id AS clone_id, r.git_address,
+      `SELECT t.*, retry.name AS retry_plan, retry.plan_limit_at AS retry_limit_at, retry.plan_reset_at AS retry_reset_at, r.destinations, r.name AS repository_name, r.id AS clone_id, r.git_address,
          -- A project manager works at the computer's desk, and still counts as work of the project it manages.
          -- The desk itself belongs to no project, whatever was once written on it.
          CASE WHEN r.kind = 'concierge' THEN t.data->'manager'->>'project' ELSE r.project_id END AS project_id,
@@ -58,7 +60,7 @@ export async function nextEligible (db, device, attemptId) {
          (t.routing IS NULL OR r.project_repository_id = t.project_repository_id) AS matches_repository,
          (t.required_commit IS NULL OR ${revisionOnClone('t.required_commit')}) AS has_commit,
          (SELECT mode FROM task_message m WHERE m.task_id = t.id ORDER BY m.created_at DESC, m.id DESC LIMIT 1) AS queued_mode
-       FROM task t
+       FROM task t LEFT JOIN subscription retry ON retry.id = t.plan_retry_subscription_id AND retry.removed_at IS NULL
        CROSS JOIN LATERAL (
          SELECT r.* FROM repository r
          WHERE r.device_id = $1 AND r.removed_at IS NULL AND
@@ -136,7 +138,15 @@ export async function nextEligible (db, device, attemptId) {
       if (AGENT_MODES.includes(mode)) {
         agent = null
         const managed = task.data?.manager?.project
+        const retryLimit = limitReason({
+          method: 'plan', name: task.retry_plan, plan_limit_at: task.retry_limit_at, plan_reset_at: task.retry_reset_at
+        })
+        const primaryLimit = limitReason(bindings.get(task.agent))
+        if (retryLimit && retryLimit !== primaryLimit) skipped.push(retryLimit)
         for (const candidate of [task.agent, ...task.fallback_agents]) {
+          const binding = bindings.get(candidate)
+          const funding = fundingBlock(device, binding, task.plan_retry_subscription_id || primaryLimit)
+          if (funding) { skipped.push(funding); continue }
           // A manager reads the folders of its project, so their permissions are checked when its command is handed out too.
           const reason = agentReason(device, candidate, task.destinations, task.worker_settings, task.agent_role) ??
             (managed ? await managerBlock(db, managed, device.id, candidate, device) : null)
@@ -169,7 +179,7 @@ export async function nextEligible (db, device, attemptId) {
         ] : []),
         ...skipped.map(reason => `skipped: ${reason}`)
       ].join('. ')
-      return { task, agent: agent ?? task.agent, why, run: AGENT_MODES.includes(mode) }
+      return { task, agent: agent ?? task.agent, why, billing: AGENT_MODES.includes(mode) ? bindings.get(agent) : null, run: AGENT_MODES.includes(mode) }
     }
     if (rows.length < PAGE_SIZE) break
     cursor = { priority: rows.at(-1).priority, number: rows.at(-1).number }

@@ -16,6 +16,7 @@ import { appendCommand } from './tasks.mjs'
 import { reportedLaunch, settingsForAgent } from './worker-settings.mjs'
 import { conciergeMode, taskMode } from './agents.mjs'
 import { expireOutput, hasOutput, withoutOutput } from './output-privacy.mjs'
+import { observeLimit } from './plan-limits.mjs'
 
 const PING_MS = 10000
 // A device counts as connected for this long after its last sign of life.
@@ -37,7 +38,7 @@ async function dispatchOne (pool, deviceId, leaseSeconds) {
     const attemptId = newId('att')
     const chosen = await nextEligible(db, device, attemptId)
     if (!chosen) return false
-    const { task, agent, why } = chosen
+    const { task, agent, why, billing } = chosen
     const generation = task.generation + 1
     const next = await continuation(db, task, task.clone_id)
     // A manager works in the folder its project has now, which follows a rename of the project.
@@ -59,9 +60,9 @@ async function dispatchOne (pool, deviceId, leaseSeconds) {
       ? await db.query('SELECT output_policy FROM project WHERE id = $1 AND account_id = $2', [ruleProject, task.account_id])
       : { rows: [] }
     if (privacy?.output_policy?.secretFiles?.length && device.stats?.outputRedaction !== true) return false
-    await db.query(`INSERT INTO attempt (id, task_id, device_id, generation, lease_expires_at, agent, mode, reason, repository_id, agent_role, rule_project_id)
-      VALUES ($1,$2,$3,$4, now() + make_interval(secs => $5), $6, $7, $8, $9, $10, (SELECT id FROM project WHERE id = $11))`,
-    [attemptId, task.id, deviceId, generation, leaseSeconds, agent, next.mode, why, task.clone_id, task.agent_role, ruleProject])
+    await db.query(`INSERT INTO attempt (id, task_id, device_id, generation, lease_expires_at, agent, mode, reason, repository_id, agent_role, rule_project_id, billing_method, subscription_id)
+      VALUES ($1,$2,$3,$4, now() + make_interval(secs => $5), $6, $7, $8, $9, $10, (SELECT id FROM project WHERE id = $11), $12, $13)`,
+    [attemptId, task.id, deviceId, generation, leaseSeconds, agent, next.mode, why, task.clone_id, task.agent_role, ruleProject, billing?.method ?? null, billing?.subscription_id ?? null])
     await recordHolds(db, task, attemptId)
     await db.query(`UPDATE task SET status = 'assigned', status_reason = NULL, generation = $2, repository_id = $3, updated_at = now()
       WHERE id = $1`, [task.id, generation, task.clone_id])
@@ -71,6 +72,7 @@ async function dispatchOne (pool, deviceId, leaseSeconds) {
       repository: task.clone_id,
       ...(task.routing ? { gitAddress: task.git_address, requiredCommit: task.required_commit } : {}),
       testCommand: task.test_command, baseRef: task.base_ref, agent,
+      ...(billing?.method && { billingMethod: billing.method }),
       maxSeconds: secondsAllowed(task) ?? undefined,
       // How the owner wants an agent to work, unless the launch of this one said otherwise (full access, by default).
       // The computer still decides whether it allows full access.
@@ -257,7 +259,7 @@ async function tolerateBadData (db, work) {
 async function applyEvent (db, deviceId, event) {
   const { rows: [attempt] } = await db.query(
     `SELECT a.id, a.task_id, a.state, a.generation, a.mode, a.invocation_id, a.created_at, t.account_id, t.author_account, t.status,
-       t.generation AS current, t.test_command, t.work_item_id, t.criteria
+       t.generation AS current, t.test_command, t.work_item_id, t.criteria, a.billing_method, a.subscription_id
      FROM attempt a JOIN task t ON t.id = a.task_id
      WHERE a.id = $1 AND a.device_id = $2 FOR UPDATE OF a, t`, [event.attempt, deviceId])
   if (!attempt || attempt.generation !== event.generation) return false
@@ -350,14 +352,18 @@ async function applyEvent (db, deviceId, event) {
       return true
     case 'finished': {
       const status = ['succeeded', 'failed', 'cancelled', 'interrupted'].includes(data.status) ? data.status : 'interrupted'
+      const planLimit = data.planLimit && typeof data.planLimit === 'object' ? await observeLimit(db, attempt, data.planLimit) : null
+      const waitsForPlan = planLimit && status === 'failed' && attempt.status !== 'cancelling'
       await db.query(`UPDATE attempt SET state = 'finished', result = $2, finished_at = now() WHERE id = $1`,
         [attempt.id, data])
       await db.query(`UPDATE approval SET status = 'expired' WHERE attempt_id = $1 AND status = 'pending'`, [attempt.id])
-      await recordOutcome(db, attempt, status, data)
+      if (waitsForPlan) await db.query('UPDATE task SET plan_retry_subscription_id = $2 WHERE id = $1',
+        [attempt.task_id, attempt.subscription_id])
+      else await recordOutcome(db, attempt, status, data)
       await account(db, attempt, data)
       // A requested stop that lost the race with completion is reported truthfully.
-      await setTask(db, attempt.task_id, status, data.reason ?? null)
-      if (attempt.mode === 'concierge') {
+      await setTask(db, attempt.task_id, waitsForPlan ? 'waiting' : status, waitsForPlan ? planLimit : data.reason ?? null)
+      if (attempt.mode === 'concierge' && !waitsForPlan) {
         await safely(db, async () => {
           await manager_resolve(db, attempt.task_id, data.summary)
           await manager_finish(db, attempt.task_id)

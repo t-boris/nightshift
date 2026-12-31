@@ -1,5 +1,6 @@
 // Codex through its app-server (F25).
 import { CodexAppServer } from '../codex.mjs'
+import { codexPlanLimit } from './plan-limits.mjs'
 
 const APPROVALS = {
   'item/commandExecution/requestApproval': 'command',
@@ -30,11 +31,12 @@ function permissionFromCodex (approvalPolicy, sandbox) {
   return null
 }
 
-export function createSession ({ cwd, resume, systemPrompt, model: chosen, permission = 'ask', skills = [], hooks }) {
+export function createSession ({ cwd, resume, systemPrompt, model: chosen, permission = 'ask', skills = [], billingMethod, hooks }) {
   let codex
   let threadId
   let turnId
   let usage = null
+  let rateLimits = null
   // A resumed thread reports totals that include earlier attempts, so they are measured from where this one began.
   let before = null
   let requests = 0
@@ -52,6 +54,7 @@ export function createSession ({ cwd, resume, systemPrompt, model: chosen, permi
   }
 
   function notification (method, params) {
+    if (method === 'account/rateLimits/updated') rateLimits = params.rateLimits
     // Codex asks in a message of its own and keeps the turn open. The answer is steered into that turn.
     if (method === 'item/completed' && params.item?.delivery === 'async' && params.item.questions?.length &&
         params.threadId === threadId) {
@@ -63,7 +66,8 @@ export function createSession ({ cwd, resume, systemPrompt, model: chosen, permi
       const { id, status, error } = params.turn
       const outcome = {
         status: status === 'completed' ? 'completed' : status === 'failed' ? 'failed' : 'interrupted',
-        reason: error?.message
+        reason: error?.message,
+        planLimit: billingMethod === 'plan' ? codexPlanLimit(error, rateLimits) : null
       }
       // The completion can arrive before the turn/start response has been read.
       if (!turnId) early = { id, outcome }
@@ -137,11 +141,21 @@ export function createSession ({ cwd, resume, systemPrompt, model: chosen, permi
       const completed = new Promise(resolve => { resolveTurn = resolve })
       codex = new CodexAppServer({
         cwd,
+        args: billingMethod === 'plan' ? ['-c', 'model_provider="openai"'] : [],
+        env: billingMethod === 'plan' ? Object.fromEntries(Object.entries(process.env).filter(([name]) =>
+          !['OPENAI_API_KEY', 'OPENAI_BASE_URL', 'CODEX_API_KEY'].includes(name))) : process.env,
         onNotification: notification,
         onRequest: request,
         onExit: reason => settle({ status: 'interrupted', reason })
       })
       await codex.initialize()
+      if (billingMethod === 'plan' || billingMethod === 'api') {
+        const { account } = await codex.request('account/read', { refreshToken: false })
+        const expected = billingMethod === 'plan' ? 'chatgpt' : 'apiKey'
+        if (account?.type !== expected) return { status: 'failed', reason: billingMethod === 'plan'
+          ? 'Sign in to Codex with the ChatGPT plan configured for this computer'
+          : 'Sign in to Codex with the API key configured for this computer' }
+      }
       const requested = chosen || process.env.NIGHTSHIFT_CODEX_MODEL
       const policy = { cwd, ...PERMISSIONS[permission] ?? PERMISSIONS.ask, approvalsReviewer: 'user' }
       if (requested) policy.model = requested

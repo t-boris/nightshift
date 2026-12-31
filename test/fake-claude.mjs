@@ -103,6 +103,10 @@ createInterface({ input: process.stdin }).on('line', line => {
       ...(initMode ? { permissionMode: initMode } : {}),
       skills: initSkills
     })
+    if (text.startsWith('limit claude')) {
+      send({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', rateLimitType: 'five_hour' } })
+      return result('error_during_execution', 'Claude plan limit reached')
+    }
     // A manager ends its turn at once, as a real one does, and is woken by each request of its workers.
     if (text.startsWith('You are now the manager')) {
       say(`Managing in ${process.cwd()}`)

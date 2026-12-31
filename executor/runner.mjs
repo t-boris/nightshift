@@ -369,6 +369,7 @@ export class Runner {
         : null,
       model: command.model,
       permission,
+      billingMethod: command.billingMethod,
       // Claude Code is given a folder with the chosen skills; Codex finds them in its working folder and is told their names.
       ...(this.#agent === 'codex' ? { skills: concierge ? lendToCodex(cwd, skills) : skills } : {}),
       skillNames: skills.map(s => s.name),
@@ -500,6 +501,7 @@ export class Runner {
       summary: clip(this.#redactor.text(this.#outcome?.summary ?? '')),
       test,
       usage: this.#outcome?.usage ?? null,
+      ...(this.#outcome?.planLimit && { planLimit: this.#outcome.planLimit }),
       ...changes,
       ...done
     })

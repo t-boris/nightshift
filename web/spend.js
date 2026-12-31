@@ -107,6 +107,39 @@ function table (headers, rows) {
   return el('table', {}, el('tr', {}, headers.map(h => el('th', {}, h))), rows.map(row => el('tr', {}, row.map(v => el('td', {}, String(v))))))
 }
 
+export function activePlanLimit (subscription) {
+  if (!subscription.plan_limit_at) return null
+  if (!subscription.plan_reset_at) return 'Plan limit reached. Reset time unknown'
+  const reset = new Date(subscription.plan_reset_at)
+  return reset.getTime() > Date.now() ? `Plan limit reached. Resets ${reset.toLocaleString()}` : null
+}
+
+function paymentMethods (statement) {
+  const { el } = ui
+  const provider = { codex: 'OpenAI', claude: 'Anthropic' }
+  const computers = (statement.billingDevices ?? []).filter(d => d.agents.some(a => provider[a.id]))
+  return el('div', {}, el('h3', {}, 'Agent payment on each computer'),
+    computers.length === 0 && el('p', { class: 'hint' }, 'Connect a computer with Codex or Claude Code to assign a payment method.'),
+    computers.map(d => el('div', { class: 'review' }, el('h4', {}, d.name),
+      !d.billing_control && el('p', { class: 'note' }, 'Update this executor before using a configured payment method.'),
+      d.agents.filter(a => provider[a.id]).map(agent => {
+        const plans = statement.subscriptions.filter(s => s.provider.toLowerCase() === provider[agent.id].toLowerCase())
+        const current = d.bindings[agent.id]
+        const options = [['', 'Unassigned'], ['api', 'API key'], ...plans.map(s => [s.id, s.name])]
+        if (current?.subscriptionId && !plans.some(s => s.id === current.subscriptionId)) {
+          options.push([current.subscriptionId, 'Removed subscription'])
+        }
+        const choice = select('funding', options)
+        choice.value = current?.subscriptionId ?? current?.method ?? ''
+        return form(`payment-${d.id}-${agent.id}`, 'Save', [field(ui.agentName(agent.id), choice)], ({ funding }) =>
+          send(`/api/devices/${d.id}/agent-billing`, {
+            agent: agent.id,
+            method: funding === 'api' ? 'api' : funding ? 'plan' : null,
+            subscriptionId: funding && funding !== 'api' ? funding : null
+          }, 'PATCH'))
+      }))))
+}
+
 function subscriptionsView (statement) {
   const { el, act } = ui
   const picker = el('input', { type: 'month', value: month })
@@ -118,6 +151,9 @@ function subscriptionsView (statement) {
     statement.subscriptions.map(s => el('div', { class: 'review' },
       el('h3', {}, `${s.name} · ${s.provider} · ${dollars(s.monthly_usd)} a month`),
       el('p', {}, `Used outside NightShift: ${s.outsidePercent}% (${dollars(s.outside)})${s.outsideSource ? `, by ${s.outsideSource} figures` : ''}`),
+      activePlanLimit(s) && el('p', { class: 'note' }, activePlanLimit(s)),
+      activePlanLimit(s) && el('button', { class: 'plain', onclick: () => act(() =>
+        send(`/api/subscriptions/${s.id}/limit`, {}, 'DELETE')) }, 'Clear plan limit'),
       s.shares.length ? table(['Project', 'API equivalent', 'Share'], s.shares.map(x => [x.project, dollars(x.apiEquivalent), dollars(x.usd)]))
         : el('p', {}, `Unallocated: ${dollars(s.unallocated)}`),
       form(`correct-${s.id}-${month}`, 'Correct', [
@@ -131,7 +167,8 @@ function subscriptionsView (statement) {
       field('Name', el('input', { name: 'name', required: true, placeholder: 'ChatGPT Pro' })),
       field('Provider', select('provider', [['OpenAI', 'OpenAI'], ['Anthropic', 'Anthropic']])),
       field('Price per month, USD', el('input', { name: 'monthlyUsd', type: 'number', min: 0, step: 'any', required: true }))
-    ], values => send('/api/subscriptions', values)))
+    ], values => send('/api/subscriptions', values)),
+    paymentMethods(statement))
 }
 
 /** One input per project; an empty one takes no share. */

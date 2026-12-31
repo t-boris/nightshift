@@ -17,6 +17,7 @@ import * as budgets from './budget.mjs'
 import { addRate, listRates } from './pricing.mjs'
 import { applyPrices, checkPrices } from './price-sources.mjs'
 import * as subscriptions from './subscriptions.mjs'
+import { clearLimit, configureBilling, projectPlans } from './plan-limits.mjs'
 import { reportAgents, reportStats } from './agents.mjs'
 import * as auth from './auth.mjs'
 import { createChannel } from './channel.mjs'
@@ -532,6 +533,8 @@ export async function createApp ({
       const statement = await subscriptions.statement(pool, account, search.get('period'))
       return json(response, 200, { ...statement, ...await expenses.projectCosts(pool, account, statement) })
     }),
+    route('GET', '/api/projects/:project/subscription-limits', {}, async ({ response, account, params }) =>
+      json(response, 200, await projectPlans(pool, account, params.project))),
     route('POST', '/api/expenses', {
       own: 'an expense of the caller', json: true, fields: ['period', 'name', 'usd', 'shares']
     }, async ({ response, account, key, body }) =>
@@ -542,6 +545,18 @@ export async function createApp ({
       own: 'a subscription of the caller', json: true, fields: ['name', 'provider', 'monthlyUsd']
     }, async ({ response, account, body }) =>
       json(response, 201, await subscriptions.addSubscription(pool, account, body))),
+    route('PATCH', '/api/devices/:device/agent-billing', {
+      json: true, body: { subscriptionId: 'subscription' }, fields: ['agent', 'method']
+    }, async ({ response, account, params, body }) => {
+      const result = await configureBilling(pool, account, params.device, body)
+      channel.tick()
+      return json(response, 200, result)
+    }),
+    route('DELETE', '/api/subscriptions/:subscription/limit', {}, async ({ response, account, params }) => {
+      const result = await clearLimit(pool, account, params.subscription)
+      channel.tick()
+      return json(response, 200, result)
+    }),
     route('DELETE', '/api/subscriptions/:subscription', {}, async ({ response, account, params }) =>
       json(response, 200, await subscriptions.removeSubscription(pool, account, params.subscription))),
     route('POST', '/api/subscriptions/:subscription/corrections', {
@@ -787,6 +802,7 @@ export async function createApp ({
       }
       if (path === '/api/executor/stats' && method === 'PUT') {
         await reportStats(pool, deviceId, body)
+        channel.tick()
         return json(response, 200, {})
       }
       if (path === '/api/executor/voice' && method === 'GET') return json(response, 200, await voice.pending(pool, deviceId))
