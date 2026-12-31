@@ -1,5 +1,6 @@
 // Workflows and their runs (F53).
 import { icon } from './icons.js'
+import { agentInherited, launchDetails, multiWorkerFields, summarizeStepSettings, workerAgents, workerFields } from './worker-settings.js'
 import { field, form, dollars } from './work.js'
 
 const $ = id => document.getElementById(id)
@@ -9,9 +10,11 @@ let editMode = null
 let editing = null
 // A delete is asked for by two presses; the first one is remembered here for a few seconds.
 let armed = { id: null, at: 0 }
+// A v2 workflow file carrying step settings waits for the owner's confirmation before import.
+let pendingImport = null
 
 export function setup (helpers) { ui = helpers }
-export function reset () { editMode = null; editing = null; armed = { id: null, at: 0 } }
+export function reset () { editMode = null; editing = null; armed = { id: null, at: 0 }; pendingImport = null }
 
 const newKey = () => crypto.randomUUID()
 const send = (path, body = {}, method = 'POST', key) => ui.api(path,
@@ -102,7 +105,14 @@ function stepEditor (workflow, step) {
   const { el, act } = ui
   const steps = workflow.draft.steps
   const others = steps.filter(s => s.id !== step?.id)
-  const agents = ui.agentChoices(ui.overview().repositories[0]?.id)
+  const overview = ui.overview()
+  const clones = overview.repositories.filter(r => !workflow.projectId || r.project_id === workflow.projectId)
+  const agents = [...new Set([...(step?.agents ?? []), ...clones.flatMap(r => ui.agentChoices(r.id).map(a => a.id))])]
+  const inherited = overview.projects.find(p => p.id === workflow.projectId)?.settings?.worker ?? {}
+  const optionsWrap = el('div', { class: 'step-worker-wrap' })
+  let options = null
+  let optionsMode = null
+  const selected = () => [...node.querySelectorAll('input[name=agents]:checked')].map(b => b.value)
   const after = new Map((step?.after ?? []).map(e => [e.step, e.on]))
   const save = next => send(`/api/workflows/${workflow.id}`, { definition: { steps: next } }, 'PUT')
   const select = (name, options, value) => {
@@ -116,7 +126,8 @@ function stepEditor (workflow, step) {
     field('Kind', select('kind', [['agent', 'agent'], ['check', 'check'], ['approval', 'approval']], step?.kind)),
     field('Agent role', select('role', [['plan', 'plan'], ['implement', 'implement'], ['review', 'review']], step?.role)),
     el('fieldset', {}, el('legend', {}, 'Eligible agents, first preferred'), agents.map(a => el('label', { class: 'check' },
-      el('input', { type: 'checkbox', name: 'agents', value: a.id, checked: step?.agents?.includes(a.id) }), ` ${a.name}`))),
+      el('input', { type: 'checkbox', name: 'agents', value: a, checked: step?.agents?.includes(a) }), ` ${ui.agentName(a)}`))),
+    optionsWrap,
     field('Instruction', el('textarea', { name: 'instruction', rows: 2 }, step?.instruction ?? '')),
     field('Required labels', el('input', { name: 'labels', value: step?.labels?.join(', '), maxlength: 800, placeholder: 'os:linux, tool:docker' })),
     field('Command (check or implement)', el('input', { name: 'command', value: step?.command, maxlength: 2000 })),
@@ -126,13 +137,14 @@ function stepEditor (workflow, step) {
     field('If it fails, repair', select('retry', [['', 'no repair'], ...others.filter(o => o.role === 'implement').map(o => [o.id, o.name])], step?.retry?.step ?? '')),
     field('At most this many times', el('input', { name: 'max', type: 'number', min: 1, max: 5, value: step?.retry?.max ?? 2 }))
   ], async values => {
-    const chosen = [...node.querySelectorAll('input[name=agents]:checked')].map(b => b.value)
+    const chosen = selected()
     const next = {
       id: step?.id ?? values.id,
       name: values.name || values.id,
       kind: values.kind,
       role: values.role,
       agents: chosen,
+      ...(values.kind === 'agent' ? { settings: options?.value() ?? {} } : {}),
       instruction: values.instruction,
       command: values.command,
       ...(values.kind !== 'approval' && values.labels?.trim() ? { labels: values.labels.split(',').map(label => label.trim().toLowerCase()).filter(Boolean) } : {}),
@@ -142,6 +154,51 @@ function stepEditor (workflow, step) {
     await save(step ? steps.map(s => s.id === step.id ? next : s) : [...steps, next])
     editing = null
   })
+  const toSingle = (vals, id) => {
+    const scoped = id && vals?.agents?.[id]
+    return {
+      ...(vals?.permission !== undefined ? { permission: vals.permission } : {}),
+      ...(scoped && Object.hasOwn(scoped, 'model') ? { model: scoped.model } : Object.hasOwn(vals ?? {}, 'model') ? { model: vals.model } : {}),
+      ...(scoped && Object.hasOwn(scoped, 'skills') ? { skills: scoped.skills } : Object.hasOwn(vals ?? {}, 'skills') ? { skills: vals.skills } : {})
+    }
+  }
+  const toMulti = (vals, ids) => {
+    const perAgent = { ...(vals?.agents ?? {}) }
+    const first = ids[0]
+    if (first && !perAgent[first] && (Object.hasOwn(vals ?? {}, 'model') || Object.hasOwn(vals ?? {}, 'skills'))) {
+      perAgent[first] = {
+        ...(Object.hasOwn(vals, 'model') ? { model: vals.model } : {}),
+        ...(Object.hasOwn(vals, 'skills') ? { skills: vals.skills } : {})
+      }
+    }
+    return {
+      ...(vals?.permission !== undefined ? { permission: vals.permission } : {}),
+      ...(Object.keys(perAgent).length ? { agents: perAgent } : {})
+    }
+  }
+  const updateOptions = (saved = options?.value() ?? {}) => {
+    const isAgent = node.querySelector('[name=kind]').value === 'agent'
+    const ids = selected()
+    const multi = ids.length > 1 || Boolean(saved?.agents && Object.keys(saved.agents).length > 1)
+    const mode = multi ? 'multi' : 'single'
+    if (mode !== optionsMode) {
+      optionsMode = mode
+      options = multi
+        ? multiWorkerFields(el, { id: `step-launch-${workflow.id}`, inherited, agentName: ui.agentName })
+        : workerFields(el, { id: `step-launch-${workflow.id}`, inherited: agentInherited(inherited, ids[0]) })
+      optionsWrap.replaceChildren(options.node)
+    }
+    optionsWrap.hidden = !isAgent
+    options.node.hidden = !isAgent
+    options.node.disabled = !isAgent
+    const profiles = workerAgents(overview, clones, { ids })
+    if (multi) options.setAgents(profiles, toMulti(saved, ids), { order: ids })
+    else options.setAgents(profiles, toSingle(saved, ids[0]), agentInherited(inherited, ids[0]))
+  }
+  updateOptions(step?.settings ?? {})
+  for (const control of node.querySelectorAll('[name=kind], [name=agents]')) {
+    control.addEventListener('change', () => updateOptions())
+  }
   return el('div', { class: 'editor' },
     el('div', { class: 'actions' }, el('b', {}, step ? `Step: ${step.name}` : 'New step'), el('span', { class: 'grow' }),
       el('button', { type: 'button', class: 'ib', title: 'Close the step', 'aria-label': 'Close the step', onclick: () => { editing = null; ui.refresh() } }, icon('x', 14))),
@@ -258,12 +315,20 @@ function workflowView (workflow, { items, inProject, projects }) {
     await send(`/api/workflows/${workflow.id}/copy`, { projectId: add.value })
     ui.notice(`Added to the project. Open the project's Workflows to edit and run it.`)
   }))
+  const configured = workflow.draft.steps
+    .map(step => ({ step, ...summarizeStepSettings(step, ui.agentName) }))
+    .filter(entry => entry.items.length > 0)
   return [
     workflowHead(workflow),
     inProject && differenceNote(workflow),
     on && el('div', { class: 'ws-field' }, el('label', {}, 'Name'), rename),
     workflow.problems.length > 0 && el('ul', { class: 'error' }, workflow.problems.map(p => el('li', {}, p.message))),
     graph(workflow.draft.steps, {}, on ? { open: editing, on: id => { editing = editing === id ? null : id; ui.refresh() } } : null),
+    configured.length > 0 && el('section', { class: 'step-settings-summary' },
+      el('h3', {}, 'Step agent settings'),
+      el('ul', {}, configured.map(({ step, hasFull, items }) => el('li', {},
+        ...[el('strong', {}, step.name || step.id), hasFull && ' ', hasFull && el('span', { class: 'badge failed' }, 'Full access'),
+          ' · ', items.join(' · ')].filter(Boolean))))),
     on && !editing && el('p', { class: 'hint' }, 'Click a step to change it.'),
     on && el('div', { class: 'actions' }, el('button', { type: 'button', class: 'plain', onclick: () => { editing = 'new'; ui.refresh() } }, icon('plus', 14), ' Add a step')),
     on && editing && stepEditor(workflow, open),
@@ -278,23 +343,32 @@ function runView (run) {
   const steps = run.definition.steps
   const current = Object.fromEntries(run.steps.filter(s => s.current).map(s => [s.step_id, s]))
   const stepOf = id => steps.find(s => s.id === id)
-  return [
-    el('h2', {}, `Run ${run.number}: ${run.name} v${run.version} `, el('span', { class: `badge ${run.status}` }, run.status)),
-    el('p', {}, `Work item ${run.item_number}: ${run.item}`),
-    run.reason && el('p', { class: 'note' }, run.reason),
-    graph(steps, Object.fromEntries(Object.entries(current).map(([id, s]) => [id, s.status]))),
-    run.status === 'running' && el('button', { class: 'plain danger', onclick: () => act(() => send(`/api/runs/${run.id}/stop`)) }, 'Stop the run'),
-    el('ul', { class: 'steps' }, run.steps.map(s => el('li', { class: s.current ? '' : 'stale' },
+  const displayedStatus = step => step.status === 'active' && step.task_status === 'waiting' ? 'waiting' : step.status
+  const renderStep = s => {
+    const status = displayedStatus(s)
+    const info = [s.agent && ui.agentName(s.agent), s.computer,
+      s.tokens && `${Number(s.tokens).toLocaleString()} tokens`, s.usd && dollars(Number(s.usd))].filter(Boolean)
+    return el('li', { class: s.current ? '' : 'stale' },
       el('div', {}, el('strong', {}, stepOf(s.step_id).name), s.iteration > 1 && ` · round ${s.iteration}`, !s.current && ' · replaced', ' ',
-        el('span', { class: `badge ${s.status === 'passed' ? 'succeeded' : s.status === 'failed' ? 'failed' : 'waiting'}` }, s.status)),
-      s.task_id && el('small', { class: 'block' }, [s.agent ?? '—', s.computer, s.tokens && `${Number(s.tokens).toLocaleString()} tokens`, s.usd && dollars(Number(s.usd)), s.status === 'active' && s.task_status, s.status === 'active' && s.status_reason].filter(Boolean).join(' · ')),
+        el('span', { class: `badge ${status === 'passed' ? 'succeeded' : status === 'failed' ? 'failed' : 'waiting'}` }, status)),
+      info.length > 0 && el('small', { class: 'block' }, info.join(' · ')),
+      s.status === 'active' && s.status_reason && el('p', { class: 'note', role: 'status' }, s.status_reason),
+      launchDetails(el, s.launch),
       s.task_id && el('div', { class: 'actions' },
         el('button', { class: 'plain', onclick: () => ui.openTask(s.task_id) }, s.questions ? `Task #${s.task_number}: answer ${s.questions} question` : `Watch task #${s.task_number}`)),
       s.input && el('details', {}, el('summary', {}, 'Input'), el('pre', {}, s.input)),
       s.output && el('details', {}, el('summary', {}, 'Result'), el('pre', {}, s.output)),
       s.current && s.status === 'waiting' && el('div', { class: 'actions' },
         el('button', { onclick: () => act(() => send(`/api/runs/${run.id}/steps/${s.step_id}`, { approve: true })) }, 'Approve'),
-        el('button', { class: 'plain danger', onclick: () => act(() => send(`/api/runs/${run.id}/steps/${s.step_id}`, { approve: false })) }, 'Refuse')))))
+        el('button', { class: 'plain danger', onclick: () => act(() => send(`/api/runs/${run.id}/steps/${s.step_id}`, { approve: false })) }, 'Refuse')))
+  }
+  return [
+    el('h2', {}, `Run ${run.number}: ${run.name} v${run.version} `, el('span', { class: `badge ${run.status}` }, run.status)),
+    el('p', {}, `Work item ${run.item_number}: ${run.item}`),
+    run.reason && el('p', { class: 'note' }, run.reason),
+    graph(steps, Object.fromEntries(Object.entries(current).map(([id, s]) => [id, displayedStatus(s)]))),
+    run.status === 'running' && el('button', { class: 'plain danger', onclick: () => act(() => send(`/api/runs/${run.id}/stop`)) }, 'Stop the run'),
+    el('ul', { class: 'steps' }, run.steps.map(renderStep))
   ].filter(Boolean)
 }
 
@@ -302,6 +376,13 @@ function runView (run) {
 function importer (projectId) {
   const { el, act } = ui
   const input = el('input', { type: 'file', accept: '.json,application/json', hidden: true, 'aria-label': 'Workflow file' })
+  const finishImport = async (document, targetProject) => {
+    const { id } = await send('/api/workflows/import', { document, projectId: targetProject || undefined })
+    pendingImport = null
+    ui.openObject('workflow', id)
+    editMode = null
+    editing = null
+  }
   input.addEventListener('change', () => {
     const file = input.files[0]
     input.value = ''
@@ -313,14 +394,39 @@ function importer (projectId) {
       } catch {
         throw new Error('That file is not a NightShift workflow: it is not JSON.')
       }
-      const { id } = await send('/api/workflows/import', { document, projectId: projectId || undefined })
-      ui.openObject('workflow', id)
-      editMode = null
-      editing = null
+      const steps = Array.isArray(document?.definition?.steps) ? document.definition.steps : []
+      const configured = document?.format === 'nightshift-workflow' && document.version >= 2
+        ? steps.map(step => ({ step, ...summarizeStepSettings(step, ui.agentName) })).filter(e => e.items.length > 0)
+        : []
+      if (configured.length) {
+        pendingImport = { document, projectId: projectId || undefined, configured }
+        return
+      }
+      await finishImport(document, projectId)
     })
   })
-  return el('div', { class: 'actions' },
-    el('button', { type: 'button', class: 'plain', title: 'Add a workflow that was exported from NightShift', onclick: () => input.click() }, icon('upload', 14), ' Import a file'), input)
+  const preview = pendingImport && el('section', { class: 'import-preview', role: 'region', 'aria-label': 'Review workflow settings before import' },
+    el('h3', { tabindex: '-1' }, `Review before importing: ${pendingImport.document.name || 'Workflow'}`),
+    pendingImport.configured.some(e => e.hasFull) && el('p', { class: 'import-warning', role: 'status' },
+      el('span', { class: 'badge failed' }, 'Full access'),
+      ' One or more steps request full access. The workflow is imported as a draft, and full access runs only where your computer allows it.'),
+    el('p', { class: 'hint' }, 'This file includes step agent settings (models, permission modes or skills):'),
+    el('ul', {}, pendingImport.configured.map(({ step, hasFull, items }) => el('li', {},
+      ...[el('strong', {}, step.name || step.id), hasFull && ' ', hasFull && el('span', { class: 'badge failed' }, 'Full access'),
+        ' · ', items.join(' · ')].filter(Boolean)))),
+    el('div', { class: 'actions' },
+      el('button', {
+        type: 'button', class: 'confirm-import',
+        onclick: () => act(() => finishImport(pendingImport.document, pendingImport.projectId))
+      }, 'Import as draft'),
+      el('button', {
+        type: 'button', class: 'plain cancel-import',
+        onclick: () => { pendingImport = null; ui.refresh() }
+      }, 'Cancel')))
+  return el('div', { class: 'importer' },
+    el('div', { class: 'actions' },
+      el('button', { type: 'button', class: 'plain', title: 'Add a workflow that was exported from NightShift', onclick: () => input.click() }, icon('upload', 14), ' Import a file'), input),
+    preview)
 }
 
 export async function renderFlows ({ kind, id, detail }) {
@@ -337,7 +443,7 @@ export async function renderFlows ({ kind, id, detail }) {
   const shown = inProject ? overview.within(runs)
     : runs.filter(r => !overview.everything.find(x => x.id === r.repository_id)?.project_id)
   const stateOf = w => w.unpublished ? 'unpublished' : w.version ? `v${w.version}` : 'draft'
-  draw('flow-list', [workflows, library, shown, selected, inProject], () => {
+  draw('flow-list', [workflows, library, shown, selected, inProject, pendingImport], () => {
     const row = (kind, id, text, badge) => el('li', { class: selected[kind] === id ? 'selected' : '' },
       el('button', { class: 'plain', onclick: () => ui.openObject(kind, id) }, text),
       badge && el('span', { class: 'badge' }, badge))

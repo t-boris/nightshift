@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Agent settings · NightShift</title>
+<style>
+  :root{color-scheme:light dark;font:16px system-ui;background:Canvas;color:CanvasText}
+  body{margin:auto;max-width:54rem;padding:1.5rem}
+  nav,.fields{display:flex;flex-wrap:wrap;gap:1rem;margin:1rem 0}
+  section{border:1px solid GrayText;border-radius:1rem;padding:clamp(1rem,4vw,2rem);margin-top:1rem}
+  h1,h2{line-height:1.15} label{display:grid;gap:.4rem;flex:1 1 12rem}
+  input,select,textarea,button{font:inherit;padding:.5rem;border:1px solid GrayText;border-radius:.45rem}
+  a{color:LinkText}.hint{color:GrayText}.status{border-inline-start:.25rem solid #cb7c16;padding-inline-start:1rem}
+  dl{display:grid;grid-template-columns:max-content 1fr;gap:.5rem 1rem}dd{margin:0}
+</style>
+<h1>Agent settings</h1>
+<nav aria-label="Screens"><a href="#task">New task</a><a href="#library">Library step</a><a href="#step">Project step</a><a href="#defaults">Project defaults</a><a href="#attempt">Attempt</a></nav>
+<section id="task"><h2>New task</h2><label>Instruction <textarea>Summarize the work item.</textarea></label>
+<div class="fields"><label>Computer <select><option>Studio Mac</option></select></label><label>Agent <select><option>Codex</option></select></label></div>
+<div class="fields"><label>Model <select><option>Inherit · gpt-5.4-mini</option><option>Agent default</option></select></label><label>Permission <select><option>Inherit · Ask</option><option>Ask</option><option>Auto</option></select></label></div>
+<label>Skills <input value="computer-check"></label><p class="hint">Leave a setting on Inherit to use the project default. This computer does not offer Full access.</p><button>Start task</button></section>
+<section id="library"><h2>Workflow library · Edit Plan</h2><div class="fields"><label>Model <select><option>sonnet</option><option>Inherit</option></select></label><label>Permission <select><option>Ask</option><option>Auto</option><option>Full access</option></select></label></div><label>Skills <input placeholder="Inherit"></label><p class="hint">Inherited settings are resolved in the project where the workflow runs.</p><button>Save step</button></section>
+<section id="step"><h2>Alpha workflow · Edit Implement</h2><div class="fields"><label>Model <select><option>gpt-5.4-mini</option><option>Inherit</option></select></label><label>Permission <select><option>Inherit · Ask</option><option>Ask</option><option>Auto</option></select></label></div><label>Skills <input value="computer-check"></label><button>Save step</button></section>
+<section id="defaults"><h2>Alpha · Settings · General</h2><h3>Task and workflow defaults</h3><div class="fields"><label>Model <input value="gpt-5.4-mini"></label><label>Permission <select><option>Ask</option><option>Auto</option></select></label></div><label>Skills <input value="computer-check"></label><button>Save defaults</button></section>
+<section id="attempt"><h2>Implement · Attempt 1</h2><p>Started on Studio Mac</p><dl><dt>Model</dt><dd>gpt-5.4-mini</dd><dt>Permission</dt><dd>Ask</dd><dt>Skills</dt><dd>computer-check</dd></dl><p class="status">Waiting: the skill “release-check” is not available on Studio Mac. No agent has started.</p></section>
+</html>

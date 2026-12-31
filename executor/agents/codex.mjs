@@ -22,6 +22,14 @@ const PERMISSIONS = {
   full: { approvalPolicy: 'never', sandbox: 'danger-full-access' }
 }
 
+function permissionFromCodex (approvalPolicy, sandbox) {
+  const sandboxType = typeof sandbox === 'string' ? sandbox : sandbox?.type
+  if (approvalPolicy === 'untrusted') return 'ask'
+  if (approvalPolicy === 'on-request') return 'auto'
+  if (approvalPolicy === 'never' && (sandboxType === 'dangerFullAccess' || sandboxType === 'danger-full-access')) return 'full'
+  return null
+}
+
 export function createSession ({ cwd, resume, model: chosen, permission = 'ask', skills = [], hooks }) {
   let codex
   let threadId
@@ -132,17 +140,22 @@ export function createSession ({ cwd, resume, model: chosen, permission = 'ask',
         onExit: reason => settle({ status: 'interrupted', reason })
       })
       await codex.initialize()
+      const requested = chosen || process.env.NIGHTSHIFT_CODEX_MODEL
       const policy = { cwd, ...PERMISSIONS[permission] ?? PERMISSIONS.ask, approvalsReviewer: 'user' }
+      if (requested) policy.model = requested
       let thread
+      let threadInfo = null
       if (resume) {
         const resumed = await codex.request('thread/resume', { threadId: resume, ...policy }).catch(() => null)
         thread = resumed?.thread
+        threadInfo = resumed
         model = resumed?.model
         if (!thread) hooks.progress({ type: 'blocked', text: 'The earlier Codex session could not be resumed. Starting a new one' })
       }
       if (!thread) {
         const started = await codex.request('thread/start', policy)
         thread = started.thread
+        threadInfo = started
         model = started.model
       }
       threadId = thread.id
@@ -153,16 +166,28 @@ export function createSession ({ cwd, resume, model: chosen, permission = 'ask',
           // The skills the owner chose are named in the turn, so that Codex uses them.
           ...skills.map(({ name, path }) => ({ type: 'skill', name, path }))],
         ...(process.env.NIGHTSHIFT_CODEX_EFFORT ? { effort: process.env.NIGHTSHIFT_CODEX_EFFORT } : {}),
-        ...(chosen || process.env.NIGHTSHIFT_CODEX_MODEL ? { model: chosen || process.env.NIGHTSHIFT_CODEX_MODEL } : {})
+        ...(requested ? { model: requested } : {})
       })
       turnId = turn.id
-      hooks.started(threadId, turnId)
+      const reportedModel = typeof model === 'string' && model ? model : null
+      const reportedPermission = permissionFromCodex(threadInfo?.approvalPolicy, threadInfo?.sandbox)
+      // Prefer what Codex reported in thread/start over what was requested.
+      const used = reportedModel ?? requested ?? null
+      hooks.started(threadId, turnId, {
+        model: used,
+        permission: reportedPermission ?? permission,
+        skills: skills.map(s => s.name),
+        source: {
+          model: reportedModel ? 'agent' : (requested ? 'requested' : 'default'),
+          permission: reportedPermission ? 'agent' : 'requested',
+          skills: skills.length ? 'requested' : 'default'
+        }
+      })
       if (early?.id === turnId) settle(early.outcome)
       if (cancelled) codex.request('turn/interrupt', { threadId, turnId }).catch(() => {})
       const outcome = await completed
       const own = usage && Object.fromEntries(Object.entries(usage).map(([key, value]) => [key, value - (before[key] ?? 0)]))
       const counted = own && usageOf(own)
-      const used = chosen || process.env.NIGHTSHIFT_CODEX_MODEL || model
       const byModel = counted && used
         ? { models: [used], byModel: { [used]: { input: counted.input, cacheRead: counted.cacheRead, cacheWrite: 0, output: counted.output } } }
         : {}

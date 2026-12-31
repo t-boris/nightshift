@@ -1,6 +1,7 @@
 // Repository routing uses only clones authorized by the task's starter.
 import { HttpError } from './errors.mjs'
-import { blockReason } from '../shared/agents.mjs'
+import { blockReason, workerBlock } from '../shared/agents.mjs'
+import { settingsForAgent } from './worker-settings.mjs'
 
 export const AGENT_MODES = ['change', 'investigate', 'concierge']
 
@@ -40,12 +41,17 @@ export const revisionOnClone = commit => `(r.head_commit = ${commit} OR EXISTS (
   SELECT 1 FROM attempt a WHERE a.repository_id = r.id AND a.result->>'headCommit' = ${commit}
 ))`
 
+export function agentReason (device, agent, destinations, settings) {
+  return device.allowed_agents && !device.allowed_agents.includes(agent)
+    ? `${agent} is not allowed on ${device.name}`
+    : blockReason(device.agents, agent, destinations, device.name) ??
+      workerBlock(device.agents?.find(a => a.id === agent), settingsForAgent(settings, agent), device.name)
+}
+
 function agentBlockOn (clone, task) {
   const skipped = []
   for (const candidate of [task.agent, ...(task.fallback_agents ?? [])]) {
-    const reason = clone.allowed_agents && !clone.allowed_agents.includes(candidate)
-      ? `${candidate} is not allowed on ${clone.device_name}`
-      : blockReason(clone.agents, candidate, clone.destinations, clone.device_name)
+    const reason = agentReason({ ...clone, name: clone.device_name }, candidate, clone.destinations, task.worker_settings)
     if (!reason) return null
     skipped.push(reason)
   }
@@ -168,7 +174,7 @@ export async function moveOptions (db, task, computer) {
   const computers = new Map()
   for (const row of rows) {
     const canRun = !['change', 'investigate'].includes(task.mode) || [task.agent, ...task.fallback_agents].some(agent =>
-      (!row.allowed_agents || row.allowed_agents.includes(agent)) && !blockReason(row.agents, agent, row.destinations, row.name))
+      !agentReason(row, agent, row.destinations, task.worker_settings))
     if (canRun && !computers.has(row.id)) computers.set(row.id, { id: row.id, name: row.name, clone: row.clone })
   }
   return [...computers.values()]

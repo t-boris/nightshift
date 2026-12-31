@@ -139,6 +139,7 @@
           <p class="hint" id="task-label-help">Optional. Separate labels with commas. Examples: os:linux, cpu:arm64, tool:docker.</p>
           <label>Agent <select id="agent" required></select></label>
           <p id="agent-note" class="note" hidden></p>
+          <div id="task-worker-settings"></div>
           <label>Task <textarea id="instruction" rows="4" required maxlength="20000"></textarea></label>
           <label class="check"><input id="investigate" type="checkbox"> Investigate only: answer a question, no test</label>
           <label id="test-label">Test command <input id="test-command" required maxlength="2000" placeholder="npm test"></label>

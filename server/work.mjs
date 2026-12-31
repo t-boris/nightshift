@@ -216,6 +216,8 @@ export async function implement (pool, accountId, itemId, requestKey, input) {
       baseRef: input?.baseRef,
       agent: input?.agent,
       routing: input?.routing,
+      settings: input?.settings,
+      inheritWorkerSettings: true,
       projectRepository: item.project_repository_id,
       workItemId: itemId,
       criteria: criteria.map(c => c.id)

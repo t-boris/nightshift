@@ -2,7 +2,7 @@
 type: feature
 id: model-mode-and-skills-for-every-task-and
 title: P2.04 · F82 Model, permission mode and skills for every task and workflow step
-status: backlog
+status: in-review
 owner: Boris Tsekinovsky
 created: 2026-12-30
 provenance: "Created by an AI agent through MarkView from Second-wave review 2026-12-30: executor/runner.mjs forces \"ask\" and loads skills only for agents launched from Computers; server/graph.mjs keeps role and agents only"
@@ -21,6 +21,7 @@ understanding:
 schema: 1
 ui_change: yes
 priority: critical
+updated: 2026-12-31
 ---
 
 # P2.04 · F82 Model, permission mode and skills for every task and workflow step
@@ -42,3 +43,7 @@ priority: critical
 ## Problem
 
 ## Scope
+
+## Preview
+
+[Open the HTML preview](preview/index.html)

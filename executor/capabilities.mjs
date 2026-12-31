@@ -52,7 +52,7 @@ async function modelsOf (id, version) {
 }
 
 /** What one agent offers right now, from its recorded probe. */
-export async function capability (home, id) {
+export async function capability (home, id, options = {}) {
   const agent = AGENTS[id]
   const destination = agent.destination()
   const base = { id, name: agent.name, command: agent.binary(), destination }
@@ -74,8 +74,9 @@ export async function capability (home, id) {
     found: true,
     version,
     models: reason ? [] : await modelsOf(id, version),
-    skills: reason ? [] : described(await skillsOf(id)),
+    skills: reason ? [] : described(await skillsOf(id, options)),
     fullAccess: fullAccessAllowed(home, id),
+    workerSettings: true,
     controls,
     checkedAt: current ? record.checkedAt : null,
     // Missing token counters limit an agent but do not make it unusable: usage then shows as unknown.
@@ -85,7 +86,7 @@ export async function capability (home, id) {
   }
 }
 
-export const capabilities = home => Promise.all(Object.keys(AGENTS).map(id => capability(home, id)))
+export const capabilities = (home, options) => Promise.all(Object.keys(AGENTS).map(id => capability(home, id, options)))
 
 const within = (promise, ms, onTimeout) => new Promise(resolve => {
   const timer = setTimeout(() => { onTimeout(); resolve({ status: 'timeout', reason: 'It did not finish in time' }) }, ms)

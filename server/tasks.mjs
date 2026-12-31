@@ -6,6 +6,7 @@ import { HttpError } from './errors.mjs'
 import { assessRisk } from './risk.mjs'
 import { lockDevice, PRIORITIES } from './scheduler.mjs'
 import { automaticWait, automaticWaits, moveOptions, routingOf } from './routing.mjs'
+import { repositoryDefaults, resolveWorkerSettings, settingsForAgent, workerSettings } from './worker-settings.mjs'
 import { conciergeMode } from './agents.mjs'
 
 const text = (value, name, max) => {
@@ -200,7 +201,8 @@ export async function insertTask (db, accountId, requestKey, input, by = person(
   if (payload.baseRef && !/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(payload.baseRef)) {
     throw new HttpError(400, 'Base ref may contain letters, digits and ._/-')
   }
-  const hash = sha256(canonical(payload))
+  const choices = workerSettings(input?.settings)
+  const hash = sha256(canonical(Object.keys(choices).length ? { ...payload, settings: choices } : payload))
 
   // Look first so that a repeated request does not consume a task number. The insert still settles a race.
   const original = async () => {
@@ -213,14 +215,18 @@ export async function insertTask (db, accountId, requestKey, input, by = person(
 
   const known = await original()
   if (known) return known
+  const candidates = [payload.agent ?? 'codex', ...(payload.fallbackAgents ?? [])]
+  const defaults = input?.defaults ??
+    (input?.inheritWorkerSettings ? await repositoryDefaults(db, accountId, input?.projectRepository ?? payload.repositoryId) : {})
+  const selected = resolveWorkerSettings(defaults, choices, candidates)
   const authorAccount = by.actor === 'person' ? by.account : null
   const authorDevice = by.actor === 'computer' ? by.device : null
   const inserted = await db.query(
     `INSERT INTO task (id, account_id, request_key, request_hash, repository_id, instruction, test_command, base_ref,
        agent, mode, data, work_item_id, criteria, priority, fallback_agents, author_account, author_device,
-       project_repository_id, routing, required_labels, required_commit, routing_request)
+       project_repository_id, routing, required_labels, required_commit, routing_request, worker_settings)
      SELECT $1,$8,$2,$3,clone.id,$5,$6,$7,$9,$10,$11,$12,$13,$14,$15,$17,$18,
-       anchor.logical, $20, $21, $23, $24
+       anchor.logical, $20, $21, $23, $24, $25
      FROM (
        SELECT r.id, coalesce($19, r.project_repository_id) AS logical FROM repository r
        JOIN device d ON d.id = r.device_id WHERE r.id = $4 AND d.account_id = $8
@@ -243,8 +249,8 @@ export async function insertTask (db, accountId, requestKey, input, by = person(
       input?.projectRepository ?? null, routing?.computer ?? null, routing?.labels ?? [], routing?.device ?? null, input?.requiredCommit ?? null, routing && !input?.workItemId ? {
         repositoryId: payload.repositoryId, instruction: payload.instruction, testCommand: payload.testCommand,
         baseRef: payload.baseRef, agent: payload.agent, mode, priority: PRIORITIES[payload.priority ?? 0],
-        fallbackAgents: payload.fallbackAgents, routing
-      } : null])
+        fallbackAgents: payload.fallbackAgents, routing, settings: selected
+      } : null, selected])
   if (inserted.rowCount) {
     const id = inserted.rows[0].id
     await record(db, { owner: accountId, by, subject: 'task', id, action: 'create', detail: { mode, repositoryId: payload.repositoryId } })
@@ -258,13 +264,13 @@ export async function insertTask (db, accountId, requestKey, input, by = person(
 
 /** A task submitted inside the caller's transaction: on the site (person) or from a computer via MCP (computer). */
 export function submitTaskIn (db, accountId, requestKey, input, by = person(accountId)) {
-  const { repositoryId, instruction, testCommand, baseRef, agent, mode, priority, fallbackAgents, routing } = input ?? {}
+  const { repositoryId, instruction, testCommand, baseRef, agent, mode, priority, fallbackAgents, routing, settings } = input ?? {}
   if (fallbackAgents !== undefined && (!Array.isArray(fallbackAgents) || fallbackAgents.length > 8)) {
     throw new HttpError(400, 'Fallback agents must be a short list')
   }
   return insertTask(db, accountId, requestKey, {
     repositoryId, instruction, testCommand, baseRef, agent, priority, fallbackAgents, routing,
-    mode: mode === 'investigate' ? mode : 'change'
+    mode: mode === 'investigate' ? mode : 'change', settings, inheritWorkerSettings: true
   }, by)
 }
 
@@ -276,7 +282,7 @@ export async function submitTask (pool, accountId, requestKey, input, by = perso
 export const FINISHED = ['succeeded', 'failed', 'cancelled', 'interrupted']
 
 /** Queue one more attempt of an ended task, inside the caller's transaction. */
-export async function queueAttempt (db, task, { requestKey, hash = sha256(requestKey), body, mode, data, agent = null, by = null, labels = null, requiredCommit = null }) {
+export async function queueAttempt (db, task, { requestKey, hash = sha256(requestKey), body, mode, data, agent = null, fallbackAgents = null, options = null, by = null, labels = null, requiredCommit = null }) {
   const authorAccount = by?.actor === 'person' ? by.account : null
   await db.query(
     `INSERT INTO task_message (id, task_id, account_id, request_key, request_hash, body, after_generation, mode, data, author_account)
@@ -285,8 +291,9 @@ export async function queueAttempt (db, task, { requestKey, hash = sha256(reques
   await db.query(`UPDATE task SET status = 'waiting', status_reason = NULL, cancel_requested_at = NULL,
     agent = coalesce($2, agent),
     routing = CASE WHEN cardinality($3::text[]) > 0 THEN 'any' WHEN routing IS NOT NULL THEN 'named' END,
-    required_labels = coalesce($3, required_labels), required_commit = $4, updated_at = now() WHERE id = $1`,
-  [task.id, agent, labels, requiredCommit])
+    required_labels = coalesce($3, required_labels), required_commit = $4,
+    worker_settings = coalesce($5, worker_settings), fallback_agents = coalesce($6, fallback_agents), updated_at = now() WHERE id = $1`,
+  [task.id, agent, labels, requiredCommit, options, fallbackAgents])
 }
 
 /**
@@ -299,7 +306,11 @@ export async function followUp (pool, accountId, taskId, requestKey, input) {
   }
   const body = text(input?.instruction, 'Instruction', 20000)
   const agent = agentId(input?.agent)
-  const hash = sha256(agent ? canonical({ body, agent }) : body)
+  const choices = workerSettings(input?.settings, { singleAgent: true })
+  const hasChoices = Object.keys(choices).length > 0
+  const hash = sha256(hasChoices
+    ? canonical({ body, ...(agent ? { agent } : {}), settings: choices })
+    : agent ? canonical({ body, agent }) : body)
   return transaction(pool, async db => {
     const { rows: [task] } = await db.query(
       `SELECT t.*, r.removed_at, d.revoked_at FROM task t
@@ -318,9 +329,29 @@ export async function followUp (pool, accountId, taskId, requestKey, input) {
     if (task.revoked_at || task.removed_at) {
       throw new HttpError(409, 'The computer or folder of this task is no longer permitted')
     }
+    const nextAgent = agent ?? task.agent
+    const switched = nextAgent !== task.agent
+    let nextSettings
+    if (!switched) {
+      nextSettings = resolveWorkerSettings(settingsForAgent(task.worker_settings, task.agent), choices, [nextAgent])
+    } else {
+      const defaults = await repositoryDefaults(db, accountId, task.project_repository_id ?? task.repository_id)
+      const base = {
+        ...settingsForAgent(defaults, nextAgent),
+        // Preserve the task's permission when switching agents so a follow-up never silently escalates it.
+        ...(task.worker_settings?.permission ? { permission: task.worker_settings.permission } : {})
+      }
+      nextSettings = resolveWorkerSettings(base, choices, [nextAgent])
+    }
     const by = person(accountId)
-    await queueAttempt(db, task, { requestKey, hash, body, mode: task.mode, data: {}, agent, by })
-    await record(db, { owner: accountId, by, subject: 'task', id: taskId, action: 'follow_up', detail: agent ? { agent } : {} })
+    await queueAttempt(db, task, {
+      requestKey, hash, body, mode: task.mode, data: {}, agent,
+      fallbackAgents: switched ? [] : null, options: nextSettings, by
+    })
+    await record(db, {
+      owner: accountId, by, subject: 'task', id: taskId, action: 'follow_up',
+      detail: { ...(agent ? { agent } : {}), ...(hasChoices ? { settings: choices } : {}) }
+    })
     return { existing: false }
   })
 }
@@ -584,7 +615,7 @@ export async function overview (pool, accountId) {
                 WHERE d.account_id = $1 AND r.removed_at IS NULL AND d.revoked_at IS NULL AND r.kind = 'git'
                 ORDER BY r.name, d.name`, [accountId]),
     pool.query(`SELECT t.id, t.number, t.instruction, t.status, t.status_reason, t.priority, t.created_at,
-                  t.routing, t.project_repository_id, t.required_labels, t.required_commit, t.agent, t.fallback_agents, t.mode,
+                  t.routing, t.project_repository_id, t.required_labels, t.required_commit, t.agent, t.fallback_agents, t.mode, t.worker_settings,
                   r.name AS repository, CASE WHEN p.id IS NULL THEN r.project_id ELSE p.project_id END AS project_id, t.repository_id,
                   d.name AS device_name, (d.revoked_at IS NULL AND coalesce(d.connected_until > now(), false)) AS device_online,
                   (SELECT mode FROM task_message m WHERE m.task_id = t.id ORDER BY m.created_at DESC, m.id DESC LIMIT 1) AS queued_mode,
@@ -612,7 +643,7 @@ export async function overview (pool, accountId) {
     // The computers that offer a concierge, and the agents each computer has worked with lately.
     pool.query(`SELECT r.device_id FROM repository r JOIN device d ON d.id = r.device_id
                 WHERE d.account_id = $1 AND r.kind = 'concierge' AND r.removed_at IS NULL AND d.revoked_at IS NULL`, [accountId]),
-    pool.query(`SELECT t.id, t.number, t.instruction, t.status, t.status_reason, t.mode, t.agent, r.name AS repository,
+    pool.query(`SELECT t.id, t.number, t.instruction, t.status, t.status_reason, t.mode, t.agent, t.worker_settings, r.name AS repository,
                   t.repository_id, r.device_id, t.created_at, t.updated_at,
                   t.data->>'model' AS model, t.data->>'permission' AS permission, coalesce(t.data->'skills', '[]'::jsonb) AS skills, (t.data @> '{"note": true}') AS note,
                   t.data->'manager'->>'project' AS manager_project, t.data->'call'->>'title' AS call_title,
@@ -652,10 +683,10 @@ export async function overview (pool, accountId) {
   })
   const desks = new Set(concierges.rows.map(c => c.device_id))
   return {
-    // The lists of skills are long; they are fetched when a launch is being prepared, not with every look.
+    // The forms need offered names. Descriptions are still fetched only when preparing a conversation.
     devices: devices.rows.map(d => ({
       ...d, concierge: desks.has(d.id),
-      agents: (d.agents ?? []).map(({ skills, ...agent }) => ({ ...agent, skillCount: skills?.length ?? 0 }))
+      agents: (d.agents ?? []).map(({ skills, ...agent }) => ({ ...agent, skillCount: skills?.length ?? 0, skillNames: (skills ?? []).map(s => s.name) }))
     })),
     repositories: repositories.rows,
     projectRepositories: projectRepositories.rows.map(r => ({
@@ -726,7 +757,7 @@ export async function taskDetailOn (db, accountId, taskId) {
     `SELECT t.id, t.number, t.request_key, t.instruction, t.test_command, t.base_ref, t.status, t.status_reason,
             t.created_at, t.updated_at, t.cancel_requested_at, t.repository_id, t.agent, t.mode, t.work_item_id,
             t.criteria, t.priority, t.fallback_agents, t.account_id, t.routing, t.required_labels, t.required_commit,
-            t.project_repository_id, t.routing_request, t.integrated_commit, t.integrated_at, r.name AS repository, r.path, r.default_branch,
+            t.project_repository_id, t.routing_request, t.worker_settings, t.integrated_commit, t.integrated_at, r.name AS repository, r.path, r.default_branch,
             r.head_commit, r.ci, CASE WHEN p.id IS NULL THEN r.project_id ELSE p.project_id END AS project_id,
             (SELECT mode FROM task_message m WHERE m.task_id = t.id ORDER BY m.created_at DESC, m.id DESC LIMIT 1) AS queued_mode
      FROM task t JOIN repository r ON r.id = t.repository_id
@@ -734,7 +765,7 @@ export async function taskDetailOn (db, accountId, taskId) {
     [taskId, accountId])
   if (!task) throw new HttpError(404, 'Unknown task')
   const attempts = await db.query(`SELECT id, generation, state, mode, agent, reason, cost, invocation_id, thread_id, turn_id, branch, base_commit, worktree, device_id, launch_granted_at,
-                  result, created_at, finished_at FROM attempt WHERE task_id = $1 ORDER BY generation`, [taskId])
+                  result, launch, created_at, finished_at FROM attempt WHERE task_id = $1 ORDER BY generation`, [taskId])
   const approvals = await db.query(`SELECT a.id, a.question, a.revision, a.kind, a.detail, a.status, a.decision, a.answers, a.applied, a.created_at,
                   a.answered_by, a.answered_account, a.routed_to, a.manager_note
                 FROM approval a JOIN attempt p ON p.id = a.attempt_id WHERE p.task_id = $1 ORDER BY a.created_at`, [taskId])

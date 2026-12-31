@@ -1,3 +1,4 @@
+import { multiWorkerFields, workerAgents } from './worker-settings.js'
 // The workspace of a project: the project chosen in the header shows everything about it, with what can be started
 // from it and its settings. Tasks, Discovery and Costs are the screens of the site, drawn inside the workspace.
 import { icon } from './icons.js'
@@ -25,7 +26,7 @@ export const isFacet = name => FACETS.some(([id]) => id === name) || name in MOV
 const SPEND_MS = 30000
 const BUDGET_MS = 4000
 const UNITS = { usd: 'USD (API equivalent)', tokens: 'tokens', requests: 'requests', seconds: 'seconds' }
-const MODES = [['ask', 'Ask: every command and change'], ['auto', 'Auto: only risky ones'], ['full', 'Full access: never']]
+const MODES = [['ask', 'Ask: every command and change'], ['auto', 'Auto: only risky ones'], ['full', 'Full access: never ask']]
 const DAY = 86400000
 
 // What is open: the Start menu, the form that starts a manager, the add forms.
@@ -479,8 +480,8 @@ function defaultsCard (project, overview) {
   fill(saved.agent ?? '', saved.model ?? '')
   const form = el('form', { class: 'ws-form' },
     el('div', { class: 'ws-fields' }, el('label', {}, 'Computer', computer), el('label', {}, 'Agent', agent), el('label', {}, 'Model', model), el('label', {}, 'Mode', mode)),
-    el('div', { class: 'ws-row' }, el('span', { class: 'hint' }, 'The agent that the project manager and the new tasks of this project use unless another is chosen. The manager decides questions, plain commands and edits inside the agent\'s own folder; downloads, installs and anything outside come to you, and it never has full access.'),
-      el('span', { class: 'grow' }), el('button', {}, 'Save')))
+    el('p', { class: 'hint' }, 'The project manager uses these preferences. Configure task and workflow defaults separately.'),
+    el('div', { class: 'actions' }, el('button', {}, 'Save manager defaults')))
   form.addEventListener('submit', event => {
     event.preventDefault()
     act(async () => {
@@ -488,7 +489,28 @@ function defaultsCard (project, overview) {
       edit.projectId = null
     })
   })
-  return el('section', { class: 'ws-card' }, el('h3', {}, 'Agent defaults'), form)
+  return el('section', { class: 'ws-card' }, el('h3', {}, 'Project manager defaults'), form)
+}
+
+function workerDefaultsCard (project, overview) {
+  const { el, act } = ui
+  const clones = overview.repositories.filter(r => r.project_id === project.id)
+  const options = multiWorkerFields(el, { id: `project-worker-${project.id}`, defaults: true, agentName: ui.agentName })
+  options.setAgents(workerAgents(overview, clones), project.settings?.worker ?? {})
+  const form = el('form', { class: 'ws-form' }, options.node,
+    el('p', { class: 'hint' }, 'New tasks, work item implementations, MCP tasks and workflow steps in this project inherit these settings. A task or step can override each one.'),
+    el('div', { class: 'actions' }, el('button', {}, 'Save task defaults')))
+  for (const control of form.querySelectorAll('input, select')) {
+    if (control.name) control.dataset.keep = `project-worker-${project.id}.${control.name}`
+  }
+  form.addEventListener('submit', event => {
+    event.preventDefault()
+    act(async () => {
+      await patch(project.id, { settings: { worker: options.value() } })
+      ui.notice('Task defaults saved')
+    })
+  })
+  return el('section', { class: 'ws-card' }, el('h3', {}, 'Task and workflow defaults'), form)
 }
 
 function sectionTabs () {
@@ -518,6 +540,7 @@ function settingsPage (project, summary, overview) {
       }), color)))),
       el('div', { class: 'ws-field' }, el('label', {}, 'Folder'), el('code', {}, project.folder)),
       el('p', { class: 'hint' }, 'Made from the name, in the working folder of each computer. A renamed project moves new work to the new folder; the old folders stay where they are.')),
+    workerDefaultsCard(project, overview),
     defaultsCard(project, overview),
     el('section', { class: 'ws-card danger' }, el('h3', {}, 'Danger zone'),
       el('div', { class: 'ws-row' },
@@ -561,7 +584,7 @@ export async function render () {
   const shape = {
     overview: [lively, quiet ? summary.manager?.status : summary.manager, overview.tasks.slice(0, 8).map(t => [t.id, t.status, t.pending_approvals]), summary.repositories, summary.projectRepositories, spend.get(project.id)],
     agents: [lively, quiet ? summary.manager?.status : summary.manager, overview.tasks.slice(0, 12).map(t => [t.id, t.status])],
-    settings: [state.section, overview.devices.map(d => [d.id, d.name, d.online, d.revoked_at, d.labels, (d.agents ?? []).map(a => [a.id, a.available, a.models])]),
+    settings: [state.section, project.settings, overview.devices.map(d => [d.id, d.name, d.online, d.revoked_at, d.labels, (d.agents ?? []).map(a => [a.id, a.available, a.models, a.fullAccess, a.skillNames, a.workerSettings])]),
       summary.repositories, summary.projectRepositories, overview.everything.filter(r => !r.project_id).map(r => r.id), overview.requests, summary.manager?.device_id,
       budgets.list.filter(b => b.scope === 'project_total').map(b => [b.id, b.scope_key, b.amount, b.per_step, b.buckets.map(x => [x.bucket, x.used, x.held])]),
       costs.projectId === project.id ? costs.totals.map(t => [t.key, t.attempts, t.usd, t.totalTokens]) : null]

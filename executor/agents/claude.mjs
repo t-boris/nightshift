@@ -36,7 +36,7 @@ const usageOf = result => result?.usage && {
 // How much Claude Code may do without the owner. Its questions reach the owner in every mode.
 const PERMISSIONS = { ask: 'default', auto: 'auto', full: 'bypassPermissions' }
 
-export function createSession ({ cwd, resume, model, permission = 'ask', plugin, hooks }) {
+export function createSession ({ cwd, resume, model, permission = 'ask', plugin, skillNames = [], hooks }) {
   let child
   let session = resume ?? null
   let summary = ''
@@ -84,11 +84,35 @@ export function createSession ({ cwd, resume, model, permission = 'ask', plugin,
       : { behavior: 'deny', message: 'The owner declined this action' })
   }
 
+  const requested = model || process.env.NIGHTSHIFT_CLAUDE_MODEL
+  const mode = PERMISSIONS[permission] ?? 'default'
+
   function message (m) {
     if (m.type === 'control_request' && m.request?.subtype === 'can_use_tool') return decide(m)
     if (m.type === 'system' && m.subtype === 'init') {
       session = m.session_id
-      hooks.started(session, session)
+      const reportedModel = typeof m.model === 'string' && m.model ? m.model : null
+      const reportedPermission = Object.keys(PERMISSIONS).find(key => PERMISSIONS[key] === m.permissionMode) ?? null
+      const initSkills = [
+        ...(Array.isArray(m.skills) ? m.skills : []),
+        ...(Array.isArray(m.slash_commands) ? m.slash_commands : [])
+      ].map(s => typeof s === 'string' ? s : s?.name).filter(Boolean)
+      const confirmedSkills = plugin
+        ? skillNames.filter(name => initSkills.some(id => id === name || id.endsWith(`:${name}`)))
+        : []
+      const skillsObserved = !plugin
+        ? Array.isArray(m.skills)
+        : confirmedSkills.length === skillNames.length && skillNames.length > 0
+      hooks.started(session, session, {
+        model: reportedModel ?? requested ?? null,
+        permission: reportedPermission ?? permission,
+        skills: skillsObserved ? confirmedSkills : (plugin ? skillNames : []),
+        source: {
+          model: reportedModel ? 'agent' : (requested ? 'requested' : 'default'),
+          permission: reportedPermission ? 'agent' : 'requested',
+          skills: skillsObserved ? 'agent' : (plugin ? 'requested' : 'default')
+        }
+      })
     } else if (m.type === 'assistant') {
       for (const part of m.message?.content ?? []) {
         if (part.type === 'text' && part.text?.trim()) {
@@ -137,7 +161,7 @@ export function createSession ({ cwd, resume, model, permission = 'ask', plugin,
         const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !SESSION_VARIABLES.test(name)))
         child = jsonLines(claudeBinary(), [
           '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
-          '--permission-prompt-tool', 'stdio', '--permission-mode', PERMISSIONS[permission] ?? 'default',
+          '--permission-prompt-tool', 'stdio', '--permission-mode', mode,
           // No settings file may pre-approve actions, and no MCP server is inherited.
           '--setting-sources', '', '--strict-mcp-config', '--tools', plugin ? `${TOOLS},Skill` : TOOLS,
           // The skills the owner chose, and only those.
@@ -145,7 +169,7 @@ export function createSession ({ cwd, resume, model, permission = 'ask', plugin,
           ...(resume ? ['--resume', resume] : []),
           // Each message is echoed when the agent takes it up, so that none is left behind.
           '--replay-user-messages',
-          ...(model || process.env.NIGHTSHIFT_CLAUDE_MODEL ? ['--model', model || process.env.NIGHTSHIFT_CLAUDE_MODEL] : [])
+          ...(requested ? ['--model', requested] : [])
         ], { cwd, env, onMessage: message, onExit: reason => finish({ status: 'interrupted', reason }) })
         child.write({ type: 'control_request', request_id: randomUUID(), request: { subtype: 'initialize' } })
         user(prompt)

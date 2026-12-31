@@ -70,10 +70,10 @@ function claudeSkills () {
 const remembered = new Map()
 
 /** The skills offered for one agent: NightShift's own first, then the agent's. Names are unique. */
-export async function skillsOf (agent) {
+export async function skillsOf (agent, { fresh = false } = {}) {
   if (!SKILLED.includes(agent)) return []
   const hit = remembered.get(agent)
-  if (hit && Date.now() - hit.at < FRESH_MS) return hit.list
+  if (!fresh && hit && Date.now() - hit.at < FRESH_MS) return hit.list
   const own = ownSkills()
   let theirs = []
   try {
@@ -94,9 +94,9 @@ export async function skillsOf (agent) {
 export const described = list => list.map(({ name, description, source }) => ({ name, description, source }))
 
 /** The chosen names as skills of this computer, and the names that are not there. */
-export async function chosen (agent, names) {
+export async function chosen (agent, names, options) {
   const wanted = [...new Set(Array.isArray(names) ? names.filter(n => typeof n === 'string' && WORD.test(n)) : [])].slice(0, 30)
-  const known = new Map((await skillsOf(agent)).map(s => [s.name, s]))
+  const known = new Map((await skillsOf(agent, options)).map(s => [s.name, s]))
   return { skills: wanted.filter(n => known.has(n)).map(n => known.get(n)), missing: wanted.filter(n => !known.has(n)) }
 }
 

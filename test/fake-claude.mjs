@@ -76,7 +76,19 @@ createInterface({ input: process.stdin }).on('line', line => {
     const introduced = given.startsWith('You are the concierge') || given.startsWith('You are the manager') || given.startsWith('You are the assistant of a call')
     const text = introduced ? given.split('\n\n').at(-1) : given
 
-    send({ type: 'system', subtype: 'init', session_id: session })
+    const arg = flag => { const i = process.argv.indexOf(flag); return i > 0 ? process.argv[i + 1] : null }
+    const initModel = /\[init-model:(\S+)\](?=\s|$)/.exec(text)?.[1] ?? arg('--model')
+    const initMode = /\[init-mode:(\S+)\](?=\s|$)/.exec(text)?.[1] ?? arg('--permission-mode')
+    const pluginDir = arg('--plugin-dir')
+    const initSkills = pluginDir && existsSync(join(pluginDir, 'skills'))
+      ? readdirSync(join(pluginDir, 'skills')).sort().map(name => `nightshift-skills:${name}`)
+      : []
+    send({
+      type: 'system', subtype: 'init', session_id: session,
+      ...(initModel ? { model: initModel } : {}),
+      ...(initMode ? { permissionMode: initMode } : {}),
+      skills: initSkills
+    })
     // A manager ends its turn at once, as a real one does, and is woken by each request of its workers.
     if (text.startsWith('You are now the manager')) {
       say(`Managing in ${process.cwd()}`)

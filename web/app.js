@@ -10,6 +10,7 @@ import * as outage from './outage.js'
 import * as projects from './projects.js'
 import * as work from './work.js'
 import * as workspace from './workspace.js'
+import { agentInherited, workerAgents, workerFields, launchDetails } from './worker-settings.js'
 import { setupAppearance } from './appearance.js'
 import { icon } from './icons.js'
 
@@ -22,6 +23,8 @@ for (const legacy of ['nightshift.project', 'nightshift.facet', 'nightshift.comp
   localStorage.removeItem(legacy)
 }
 let overview = null
+let taskWorker = null
+let taskWorkerAgent = ''
 let rawOverview = null
 let timer = null
 let pairRequest = null
@@ -95,7 +98,7 @@ function draw (key, data, build) {
     if (!node || !value) continue
     node.value = value
     // Whatever sizes itself to its text does so again.
-    node.dispatchEvent(new Event('input'))
+    node.dispatchEvent(new Event('input', { bubbles: true }))
     if (focused) node.focus()
   }
   // Remembered only after it succeeded, so that a failed redraw is tried again.
@@ -207,6 +210,8 @@ function enterRoute (page, owner) {
   for (const node of document.querySelectorAll('#stage [data-keep]')) node.value = ''
   $('detail').replaceChildren()
   $('task-form').reset()
+  taskWorker = null
+  $('task-worker-settings').replaceChildren()
   $('repository').replaceChildren()
   $('agent').replaceChildren()
   $('task-error').textContent = ''
@@ -499,6 +504,30 @@ function renderAgents () {
     const usable = choices.find(a => !a.blocked)?.id
     $('agent').value = choices.some(a => a.id === current) ? current : usable ?? $('agent').options[0]?.value
     agentNote()
+  })
+  renderTaskWorker()
+}
+
+function renderTaskWorker () {
+  const repo = $('repository').value
+  const clones = clonesOf(repo)
+  const agentId = $('agent').value
+  const projectId = overview.projectRepositories?.find(r => r.id === repo)?.project_id ?? clones[0]?.project_id
+  const defaults = overview.projects.find(p => p.id === projectId)?.settings?.worker ?? {}
+  const inherited = agentInherited(defaults, agentId)
+  const profiles = workerAgents(overview, clones, { device: $('task-computer').value, ids: [agentId] })
+  draw('task-worker', [repo, inherited, profiles, $('task-computer').value, agentId], () => {
+    const draft = panel.get('draft')
+    const switched = Boolean(taskWorkerAgent && agentId !== taskWorkerAgent)
+    const previous = taskWorker?.value() ?? (draft?.agent === agentId ? draft?.settings : undefined)
+    // Switching agent keeps permission, drops the earlier agent's model and skills.
+    const saved = switched
+      ? (previous && Object.hasOwn(previous, 'permission') ? { permission: previous.permission } : {})
+      : (previous ?? {})
+    taskWorkerAgent = agentId
+    taskWorker = workerFields(el, { id: 'task-launch', inherited })
+    taskWorker.setAgents(profiles, saved, inherited)
+    $('task-worker-settings').replaceChildren(taskWorker.node)
   })
 }
 
@@ -842,23 +871,50 @@ function followUpForm (task) {
   const input = el('textarea', { id: 'follow-up-text', rows: 3, required: true, maxlength: 20000,
     'data-keep': `follow-up.${task.id}`,
     placeholder: task.status === 'succeeded' ? 'Ask for a change to this result' : 'Say what to correct' })
-  const choices = agentChoices(task.repository_id)
+  const identity = task.project_repository_id ?? task.repository_id
+  const choices = agentChoices(identity)
   const agent = el('select', { id: 'follow-up-agent' }, choices.map(a =>
     el('option', { value: a.id }, a.blocked ? `${a.name} (blocked)` : a.name)))
   agent.value = task.agent
+  const projectDefaults = overview.projects.find(p => p.id === task.project_id)?.settings?.worker ?? {}
+  const inheritedFor = selectedAgent => selectedAgent === task.agent
+    ? agentInherited(task.worker_settings, task.agent)
+    : {
+        ...agentInherited(projectDefaults, selectedAgent),
+        ...(task.worker_settings?.permission ? { permission: task.worker_settings.permission } : {})
+      }
+  const followWorker = workerFields(el, { id: `follow-up-launch-${task.id}`, inherited: inheritedFor(agent.value) })
+  const syncFollowWorker = (resetValues = false) => {
+    const nextAgent = choices.length > 1 ? agent.value : task.agent
+    const profiles = workerAgents(overview, clonesOf(identity), {
+      device: task.routing === 'any' ? '' : task.computer?.id ?? '',
+      ids: [nextAgent]
+    })
+    followWorker.setAgents(profiles, resetValues ? {} : followWorker.value(), inheritedFor(nextAgent))
+  }
+  syncFollowWorker(true)
+  agent.addEventListener('change', () => syncFollowWorker(true))
+  const settingsPanel = el('details', { class: 'follow-up-settings' },
+    el('summary', {}, 'Agent settings (optional)'), followWorker.node)
   const form = el('form', { id: 'follow-up', 'data-task': task.id },
     el('label', {}, 'Follow-up on the same branch', input),
     choices.length > 1 && el('label', {}, 'Agent', agent),
+    settingsPanel,
     el('button', {}, 'Continue task'))
   let key = null
   form.addEventListener('submit', event => {
     event.preventDefault()
     key ??= crypto.randomUUID()
+    const chosenSettings = followWorker.value()
     act(async () => {
       await api(`/api/tasks/${task.id}/follow-ups`,
         {
           method: 'POST',
-          body: { instruction: input.value.trim(), ...(choices.length > 1 ? { agent: agent.value } : {}) },
+          body: {
+            instruction: input.value.trim(),
+            ...(choices.length > 1 ? { agent: agent.value } : {}),
+            ...(Object.keys(chosenSettings).length ? { settings: chosenSettings } : {})
+          },
           headers: { 'Idempotency-Key': key }
         })
       input.value = ''
@@ -890,6 +946,7 @@ function historyView (task) {
         return el('details', { open },
           el('summary', {}, `Attempt ${generation}, ${agentName(attempt.agent)}: ${attempt.result?.status ?? attempt.state}` +
             (test ? ` · check exited ${test.exitCode}` : '')),
+          launchDetails(el, attempt.launch),
           el('p', {}, el('small', {}, used
             ? `Tokens: ${used.totalTokens?.toLocaleString()} (input ${used.input ?? '?'}, cached ${used.cacheRead ?? '?'}, output ${used.output ?? '?'})`
             : 'Tokens: not reported')),
@@ -1049,7 +1106,7 @@ $('open-account').addEventListener('click', () => open(view === 'account' ? 'wor
 const draftFields = ['repository', 'task-computer', 'task-labels', 'agent', 'instruction', 'investigate', 'test-command', 'base-ref', 'priority']
 function saveDraft () {
   const fields = Object.fromEntries(draftFields.map(id => [id, id === 'investigate' ? $(id).checked : $(id).value]))
-  panel.put('draft', fields)
+  panel.put('draft', { ...fields, settings: taskWorker?.value() })
 }
 
 function restoreDraft () {
@@ -1111,6 +1168,7 @@ $('task-form').addEventListener('submit', async event => {
     agent: $('agent').value,
     priority: $('priority').value,
     routing: routingInput($('task-computer').value, $('task-labels').value),
+    settings: taskWorker?.value(),
     ...($('investigate').checked ? { mode: 'investigate', testCommand: null } : {})
   }
   const signature = JSON.stringify(body)
@@ -1123,7 +1181,11 @@ $('task-form').addEventListener('submit', async event => {
     clearPendingRequest(owner, signature, key)
     if (JSON.stringify(scope.get('draft')) === saved) {
       scope.put('draft', null)
-      if (scope === panel) $('instruction').value = ''
+      if (scope === panel) {
+        $('instruction').value = ''
+        taskWorker = null
+        taskWorkerAgent = ''
+      }
     }
     if (scope === panel && !loading) select(task.id)
   } catch (error) {
@@ -1167,7 +1229,7 @@ computers.setup({ ...helpers, agentName })
 inbox.setup(helpers)
 
 $('repository').addEventListener('change', renderAgents)
-$('agent').addEventListener('change', agentNote)
+$('agent').addEventListener('change', () => { agentNote(); renderTaskWorker() })
 
 $('status-agents').addEventListener('click', () => open('work'))
 $('gallery-link').hidden = !['localhost', '127.0.0.1'].includes(location.hostname)
