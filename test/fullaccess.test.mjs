@@ -56,7 +56,10 @@ async function modes (key, extra = {}) {
 }
 
 test('with nothing said, every agent works with full access', async () => {
-  await until(async () => (await claude())?.available, 'Claude Code offered', 30000)
+  await until(async () => {
+    const d = (await service.overview()).devices[0]
+    return d?.concierge && d.agents?.find(a => a.id === 'claude')?.available
+  }, 'Claude Code and concierge offered', 30000)
   assert.equal((await claude()).fullAccess, true, 'allowed unless the computer forbids it')
   assert.deepEqual(await modes('default'), { task: 'bypassPermissions', concierge: 'bypassPermissions' })
 })
