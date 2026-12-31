@@ -1684,3 +1684,11 @@ PR #87 merged at `10c730b`. MarkView records F87 as Done with all four acceptanc
 - When the simulated reset passed, the existing task resumed once on its plan. A separate API attempt had a measured cost and contributed nothing to the subscription's allocation. A Claude fixture reported a limit with an unknown reset time.
 - Node 22 passed 46 targeted and regression tests. Additional checks on the integrated F87 revision covered plan limits and output privacy. The MarkView browser exercised payment assignment and limit clearing in the preview. Logs are under `~/nightshift-p2-stage1/evidence/F83/`.
 - REQ-001 criteria 1–4 are checked. Criterion 5 stays open for real, authenticated provider signals. This verification called no inference provider.
+
+### P2.11 · F05 · Project membership
+
+- A one-use invitation joins an existing account or creates a new one. Members can invite another person, and concurrent attempts consume a link only once. The GitHub sign-in paths used a local OAuth fixture.
+- Two owners attached clones of the same Git repository. A member started work through the logical repository on their own computer. The owner saw the result under the member's name. Work items, workflows, calls and per-member cost totals are visible within the shared project.
+- The MarkView browser created a link, registered the invitee and opened the granted project. The second project stayed out of the list and its direct address returned Not found.
+- Node 22 passed 58 targeted and integrated checks. Evidence is saved under `~/nightshift-p2-stage1/evidence/F05/`.
+- REQ-001 is checked for the staged membership scenario. Shared mutations and device boundaries continue under F06, member removal voting under F07 and lending under F23. Named teams and overlapping grants remain in the Later scope.
