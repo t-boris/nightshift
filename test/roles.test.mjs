@@ -1,7 +1,8 @@
 import test, { after, before } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { mkdirSync, readFileSync, realpathSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { dirname } from 'node:path'
 import { join } from 'node:path'
 import { createDatabase, Executor, fixtureRepository, root, Service, until } from './helpers.mjs'
 import { createBrowser } from './dom-harness.mjs'
@@ -697,5 +698,358 @@ test('S4, S5, S6, S7: empty role skills keep project defaults, constructor step 
   } finally {
     await executor.cli('repo', 'remove', anthropicOnlyRepo.directory).catch(() => {})
     anthropicOnlyRepo.remove()
+  }
+})
+
+// ---- Separate security review of F115 (step 19): S1–S6, export disclosure and the private prompt channel ----
+
+const talkTo = (body, status) => call('computers/' + device + '/concierge', 'POST', body, status)
+const turns = (id, count) => until(async () => {
+  const t = await service.task(id)
+  return t.attempts.length === count && !['assigned', 'running', 'waiting'].includes(t.status) && t
+}, `turn ${count} of ${id}`)
+
+test('Sec S1: the mode a form shows as inherited is the mode the agent is started with', async () => {
+  await call(`projects/${project}`, 'PATCH', { settings: { worker: { permission: 'ask' } } }, 200)
+  const role = await custom('Full by role', { permission: 'full' })
+  const wf = await call('workflows', 'POST', { name: 'Inherited mode flow', definition: { steps: [
+    { id: 'plan', kind: 'agent', role: 'plan', roleId: role.id, agents: ['claude', 'codex'], instruction: '[plan] inherited mode' }
+  ] } })
+  const copy = await call('workflows/' + wf.id + '/copy', 'POST', { projectId: project }, 200)
+  const browser = createBrowser({ baseUrl: service.url })
+  try {
+    const win = await browser.openWindow({ url: '/#/projects/' + project + '/tasks', cookie: service.cookie })
+    await win.waitFor("return document.querySelectorAll('#task-worker-settings select[name=roleId] option').length >= 10", 'roles offered')
+    await win.eval("const a = document.getElementById('agent'); a.value = 'claude'; a.dispatchEvent(new Event('change', { bubbles: true }))")
+    await win.waitFor("return document.querySelectorAll('#task-worker-settings select[name=roleId] option').length >= 10", 'roles reloaded')
+    const shown = await win.eval(`
+      const f = n => document.querySelector('#task-worker-settings [name=' + n + ']')
+      const before = f('workerPermission').options[0].textContent
+      f('roleId').value = arg; f('roleId').dispatchEvent(new Event('change', { bubbles: true }))
+      return { before, value: f('workerPermission').value, label: f('workerPermission').options[0].textContent }
+    `, role.id)
+    assert.deepEqual(shown, { before: 'Inherit · Ask', value: '', label: 'Inherit · Full access' })
+    const inherited = await completed(await taskFor('mode', undefined, { roleId: role.id }))
+    assert.equal(inherited.attempts[0].launch.permission, 'full', 'the launch equals the label shown for Inherit')
+    assert.match(inherited.attempts[0].result.summary, /bypassPermissions/)
+    const explicit = await completed(await taskFor('mode', { permission: 'ask' }, { roleId: role.id }))
+    assert.equal(explicit.attempts[0].launch.permission, 'ask')
+    assert.match(explicit.attempts[0].result.summary, /Permission mode: default/)
+
+    const editor = await browser.openWindow({ url: `/#/projects/${project}/flows/workflow/${copy.id}`, cookie: service.cookie })
+    await editor.waitFor("return !!Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === 'Edit')", 'edit workflow button')
+    await editor.eval("Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === 'Edit').click()")
+    await editor.waitFor("return !!document.querySelector('.graph g.pick')", 'editable graph step')
+    await editor.eval("document.querySelector('.graph g.pick').dispatchEvent(new Event('click', { bubbles: true }))")
+    await editor.waitFor("return document.querySelectorAll('.editor select[name=roleId] option').length >= 10", 'step role options loaded')
+    await editor.waitFor("return document.querySelector('.editor form [name=workerPermission]').options[0].textContent !== 'Inherit · Ask'", 'role defaults applied to the step form')
+    assert.equal(await editor.eval("return document.querySelector('.editor form [name=workerPermission]').options[0].textContent"), 'Inherit · Full access')
+    const ended = await runEnded((await start(copy, 'Inherited mode run')).id)
+    assert.equal(ended.status, 'succeeded', ended.reason)
+    assert.equal(ended.steps[0].launch.permission, 'full', 'a step with several agents starts with the mode its form shows')
+  } finally {
+    await browser.close()
+    await call(`projects/${project}`, 'PATCH', { settings: { worker: {} } }, 200)
+  }
+})
+
+test('Sec S2: a continued conversation obeys a newly requested mode in both directions and keeps the local veto', async () => {
+  const role = await custom('Full desk S2', { permission: 'full' })
+  for (const launch of [{ roleId: role.id }, { permission: 'full' }]) {
+    const id = (await talkTo({ agent: 'claude', fresh: true, text: 'mode', ...launch })).id
+    const first = await turns(id, 1)
+    assert.equal(first.attempts[0].launch.permission, 'full')
+    await talkTo({ task: id, text: 'mode', permission: 'ask' })
+    const second = await turns(id, 2)
+    assert.equal(second.attempts[1].launch.permission, 'ask', 'Full to Ask is honoured')
+    assert.match(second.attempts[1].result.summary, /Permission mode: default/)
+    assert.equal(second.role.version, first.role.version)
+    await talkTo({ task: id, text: 'mode', permission: 'full' })
+    const third = await turns(id, 3)
+    assert.equal(third.attempts[2].launch.permission, 'full', 'Ask to Full is honoured where the computer allows it')
+    await call(`computers/${device}/agents/${id}`, 'DELETE', undefined, 200)
+  }
+  // A veto set on the computer after the launch wins over a later request for full access.
+  const id = (await talkTo({ agent: 'claude', fresh: true, text: 'mode', roleId: role.id, permission: 'ask' })).id
+  await turns(id, 1)
+  assert.equal((await executor.cli('concierge', 'full-access', 'claude', 'off')).code, 0)
+  try {
+    await until(async () => (await service.overview()).devices[0].agents.find(a => a.id === 'claude').fullAccess === false, 'local veto')
+    await talkTo({ task: id, text: 'mode', permission: 'full' })
+    const held = await waiting(id, /full access/i)
+    assert.equal(held.attempts.length, 1, 'no turn starts with full access after the veto')
+    await call('tasks/' + id + '/cancel', 'POST', {}, 200)
+  } finally {
+    assert.equal((await executor.cli('concierge', 'full-access', 'claude', 'on')).code, 0)
+    await until(async () => (await service.overview()).devices[0].agents.find(a => a.id === 'claude').fullAccess === true, 'fullAccess restored')
+  }
+})
+
+test('Sec S3: every command to a project manager checks the services its project folders permit', async () => {
+  const only = fixtureRepository()
+  const path = realpathSync(only.directory)
+  let mgr
+  try {
+    assert.equal((await executor.cli('repo', 'add', only.directory, '--allow', 'anthropic')).code, 0)
+    const found = await until(async () => (await service.overview()).repositories.find(r => r.path === path), 'anthropic-only repository')
+    const restricted = (await call('projects', 'POST', { name: 'Anthropic manager' })).id
+    await call(`repositories/${found.id}/project`, 'PUT', { projectId: restricted }, 200)
+    mgr = (await talkTo({ agent: 'claude', fresh: true, manager: { project: restricted } })).id
+    await turns(mgr, 1)
+    const sentBefore = logs().length
+
+    // Continuing with another agent is refused before anything is queued.
+    const switched = await raw('computers/' + device + '/concierge', 'POST', { task: mgr, agent: 'codex', text: 'hello' })
+    assert.equal(switched.status, 400, JSON.stringify(switched.body))
+    assert.match(switched.body.error, /does not permit/)
+    assert.equal((await service.task(mgr)).attempts.length, 1)
+
+    // A policy that changes while the message is queued stops the dispatch: no prompt reaches the agent.
+    await executor.stop()
+    await talkTo({ task: mgr, text: 'hello again' })
+    assert.equal((await executor.cli('repo', 'allow', only.directory, 'openai')).code, 0)
+    executor.start()
+    const held = await waiting(mgr, /does not permit/)
+    assert.equal(held.attempts.length, 1, 'no attempt is created for the queued manager message')
+    assert.equal(logs().length, sentBefore, 'the agent received nothing')
+
+    // With the policy as it is now, a new message is refused at once as well.
+    await call('tasks/' + mgr + '/cancel', 'POST', {}, 200)
+    await completed(mgr)
+    const refused = await raw('computers/' + device + '/concierge', 'POST', { task: mgr, text: 'once more' })
+    assert.equal(refused.status, 400, JSON.stringify(refused.body))
+    assert.match(refused.body.error, /does not permit/)
+  } finally {
+    if (mgr) await call(`computers/${device}/agents/${mgr}`, 'DELETE', undefined, 200).catch(() => {})
+    await executor.cli('repo', 'remove', only.directory).catch(() => {})
+    only.remove()
+    await until(async () => (await service.overview()).devices[0]?.online, 'executor online')
+  }
+})
+
+test('Sec S4: the conversation card shows the mode the agent really works in', async () => {
+  const pool = service.app.pool
+  const { rows: [{ concierge_settings: saved }] } = await pool.query('SELECT concierge_settings FROM device WHERE id = $1', [device])
+  const card = async id => (await service.overview()).conversations.find(c => c.id === id)
+  try {
+    for (const [preferred, byRole] of [['ask', 'full'], ['full', 'ask']]) {
+      await pool.query('UPDATE device SET concierge_settings = $2 WHERE id = $1',
+        [device, JSON.stringify({ ...saved, modes: { ...saved.modes, claude: preferred } })])
+      const role = await custom(`Desk ${byRole} S4`, { permission: byRole })
+      const id = (await talkTo({ agent: 'claude', fresh: true, text: 'mode', roleId: role.id })).id
+      const done = await turns(id, 1)
+      assert.equal(done.attempts[0].launch.permission, byRole)
+      assert.equal((await card(id)).works_as, byRole, `computer prefers ${preferred}, the role asks for ${byRole}`)
+      await call(`computers/${device}/agents/${id}`, 'DELETE', undefined, 200)
+    }
+  } finally {
+    await pool.query('UPDATE device SET concierge_settings = $2 WHERE id = $1', [device, JSON.stringify(saved)])
+  }
+})
+
+test('Sec S5: a review passes only with exactly one verdict line', async () => {
+  for (const [text, expected] of [
+    ['Needs work.\nVERDICT: changes\nFine after all.\nVERDICT: approve', undefined],
+    ['VERDICT: approve\nBut look again.\nVERDICT: changes', undefined],
+    ['VERDICT: approve\nIt adds now.\nVERDICT: approve', undefined],
+    ['**VERDICT: approve**\n`VERDICT: approve`', undefined],
+    ['Nothing decided.', undefined],
+    ['', undefined],
+    ['VERDICT: approve\n\nNotes after the decision stay allowed.', 'approve'],
+    ['Looks wrong.\nVERDICT: changes\nSee the failing test above.', 'changes']
+  ]) assert.equal(workflows.parseVerdict(text), expected, JSON.stringify(text))
+
+  for (const [marker, reason] of [['[review-conflict]', /more than one verdict/i], ['[review-dup]', /more than one verdict/i]]) {
+    const wf = await call('workflows', 'POST', { name: 'Verdict ' + marker, definition: { steps: [
+      { id: 'implement', kind: 'agent', role: 'implement', agents: ['codex'], instruction: 'amend verdict', command: 'true' },
+      { id: 'review', kind: 'agent', role: 'review', agents: ['claude'], instruction: marker + ' decide', after: ['implement'] },
+      { id: 'ship', kind: 'check', command: 'true', after: ['review'] }
+    ] } })
+    const ended = await runEnded((await start(wf, 'Verdict item ' + marker)).id)
+    assert.equal(ended.status, 'failed', JSON.stringify(ended.steps.map(s => [s.step_id, s.status])))
+    const review = ended.steps.find(s => s.step_id === 'review')
+    assert.equal(review.status, 'failed')
+    assert.match(review.output, reason)
+    assert.ok(!ended.steps.some(s => s.step_id === 'ship' && ['active', 'passed'].includes(s.status)), 'the step after the review never starts')
+  }
+})
+
+test('Sec S6: the read-only rules shown for a role are the ones sent for each way it runs', async () => {
+  const role = await custom('Shown rules role', { permission: 'ask' })
+  const starter = await find('Reviewer')
+  for (const shown of [role, starter, await find('Project manager'), await find('Tester')]) {
+    assert.doesNotMatch(shown.fixed, /VERDICT|ANSWER \[#id\]/, `${shown.name}: the always-included block holds only what every launch gets`)
+    assert.match(shown.fixedWhen.manager, /ANSWER.*ACCEPT.*DECLINE.*ESCALATE/s)
+    assert.match(shown.fixedWhen.reviewer, /VERDICT: approve.*VERDICT: changes/)
+  }
+  // As a worker: exactly the always-included block, also for the starter Reviewer.
+  for (const used of [role, starter]) {
+    const before = logs().length
+    await completed(await taskFor('mode', { permission: 'ask' }, { roleId: used.id }))
+    assert.equal(logs().slice(before).at(-1).system, [used.prompt, used.fixed].join('\n\n'))
+  }
+  // As a review step and as a manager: the block shown for that way of running is appended, for a custom role too.
+  const wf = await call('workflows', 'POST', { name: 'Shown rules flow', definition: { steps: [
+    { id: 'plan', kind: 'agent', role: 'plan', roleId: starter.id, agents: ['claude'], instruction: '[plan] shown rules' },
+    { id: 'implement', kind: 'agent', role: 'implement', agents: ['codex'], instruction: 'amend shown rules', command: 'true', after: ['plan'] },
+    { id: 'review', kind: 'agent', role: 'review', roleId: role.id, agents: ['claude'], instruction: '[review] shown rules', after: ['implement'] }
+  ] } })
+  const before = logs().length
+  const ended = await runEnded((await start(wf, 'Shown rules item')).id)
+  assert.equal(ended.status, 'succeeded', ended.reason)
+  const sent = logs().slice(before).filter(l => l.system)
+  assert.equal(sent.find(l => l.given.includes('[plan]')).system, [starter.prompt, starter.fixed].join('\n\n'), 'a starter Reviewer on a plan step gets no verdict line')
+  assert.equal(sent.find(l => l.given.includes('[review]')).system, [role.prompt, role.fixed + '\n' + role.fixedWhen.reviewer].join('\n\n'))
+  const beforeManager = logs().length
+  const mgr = (await talkTo({ agent: 'claude', fresh: true, manager: { project }, roleId: role.id })).id
+  await turns(mgr, 1)
+  assert.equal(logs().slice(beforeManager).at(-1).system, [role.prompt, role.fixed + '\n' + role.fixedWhen.manager].join('\n\n'))
+  await call(`computers/${device}/agents/${mgr}`, 'DELETE', undefined, 200)
+
+  const browser = createBrowser({ baseUrl: service.url })
+  try {
+    const win = await browser.openWindow({ url: '/#/account', cookie: service.cookie })
+    await win.waitFor("return document.querySelectorAll('.role-list button').length >= 9", 'personal roles')
+    await win.eval("Array.from(document.querySelectorAll('.role-list button')).find(b => b.textContent.startsWith(arg)).click()", role.name)
+    await win.waitFor("return document.querySelector('.role-editor input').value === arg", 'custom role opened', 10000, role.name)
+    const view = await win.eval(`return {
+      always: document.querySelector('.role-fixed .role-fixed-always').textContent,
+      manager: document.querySelector('.role-fixed [data-when=manager]').textContent,
+      reviewer: document.querySelector('.role-fixed [data-when=reviewer]').textContent
+    }`)
+    assert.equal(view.always, role.fixed)
+    assert.ok(view.manager.includes(role.fixedWhen.manager) && /project manager/i.test(view.manager))
+    assert.ok(view.reviewer.includes(role.fixedWhen.reviewer) && /review step/i.test(view.reviewer))
+  } finally { await browser.close() }
+})
+
+test('Sec privacy: an export names the role texts it will contain before anything is saved', async () => {
+  const secret = await custom('Personal export role', { permission: 'ask' })
+  const wf = await call('workflows', 'POST', { name: 'Export disclosure', definition: { steps: [
+    { id: 'plan', kind: 'agent', role: 'plan', roleId: secret.id, agents: ['claude'], instruction: '[plan] export' }
+  ] } })
+  const copy = await call('workflows/' + wf.id + '/copy', 'POST', { projectId: project }, 200)
+  const browser = createBrowser({ baseUrl: service.url })
+  try {
+    const win = await browser.openWindow({ url: `/#/projects/${project}/flows/workflow/${copy.id}`, cookie: service.cookie })
+    const press = text => win.eval("Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === arg).click()", text)
+    await win.waitFor("return !!Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === 'Export')", 'export button')
+    await press('Export')
+    await win.waitFor("return !!document.querySelector('.export-preview')", 'export disclosure')
+    const text = await win.eval("return document.querySelector('.export-preview').textContent")
+    assert.match(text, /Personal export role/)
+    assert.match(text, /personal/i)
+    assert.match(text, /full text/i)
+    assert.ok(await win.eval("return !!document.querySelector('.export-preview .confirm-export') && document.activeElement === document.querySelector('.export-preview h3')"))
+    await press('Cancel')
+    await win.waitFor("return !document.querySelector('.export-preview')", 'disclosure closed')
+  } finally { await browser.close() }
+})
+
+test('Sec privacy: Claude Code receives the role text in a private file that is removed on every way out', async () => {
+  const role = await custom('PRIVATE_ROLE_TEXT_MARKER', { permission: 'ask' })
+  const check = sent => {
+    assert.equal(sent.argvPrompt, false, 'the role text is not on the command line')
+    assert.ok(sent.system.startsWith(role.prompt))
+    assert.equal(sent.systemFileMode, 0o600)
+    assert.ok(!existsSync(sent.systemFile), 'the prompt file is removed')
+    assert.ok(!existsSync(dirname(sent.systemFile)), 'its folder is removed')
+    return sent
+  }
+  // A completed turn, and the resumed one after it.
+  let before = logs().length
+  const id = await taskFor('mode', undefined, { roleId: role.id })
+  assert.equal((await completed(id)).status, 'succeeded')
+  check(logs().slice(before).at(-1))
+  before = logs().length
+  await call('tasks/' + id + '/follow-ups', 'POST', { instruction: 'mode' })
+  await turns(id, 2)
+  assert.ok(check(logs().slice(before).at(-1)).resume)
+  // A session that ends in an error.
+  before = logs().length
+  assert.equal((await completed(await taskFor('break session', undefined, { roleId: role.id }))).status, 'failed')
+  check(logs().slice(before).at(-1))
+  // A session the owner stops.
+  before = logs().length
+  const slow = await taskFor('slow private', undefined, { roleId: role.id })
+  const live = await until(async () => logs().slice(before).at(-1), 'slow session started')
+  assert.equal(statSync(dirname(live.systemFile)).mode & 0o777, 0o700)
+  assert.ok(existsSync(live.systemFile), 'the file exists while the agent runs')
+  await call('tasks/' + slow + '/cancel', 'POST', {}, 200)
+  await completed(slow)
+  await until(async () => !existsSync(dirname(live.systemFile)), 'prompt file removed after the stop')
+  check(live)
+})
+
+test('Sec import: a file can bring only a name, a prompt and checked settings, and a refused import leaves nothing', async () => {
+  const source = await custom('Importable role', { permission: 'full' })
+  const wf = await call('workflows', 'POST', { name: 'Import hardening', definition: { steps: [
+    { id: 'plan', kind: 'agent', role: 'plan', roleId: source.id, agents: ['claude'], instruction: 'mode' },
+    { id: 'again', kind: 'agent', role: 'plan', roleId: source.id, agents: ['claude'], instruction: 'mode', after: ['plan'] }
+  ] } })
+  const doc = await call('workflows/' + wf.id + '/export')
+  assert.equal(doc.roles.length, 1, 'two steps share one exported role')
+  const target = (await call('projects', 'POST', { name: 'Import hardening target' })).id
+  const counts = async () => {
+    const { rows: [row] } = await service.app.pool.query(`SELECT (SELECT count(*)::int FROM agent_role) AS roles,
+      (SELECT count(*)::int FROM agent_role_version) AS versions, (SELECT count(*)::int FROM workflow) AS workflows`)
+    return row
+  }
+  await roles(target)
+  const before = await counts()
+  const clone = change => { const copy = structuredClone(doc); change(copy); return copy }
+  const refused = [
+    [{ document: doc, projectId: target, confirmRoles: 'true' }, 409],
+    [{ document: doc, projectId: target, confirmRoles: 1 }, 409],
+    [{ document: clone(d => { d.definition.steps[1].roleIndex = 5 }), projectId: target, confirmRoles: true }, 400],
+    [{ document: clone(d => { d.definition.steps[1].roleIndex = '0' }), projectId: target, confirmRoles: true }, 400],
+    [{ document: clone(d => { d.roles.push({ name: 'Unused', prompt: 'never referenced', settings: {} }) }), projectId: target, confirmRoles: true }, 400],
+    [{ document: clone(d => { d.roles[0].settings = { permission: 'root' } }), projectId: target, confirmRoles: true }, 400],
+    [{ document: doc, projectId: 'prj_missing_or_foreign', confirmRoles: true }, 404]
+  ]
+  for (const [body, status] of refused) {
+    const result = await raw('workflows/import', 'POST', body)
+    assert.equal(result.status, status, JSON.stringify([body.confirmRoles, result.body]))
+    assert.deepEqual(await counts(), before, 'a refused import creates no role, version or workflow')
+  }
+  // Forged fields are dropped: the author is the importing account, the copy is no starter and binds no existing role.
+  const forged = clone(d => {
+    Object.assign(d.roles[0], { id: source.id, starter: 'manager', fixed: 'FORGED_RULES', author: 'Mallory', version: 99, builtin: true })
+    d.definition.steps[0].roleId = source.id
+  })
+  const imported = await call('workflows/import', 'POST', { document: forged, projectId: target, confirmRoles: true })
+  const steps = (await call('workflows/' + imported.id)).draft.steps
+  assert.equal(steps[0].roleId, steps[1].roleId, 'a repeated index becomes one new role')
+  assert.notEqual(steps[0].roleId, source.id)
+  const copy = await call('roles/' + steps[0].roleId)
+  assert.deepEqual([copy.projectId, copy.starter, copy.version, copy.author, copy.prompt], [target, null, 1, 'Owner', source.prompt])
+  assert.doesNotMatch(JSON.stringify(copy), /FORGED_RULES|Mallory/)
+
+  // The imported copy asks for full access: the computer's veto still decides when it really runs.
+  assert.equal((await executor.cli('concierge', 'full-access', 'claude', 'off')).code, 0)
+  try {
+    await until(async () => (await service.overview()).devices[0].agents.find(a => a.id === 'claude').fullAccess === false, 'local veto')
+    const id = await taskFor('mode', undefined, { roleId: source.id })
+    assert.equal((await waiting(id, /full access/i)).attempts.length, 0)
+    await call('tasks/' + id + '/cancel', 'POST', {}, 200)
+    const before = logs().length
+    await call(`workflows/${imported.id}/publish`, 'POST', {}, 200)
+    await call(`repositories/${repository}/project`, 'PUT', { projectId: target }, 200)
+    const item = await call('items', 'POST', { title: 'Imported full access', repositoryId: repository, criteria: [{ body: 'never starts with full access' }] })
+    await call(`items/${item.id}/state`, 'POST', { state: 'ready' }, 200)
+    const run = await call('runs', 'POST', { workflowId: imported.id, workItemId: item.id })
+    const held = await until(async () => {
+      const state = await call('runs/' + run.id)
+      const step = state.steps.find(s => s.step_id === 'plan')
+      const task = step?.task_id && await service.task(step.task_id)
+      return task?.status === 'waiting' && /full access/i.test(task.status_reason ?? '') && task
+    }, 'imported step waits for full access')
+    assert.equal(held.attempts.length, 0)
+    assert.equal(logs().length, before, 'no agent was started by the imported workflow')
+    await call(`runs/${run.id}/stop`, 'POST', {}, 200)
+  } finally {
+    await call(`repositories/${repository}/project`, 'PUT', { projectId: project }, 200)
+    assert.equal((await executor.cli('concierge', 'full-access', 'claude', 'on')).code, 0)
+    await until(async () => (await service.overview()).devices[0].agents.find(a => a.id === 'claude').fullAccess === true, 'fullAccess restored')
   }
 })

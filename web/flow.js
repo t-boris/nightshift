@@ -13,9 +13,10 @@ let editing = null
 let armed = { id: null, at: 0 }
 // A v2 workflow file carrying step settings waits for the owner's confirmation before import.
 let pendingImport = null
+let pendingExport = null
 
 export function setup (helpers) { ui = helpers }
-export function reset () { editMode = null; editing = null; armed = { id: null, at: 0 }; pendingImport = null }
+export function reset () { editMode = null; editing = null; armed = { id: null, at: 0 }; pendingImport = null; pendingExport = null }
 
 const newKey = () => crypto.randomUUID()
 const send = (path, body = {}, method = 'POST', key) => ui.api(path,
@@ -238,14 +239,50 @@ function stepEditor (workflow, step) {
     }, 'Remove step'))
 }
 
-/** The file of a workflow, saved by the browser so it can be sent to someone. */
-async function download (workflow) {
-  const file = await ui.api(`/api/workflows/${workflow.id}/export`)
+/** Hand the exported file to the browser to save. */
+function save (workflow, file) {
   const link = document.createElement('a')
   link.href = URL.createObjectURL(new Blob([`${JSON.stringify(file, null, 2)}\n`], { type: 'application/json' }))
   link.download = `${workflow.name.replace(/[^\w.-]+/g, '-').slice(0, 60) || 'workflow'}.nightshift-workflow.json`
   link.click()
   setTimeout(() => URL.revokeObjectURL(link.href), 10000)
+}
+
+/**
+ * The file of a workflow, saved by the browser so it can be sent to someone. A file that carries the full text of
+ * roles is shown first: which roles, and which of them are personal, so nothing private leaves unnoticed.
+ */
+async function download (workflow) {
+  const file = await ui.api(`/api/workflows/${workflow.id}/export`)
+  if (!Array.isArray(file.roles) || !file.roles.length) return save(workflow, file)
+  const personal = new Set((await ui.api('/api/roles')).roles.map(role => role.id))
+  const steps = workflow.draft?.steps ?? []
+  const roles = file.roles.map((role, index) => ({
+    name: role.name,
+    personal: file.definition.steps.some(step => step.roleIndex === index && personal.has(steps.find(own => own.id === step.id)?.roleId)),
+    full: role.settings?.permission === 'full'
+  }))
+  pendingExport = { id: workflow.id, file, roles }
+  ui.refresh()
+}
+
+/** What an export will contain, with the choice to save it or not. */
+function exportPreview (workflow) {
+  const { el } = ui
+  if (pendingExport?.id !== workflow.id) return null
+  const close = () => { pendingExport = null; ui.refresh() }
+  const section = el('section', { class: 'import-preview export-preview', role: 'region', 'aria-label': 'Review roles before exporting' },
+    el('h3', { tabindex: '-1' }, `Review before exporting: ${workflow.name}`),
+    el('p', {}, 'The file will contain the full text and default settings of these roles. Anyone you send it to can read them.'),
+    el('ul', {}, pendingExport.roles.map(role => el('li', {},
+      ...[el('strong', {}, role.name), role.personal && ' ', role.personal && el('span', { class: 'badge waiting' }, 'Personal role'),
+        role.full && ' ', role.full && el('span', { class: 'badge failed' }, 'Full access')].filter(Boolean)))),
+    el('p', { class: 'hint' }, 'Role history and local identifiers are not included.'),
+    el('div', { class: 'actions' },
+      el('button', { type: 'button', class: 'confirm-export', onclick: () => { save(workflow, pendingExport.file); close() } }, 'Download file'),
+      el('button', { type: 'button', class: 'plain cancel-export', onclick: close }, 'Cancel')))
+  queueMicrotask(() => { if (section.isConnected && !section.contains(document.activeElement)) section.querySelector('h3').focus() })
+  return section
 }
 
 /** The controls of the workflow itself: edit it, publish it, take it out of use, save it as a file, delete it. */
@@ -346,6 +383,7 @@ function workflowView (workflow, { items, inProject, projects }) {
     .filter(entry => entry.items.length > 0)
   return [
     workflowHead(workflow),
+    exportPreview(workflow),
     inProject && differenceNote(workflow),
     on && el('div', { class: 'ws-field' }, el('label', {}, 'Name'), rename),
     workflow.problems.length > 0 && el('ul', { class: 'error' }, workflow.problems.map(p => el('li', {}, p.message))),
@@ -512,7 +550,7 @@ export async function renderFlows ({ kind, id, detail }) {
       }),
       importer(inProject ? overview.project : null)].filter(Boolean))
   })
-  draw('flow-detail', [detail, editMode, editing, armed.id, inProject, overview.projects.map(p => p.id), selected.workflow && items.map(i => [i.id, i.state])], () => {
+  draw('flow-detail', [detail, editMode, editing, armed.id, pendingExport, inProject, overview.projects.map(p => p.id), selected.workflow && items.map(i => [i.id, i.state])], () => {
     $('flow-detail').replaceChildren(...(!detail ? [el('p', { class: 'hint' }, inProject ? 'Select a run, or a workflow of the project.' : 'Select a workflow.')]
       : selected.run ? runView(detail) : workflowView(detail, { items, inProject, projects: overview.projects })))
   })

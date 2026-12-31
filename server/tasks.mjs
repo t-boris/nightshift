@@ -663,6 +663,7 @@ export async function overview (pool, accountId) {
                   t.data->'manager'->>'project' AS manager_project, t.data->'call'->>'title' AS call_title,
                   (SELECT p.name FROM project p WHERE p.id = t.data->'manager'->>'project') AS manager_project_name,
                   a.created_at AS started_at, a.finished_at, a.result->>'summary' AS result,
+                  a.launch->>'permission' AS launched_as,
                   (SELECT count(*)::int FROM event e WHERE e.device_id = a.device_id AND e.attempt_id = a.id
                      AND e.kind = 'progress' AND e.seq <= d.events_through) AS steps,
                   (SELECT coalesce(jsonb_agg(l.text ORDER BY l.seq), '[]'::jsonb) FROM (
@@ -706,13 +707,16 @@ export async function overview (pool, accountId) {
     projectRepositories: projectRepositories.rows.map(r => ({
       ...r, clones: repositories.rows.filter(c => c.project_repository_id === r.id)
     })), tasks: taskList, active: active.rows,
-    // `permission` is what the launch asked for. A conversation launched without asking works as the computer's
-    // settings say, and `works_as` is what it really does.
-    conversations: conversations.rows.map(c => {
+    // `permission` is what the launch asked for. `works_as` is what the agent really does: the mode its running or
+    // last turn reported, else the mode its next command will carry (the role and choices of the conversation, then
+    // what was asked at launch, then the computer's settings), in the order the command is built.
+    conversations: conversations.rows.map(({ launched_as: launched, ...c }) => {
       if (c.mode !== 'concierge') return c
       const device = devices.rows.find(d => d.id === c.device_id)
       const agent = c.agent ?? device?.concierge_settings?.agent
-      return { ...c, works_as: c.permission ?? (agent && device ? conciergeMode(device.concierge_settings, device.agents, agent) : null) }
+      const requested = settingsForAgent(c.worker_settings, agent).permission ?? c.permission ??
+        (agent && device ? conciergeMode(device.concierge_settings, device.agents, agent) : null)
+      return { ...c, works_as: (c.status !== 'waiting' ? launched : null) ?? requested }
     })
   }
 }

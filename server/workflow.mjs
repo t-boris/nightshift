@@ -16,14 +16,23 @@ import { move } from './work.mjs'
 const CONTEXT = 6000
 const VERDICT_LINE = /^[`*_>#\s]*VERDICT:\s*(approve|changes)[`*_.\s!]*$/i
 
-/** Accept standalone verdict lines (including Markdown emphasis or punctuation) while ignoring embedded prose. */
-export function parseVerdict (summary) {
-  let found
+/** The verdicts a review wrote on lines of their own (Markdown emphasis and punctuation allowed), in order. */
+export function verdictLines (summary) {
+  const found = []
   for (const line of String(summary ?? '').split(/\r?\n/)) {
     const match = VERDICT_LINE.exec(line.trim())
-    if (match) found = match[1].toLowerCase()
+    if (match) found.push(match[1].toLowerCase())
   }
   return found
+}
+
+/**
+ * The verdict of a review: exactly one standalone line decides. No line, or more than one (conflicting or
+ * repeated), decides nothing, so a review can never pass on the last of several verdicts.
+ */
+export function parseVerdict (summary) {
+  const found = verdictLines(summary)
+  return found.length === 1 ? found[0] : undefined
 }
 
 /** Whether any connected, ready agent of this account can take a step. */
@@ -428,7 +437,9 @@ async function pass (db, run, steps) {
     const passed = task.status === 'succeeded' && (step.role !== 'review' || verdict === 'approve')
     const output = step.kind === 'check' || (!passed && task.status !== 'succeeded')
       ? [attempt?.result?.test ? `Exit ${attempt.result.test.exitCode}\n${String(attempt.result.test.output ?? '')}` : task.status_reason, summary].filter(Boolean).join('\n')
-      : step.role === 'review' && !verdict ? `The review gave no verdict.\n${summary}` : summary
+      : step.role === 'review' && !verdict
+        ? `${verdictLines(summary).length > 1 ? 'The review gave more than one verdict.' : 'The review gave no verdict.'}\n${summary}`
+        : summary
     await db.query(`UPDATE run_step SET status = $4, output = $5, finished_at = now(), attempt_id = $6
       WHERE run_id = $1 AND step_id = $2 AND iteration = $3`,
     [run.id, step.id, row.iteration, passed ? 'passed' : 'failed', output.slice(-CONTEXT), attempt?.id ?? null])

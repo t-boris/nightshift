@@ -49,6 +49,22 @@ export function agentReason (device, agent, destinations, settings, role) {
       workerBlock(device.agents?.find(a => a.id === agent), settingsForAgent(settings, agent), device.name)
 }
 
+/**
+ * Why this agent may not manage the project on this computer, or null. The manager reads the repositories of the
+ * project there, so each of them must permit the agent's service. Asked before every command to a manager: at the
+ * launch, when its conversation continues (also with another agent), and again when the command is handed out.
+ */
+export async function managerBlock (db, projectId, deviceId, agent, device) {
+  const { rows } = await db.query(
+    'SELECT name, destinations FROM repository WHERE project_id = $1 AND device_id = $2 AND removed_at IS NULL ORDER BY name, id',
+    [projectId, deviceId])
+  for (const repository of rows) {
+    const reason = blockReason(device.agents, agent, repository.destinations, device.computer ?? device.name)
+    if (reason) return `${repository.name}: ${reason}`
+  }
+  return null
+}
+
 function agentBlockOn (clone, task) {
   const skipped = []
   for (const candidate of [task.agent, ...(task.fallback_agents ?? [])]) {

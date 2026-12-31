@@ -804,6 +804,7 @@ strong.code { font: 600 1.3rem var(--mono); letter-spacing: .15em; color: var(--
 .role-fixed, .role-stamp { background: color-mix(in srgb,var(--blue) 9%,var(--bg)); border-radius: 8px; padding: 12px; color: var(--text); }
 .role-fixed { white-space: pre-wrap; line-height: 1.6; font-size: 13px; }
 .role-fixed b { color: var(--bright); display: block; margin-bottom: 5px; }
+.role-fixed-when { margin-top: 10px; padding-top: 10px; border-top: 1px solid color-mix(in srgb,var(--blue) 28%,transparent); }
 .role-defaults { display: grid; grid-template-columns: 1fr 1fr 1.5fr; gap: 10px; }
 .role-form :is(details,pre), .role-import :is(details,pre) { overflow-wrap: anywhere; white-space: pre-wrap; min-width: 0; }
 .role-form summary, .role-import summary { padding: 8px 0; cursor: pointer; }

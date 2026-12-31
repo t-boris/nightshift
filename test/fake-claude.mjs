@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Stand-in for `claude -p` with stream-JSON input and output. Behaviour follows words in the instruction.
-import { appendFileSync, existsSync, readdirSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { join } from 'node:path'
 
@@ -82,8 +82,14 @@ createInterface({ input: process.stdin }).on('line', line => {
       const i = process.argv.indexOf(flag)
       return i > 0 ? process.argv[i + 1] : null
     }
+    // The role text arrives in a private file; a prompt on the command line is reported so tests can refuse it.
+    const promptFile = arg('--append-system-prompt-file')
+    const promptStat = promptFile && existsSync(promptFile) ? statSync(promptFile) : null
     if (process.env.ROLE_LOG) appendFileSync(process.env.ROLE_LOG, JSON.stringify({
-      system: arg('--append-system-prompt'), resume: arg('--resume'), given
+      system: promptStat ? readFileSync(promptFile, 'utf8') : arg('--append-system-prompt'),
+      argvPrompt: arg('--append-system-prompt') !== null,
+      ...(promptFile ? { systemFile: promptFile, systemFileMode: promptStat ? promptStat.mode & 0o777 : null } : {}),
+      resume: arg('--resume'), given
     }) + '\n')
     const initModel = /\[init-model:(\S+)\](?=\s|$)/.exec(text)?.[1] ?? arg('--model')
     const initMode = /\[init-mode:(\S+)\](?=\s|$)/.exec(text)?.[1] ?? arg('--permission-mode')
@@ -149,7 +155,9 @@ createInterface({ input: process.stdin }).on('line', line => {
     }
     const answer = text.startsWith('[plan]') ? 'Plan: make sum add.'
       : text.startsWith('[review-md]') ? 'It adds now.\n**VERDICT: approve**'
-        : text.startsWith('[review]') ? 'It adds now.\nVERDICT: approve' : null
+        : text.startsWith('[review-conflict]') ? 'Needs work.\nVERDICT: changes\nOn reflection it is fine.\nVERDICT: approve'
+          : text.startsWith('[review-dup]') ? 'VERDICT: approve\nIt adds now.\nVERDICT: approve'
+            : text.startsWith('[review]') ? 'It adds now.\nVERDICT: approve' : null
     if (answer) {
       say(answer)
       return result('success', answer)
@@ -181,6 +189,8 @@ createInterface({ input: process.stdin }).on('line', line => {
       say('All is well. Nothing needs attention.')
       return result('success', 'All is well. Nothing needs attention.')
     }
+    // Ends in an error, as a refused or broken session does.
+    if (text.startsWith('break session')) return result('error_during_execution', 'Broken on purpose')
     // Waits to be interrupted.
     if (text.startsWith('slow') || text.startsWith('Count')) return
     marker = text.includes('executed.marker')

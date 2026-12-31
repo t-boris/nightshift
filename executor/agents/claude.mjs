@@ -1,5 +1,8 @@
 // Claude Code through its stream-JSON protocol, with every permission question sent to the owner.
 import { randomUUID } from 'node:crypto'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { jsonLines } from './process.mjs'
 
 // No web access, no sub-agents and no scheduling: only reading, editing and shell inside the worktree.
@@ -8,6 +11,29 @@ const TOOLS = 'Bash,Read,Edit,Write,Glob,Grep,NotebookEdit,AskUserQuestion'
 const SESSION_VARIABLES = /^(CLAUDECODE$|CLAUDE_CODE_(ENTRYPOINT|SSE_PORT|SESSION|CHILD|MESSAGING|BRIDGE|EXECPATH))/
 
 export function claudeBinary () { return process.env.NIGHTSHIFT_CLAUDE_BIN || 'claude' }
+
+// The role and the fixed rules reach Claude Code in a file only this user can read, never on the command line,
+// where every local process listing would show them. The folder is removed when the agent's process ends, and
+// when NightShift itself exits while an agent still runs.
+const promptFolders = new Set()
+process.on('exit', () => { for (const folder of promptFolders) rmSync(folder, { recursive: true, force: true }) })
+
+function privatePrompt (text) {
+  const folder = mkdtempSync(join(tmpdir(), 'ns-prompt-'))
+  promptFolders.add(folder)
+  const remove = () => {
+    rmSync(folder, { recursive: true, force: true })
+    promptFolders.delete(folder)
+  }
+  try {
+    const file = join(folder, 'system-prompt.txt')
+    writeFileSync(file, text, { mode: 0o600, flag: 'wx' })
+    return { file, remove }
+  } catch (error) {
+    remove()
+    throw error
+  }
+}
 
 const usageOf = result => result?.usage && {
   input: result.usage.input_tokens ?? 0,
@@ -159,6 +185,7 @@ export function createSession ({ cwd, resume, systemPrompt, model, permission = 
       return new Promise(resolve => {
         resolveRun = resolve
         const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !SESSION_VARIABLES.test(name)))
+        const rules = systemPrompt ? privatePrompt(systemPrompt) : null
         child = jsonLines(claudeBinary(), [
           '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
           '--permission-prompt-tool', 'stdio', '--permission-mode', mode,
@@ -167,12 +194,12 @@ export function createSession ({ cwd, resume, systemPrompt, model, permission = 
           // The skills the owner chose, and only those.
           ...(plugin ? ['--plugin-dir', plugin] : []),
           ...(resume ? ['--resume', resume] : []),
-          // Re-send system prompt on resume too so role and fixed rules survive compaction without duplicating.
-          ...(systemPrompt ? [`--append-system-prompt=${systemPrompt}`] : []),
+          // Sent on a resumed session too, so that the role and the fixed rules survive compaction without repeating.
+          ...(rules ? [`--append-system-prompt-file=${rules.file}`] : []),
           // Each message is echoed when the agent takes it up, so that none is left behind.
           '--replay-user-messages',
           ...(requested ? ['--model', requested] : [])
-        ], { cwd, env, onMessage: message, onExit: reason => finish({ status: 'interrupted', reason }) })
+        ], { cwd, env, onMessage: message, onExit: reason => { rules?.remove(); finish({ status: 'interrupted', reason }) } })
         child.write({ type: 'control_request', request_id: randomUUID(), request: { subtype: 'initialize' } })
         user(prompt)
       })

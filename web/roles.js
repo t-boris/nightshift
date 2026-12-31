@@ -142,12 +142,14 @@ export function rolesPage ({ el, api }, project, projects) {
       el('div', { class: 'role-heading' }, el('h3', {}, id ? label(role) : 'New role'), id && el('small', {}, date(role))),
       field('Name', name), field('System prompt', prompt),
       el('div', { class: 'role-fixed' }, el('b', {}, 'Always included · Read only'),
-        el('div', {}, role?.fixed ?? rows[0]?.fixed),
-        el('small', {}, 'Manager and review response formats apply when a role runs as a project manager or workflow review step.')),
+        el('div', { class: 'role-fixed-always' }, role?.fixed ?? rows[0]?.fixed),
+        ...[['manager', 'Added when this role runs as a project manager'], ['reviewer', 'Added when this role runs a workflow review step']]
+          .map(([when, title]) => el('div', { class: 'role-fixed-when', 'data-when': when },
+            el('b', {}, title + ' · Read only'), (role?.fixedWhen ?? rows[0]?.fixedWhen)?.[when]))),
       el('div', { class: 'role-defaults' }, field('Model', model), field('Permission', mode), field('Skills', skills)),
       el('small', {}, 'The computer must allow the selected model, mode and skills. Changes apply to new launches.'),
       el('div', { class: 'actions' }, el('button', { type: 'submit' }, id ? 'Save changes' : 'Create role'),
-        id && button('Duplicate', () => { if (leave()) open({ ...role, id: null, name: (role.name + ' copy').slice(0, 80), fixed: rows[0].fixed }, true) }),
+        id && button('Duplicate', () => { if (leave()) open({ ...role, id: null, name: (role.name + ' copy').slice(0, 80), fixed: rows[0].fixed, fixedWhen: rows[0].fixedWhen }, true) }),
         role?.starter && id && button('Reset prompt', () => {
           confirmAction('Restore the original prompt? Previous versions will remain in history.', () =>
             safely(() => action(url + '/reset', 'POST', { version: role.version }, 'Original prompt restored.')))

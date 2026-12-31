@@ -1,6 +1,6 @@
 // Which waiting task a computer takes next, with which agent, and why (F19, F21).
 import { reserve } from './budget.mjs'
-import { agentReason, AGENT_MODES, closedReason, revisionOnClone } from './routing.mjs'
+import { agentReason, AGENT_MODES, closedReason, managerBlock, revisionOnClone } from './routing.mjs'
 
 export { closedReason }
 export const PRIORITIES = ['normal', 'high', 'urgent']
@@ -122,8 +122,11 @@ export async function nextEligible (db, device, attemptId) {
       const skipped = []
       if (AGENT_MODES.includes(mode)) {
         agent = null
+        const managed = task.data?.manager?.project
         for (const candidate of [task.agent, ...task.fallback_agents]) {
-          const reason = agentReason(device, candidate, task.destinations, task.worker_settings, task.agent_role)
+          // A manager reads the folders of its project, so their permissions are checked when its command is handed out too.
+          const reason = agentReason(device, candidate, task.destinations, task.worker_settings, task.agent_role) ??
+            (managed ? await managerBlock(db, managed, device.id, candidate, device) : null)
           if (!reason) {
             agent = candidate
             break

@@ -1,5 +1,5 @@
 import { newId } from '../shared/protocol.mjs'
-import { STARTERS, fixedRules } from '../shared/roles.mjs'
+import { STARTERS, fixedParts } from '../shared/roles.mjs'
 import { person, record } from './activity.mjs'
 import { transaction } from './db.mjs'
 import { HttpError } from './errors.mjs'
@@ -12,9 +12,12 @@ const source = `agent_role r JOIN agent_role_version v ON v.role_id = r.id
   LEFT JOIN account a ON a.id = v.author_account`
 const BUILTIN_PURPOSES = new Set(['concierge', 'manager', 'call'])
 
+// The read-only rules depend on how a role runs (worker, project manager, review step), never on which role it is,
+// so every role shows the same blocks the executor will append.
 function describe (role) {
   const original = STARTERS[role.starter]
-  return { ...role, fixed: fixedRules(role.starter), ...(original && { original: original[1] }) }
+  const { always, when } = fixedParts()
+  return { ...role, fixed: always, fixedWhen: when, ...(original && { original: original[1] }) }
 }
 
 function fields (input) {

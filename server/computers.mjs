@@ -9,6 +9,7 @@ import { person, record } from './activity.mjs'
 import { transaction } from './db.mjs'
 import { HttpError } from './errors.mjs'
 import { appendCommand, FINISHED, insertTask, lockComputerOf, queueAttempt } from './tasks.mjs'
+import { managerBlock } from './routing.mjs'
 
 const words = value => {
   const text = typeof value === 'string' ? value.trim() : ''
@@ -67,7 +68,7 @@ export async function talk (pool, accountId, deviceId, requestKey, input) {
     // The computer first: a message to a running agent writes a command for it (see appendCommand).
     await db.query('SELECT id FROM device WHERE id = $1 AND account_id = $2 AND revoked_at IS NULL FOR UPDATE', [deviceId, accountId])
     const { rows: [desk] } = await db.query(
-      `SELECT r.id, d.concierge_settings AS settings, d.agents, d.name AS computer FROM repository r JOIN device d ON d.id = r.device_id
+      `SELECT r.id, r.device_id, d.concierge_settings AS settings, d.agents, d.name AS computer FROM repository r JOIN device d ON d.id = r.device_id
        WHERE d.id = $1 AND d.account_id = $2 AND d.revoked_at IS NULL AND r.kind = 'concierge' AND r.removed_at IS NULL
        FOR UPDATE OF r`, [deviceId, accountId])
     if (!desk) throw new HttpError(409, 'This computer offers no concierge: it is forbidden there, or NightShift there has not connected since it was updated')
@@ -111,6 +112,11 @@ export async function talk (pool, accountId, deviceId, requestKey, input) {
       await deliver(db, task.id, text)
       await record(db, { owner: accountId, by, subject: 'task', id: task.id, action: 'say' })
     } else if (FINISHED.includes(task.status)) {
+      // A manager that continues, with its own agent or another, still needs every folder of its project to permit it.
+      if (task.data?.manager?.project) {
+        const reason = await managerBlock(db, task.data.manager.project, desk.device_id, agent ?? task.agent, desk)
+        if (reason) throw new HttpError(400, reason)
+      }
       let options = null
       if (Object.keys(task.worker_settings ?? {}).length) {
         const nextAgent = agent ?? task.agent
@@ -161,15 +167,8 @@ async function managerLaunch (db, accountId, requestKey, input, { desk, agent })
        AND t.status IN ('assigned', 'running', 'waiting', 'succeeded') AND t.request_key IS DISTINCT FROM $3 LIMIT 1`,
     [accountId, project.id, requestKey])
   if (existing) throw new HttpError(409, `${project.name} already has a manager, on ${existing.name}. Stop or delete it first`)
-  // The manager reads the repositories of the project on its computer, so each of them must allow its agent.
-  const { rows: repositories } = await db.query(
-    `SELECT name, destinations FROM repository WHERE project_id = $1 AND device_id = (SELECT device_id FROM repository WHERE id = $2) AND removed_at IS NULL`,
-    [project.id, desk.id])
-  const checkedAgent = agent ?? 'codex'
-  for (const repository of repositories) {
-    const reason = blockReason(desk.agents, checkedAgent, repository.destinations, desk.computer)
-    if (reason) throw new HttpError(400, `${repository.name}: ${reason}`)
-  }
+  const reason = await managerBlock(db, project.id, desk.device_id, agent ?? 'codex', desk)
+  if (reason) throw new HttpError(400, reason)
   return { project: project.id, folder: folderOfProject(project) }
 }
 
