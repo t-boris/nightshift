@@ -430,8 +430,9 @@ export class Runner {
       network: process.env.NIGHTSHIFT_TEST_NETWORK === '1'
     })
     try {
-      const { exitCode, output } = await this.#check.promise
-      const test = { command: testCommand, exitCode, output: tail(output, OUTPUT_LIMIT) }
+      const { exitCode, output, refused } = await this.#check.promise
+      // `refused`: this computer could not make the sandbox, so the command did not run at all.
+      const test = { command: testCommand, exitCode, output: tail(output, OUTPUT_LIMIT), ...(refused ? { refused: true } : {}) }
       this.#emit('test_finished', test)
       return test
     } finally {
@@ -452,7 +453,9 @@ export class Runner {
       reason = null
     } else {
       status = 'failed'
-      reason = `The test command exited with code ${test.exitCode}`
+      reason = test.refused
+        ? 'The test was not run: this computer cannot isolate it. The output of the test says what to install'
+        : `The test command exited with code ${test.exitCode}`
     }
 
     let changes = {}
