@@ -495,8 +495,8 @@ strong.code { font: 600 1.3rem var(--mono); letter-spacing: .15em; color: var(--
 /* What waits for the owner */
 #open-inbox { position: relative; }
 #inbox-count { position: absolute; top: 0; right: 0; min-width: 15px; padding: 0 4px; border-radius: 8px; background: #E5484D; color: #fff; font-size: 10px; line-height: 15px; text-align: center; }
-#inbox { position: fixed !important; z-index: 30 !important; top: 48px; right: 8px; bottom: 30px; width: min(28rem, calc(100vw - 16px)); overflow: auto; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-banner); box-shadow: 0 12px 40px rgb(0 0 0 / .4); }
-#toasts { position: fixed !important; z-index: 29 !important; right: 8px; bottom: 30px; display: flex; flex-direction: column; gap: 8px; width: min(26rem, calc(100vw - 16px)); max-height: calc(100vh - 90px); overflow: auto; }
+#inbox { position: fixed !important; z-index: 30 !important; top: 48px; right: 8px; bottom: 30px; width: min(28rem, calc(100% - 16px)); overflow: auto; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-banner); box-shadow: 0 12px 40px rgb(0 0 0 / .4); }
+#toasts { position: fixed !important; z-index: 29 !important; right: 8px; bottom: 30px; display: flex; flex-direction: column; gap: 8px; width: min(26rem, calc(100% - 16px)); max-height: calc(100vh - 90px); overflow: auto; }
 .toast { position: relative; flex: none; padding: 10px 12px; border: 1px solid var(--accent); border-radius: 10px; background: var(--bg-banner); box-shadow: 0 8px 30px rgb(0 0 0 / .45); }
 .toast > .close { position: absolute; top: 6px; right: 6px; margin: 0; padding: 4px; background: none; color: inherit; }
 .waiting-item { margin-bottom: 10px; }
@@ -832,7 +832,13 @@ strong.code { font: 600 1.3rem var(--mono); letter-spacing: .15em; color: var(--
 .rule-heading, .rule-entry, .rule-restrict { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .rule-heading { justify-content: space-between; }
 .rule-heading h3 { margin: 0; color: var(--bright); font-size: 14px; }
-.rule-panel select { margin: 0; width: auto; max-width: 100%; min-width: 0; }
+.rule-panel select {
+  appearance: none; margin: 0; width: auto; max-width: 100%; min-width: 0; padding-right: 28px;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: right 14px center, right 9px center; background-size: 5px 5px; background-repeat: no-repeat;
+}
+.rule-panel select:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+#inbox :is(small, .hint, h2), .approval small { color: color-mix(in srgb, var(--text) 65%, var(--dim)); }
 .rule-heading select { flex: 0 1 16rem; }
 .rule-list { margin-top: 10px; }
 .rule-entry { padding: 10px 0; border-top: 1px solid var(--line); }
@@ -848,6 +854,9 @@ strong.code { font: 600 1.3rem var(--mono); letter-spacing: .15em; color: var(--
 .rule-panel .rule-remove:hover { border-color: var(--red); }
 @media (max-width: 800px) {
   .rule-panel :is(button, select), .approval button { min-height: 44px; }
+  #computer-agents .bar-top { flex-wrap: wrap; }
+  #computer-agents .bar-top h1 { flex: 1 0 100%; overflow-wrap: anywhere; }
+  #computer-agents .bar-top button { flex: 0 0 44px; height: 44px; }
   .rule-heading select { flex-grow: 1; }
   .rule-restrict { order: 1; }
   .always-options button { width: 100%; }
