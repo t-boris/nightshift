@@ -758,7 +758,13 @@ export async function createApp ({
           channel.tick()
         }
         const { devices } = await tasks.overview(pool, device.account_id)
-        return json(response, 200, devices.find(d => d.id === deviceId))
+        const found = devices.find(d => d.id === deviceId)
+        const scopedIds = [...new Set((found?.allow_rules ?? []).map(r => r.projectId).filter(Boolean))]
+        const projects = scopedIds.length
+          ? (await pool.query('SELECT id, name FROM project WHERE account_id = $1 AND id = ANY($2) ORDER BY name',
+            [device.account_id, scopedIds])).rows
+          : []
+        return json(response, 200, found ? { ...found, projects } : found)
       }
       if (path === '/api/executor/agents' && method === 'PUT') {
         await reportAgents(pool, deviceId, body)

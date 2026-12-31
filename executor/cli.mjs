@@ -477,7 +477,8 @@ const commands = {
         method: changes ? 'PUT' : 'GET', credential: pairing.credential, ...(changes ? { body: changes } : {})
       })
       return console.log(JSON.stringify({
-        settings: device.concierge_settings, rules: device.allow_rules, fullAccess: Object.keys(AGENTS).filter(a => fullAccessAllowed(home, a))
+        settings: device.concierge_settings, rules: device.allow_rules, projects: device.projects ?? [],
+        fullAccess: Object.keys(AGENTS).filter(a => fullAccessAllowed(home, a))
       }))
     }
     if (action !== 'on' && action !== 'off') throw new Error(USAGE)

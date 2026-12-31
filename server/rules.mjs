@@ -3,7 +3,7 @@ import { posix } from 'node:path'
 import { canonical, sha256 } from '../shared/protocol.mjs'
 
 const SHOWN = 200
-const FILE_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'edit', 'delete', 'move'])
+export const FILE_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'edit', 'delete', 'move'])
 // A rule for one exact command keeps its fingerprint, so that any length can be allowed, and its beginning to show.
 const exactly = command => ({
   command: command.length > SHOWN ? `${command.slice(0, SHOWN)}…` : command, exact: true, sha: sha256(command)
@@ -49,13 +49,25 @@ export function ruleFor (kind, detail) {
   return { command: words.slice(0, length).join(' ') }
 }
 
-/** Hide a stored "Always allow" offer on a pending request when the current matcher no longer accepts it. */
-export function sanitizeApprovalDetail (kind, detail, status = 'pending') {
+/** Hide a stored "Always allow" offer on a pending request when the current matcher no longer accepts it,
+ *  and drop or refresh its project offer when the attempt's project was deleted or renamed. */
+export function sanitizeApprovalDetail (kind, detail, status = 'pending', project = undefined) {
   if (status !== 'pending' || !detail?.always) return detail
   const rule = ruleFor(kind, detail)
-  if (rule && canonical(rule) === canonical(detail.always)) return detail
-  const { always, ruleProject, ruleComputer, ...rest } = detail
-  return rest
+  if (!rule || canonical(rule) !== canonical(detail.always)) {
+    const { always, ruleProject, ruleComputer, ...rest } = detail
+    return rest
+  }
+  if (project !== undefined && detail.ruleProject) {
+    if (!project || project.id !== detail.ruleProject.id) {
+      const { ruleProject, ...rest } = detail
+      return rest
+    }
+    if (project.name && project.name !== detail.ruleProject.name) {
+      return { ...detail, ruleProject: { id: project.id, name: project.name } }
+    }
+  }
+  return detail
 }
 
 // Keep the command/files nested. A pre-F94 matcher must never interpret a scoped grant as global.

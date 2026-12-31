@@ -76,4 +76,14 @@ test('Z3/Z4: ACP delete and move inside worktree, symlink/outside flags, non-fil
   assert.deepEqual(sanitizeApprovalDetail('file_change', stale, 'answered'), stale)
   const valid = { cwd: wt, files: [wt + '/sum.mjs'], always: { files: true }, ruleComputer: 'Mac' }
   assert.deepEqual(sanitizeApprovalDetail('file_change', valid, 'pending'), valid)
+
+  // D3: pending approval drops dead ruleProject after project deletion and refreshes renamed project name.
+  const scoped = { command: 'npm test', always: { command: 'npm test' }, ruleComputer: 'Mac', ruleProject: { id: 'p1', name: 'Alpha' } }
+  const afterDelete = sanitizeApprovalDetail('command', scoped, 'pending', null)
+  assert.equal(afterDelete.ruleProject, undefined)
+  assert.deepEqual(afterDelete.always, { command: 'npm test' })
+  assert.equal(afterDelete.ruleComputer, 'Mac')
+  const afterRename = sanitizeApprovalDetail('command', scoped, 'pending', { id: 'p1', name: 'Alpha Two' })
+  assert.deepEqual(afterRename.ruleProject, { id: 'p1', name: 'Alpha Two' })
+  assert.deepEqual(sanitizeApprovalDetail('command', scoped, 'answered', null), scoped)
 })

@@ -383,3 +383,79 @@ test('F94 gap: project manager and call assistant attempts inherit their project
   assert.equal(qCallNone.detail.ruleProject, undefined)
   await finish({ ...qCallNone, task: asstNone.id })
 })
+
+test('D1: /api/executor/limits, concierge settings and desktop rules list show project scope without undefined or leaking other projects', async () => {
+  const gone = (await call('projects', { name: 'DesktopGone' })).body.id
+  await finish(await request(0, 'claude', 'run: npm test'), only(0))
+  await finish(await request(0, 'claude', 'run: git status'), { always: true })
+  await finish(await request(0, 'claude', 'scope edit sum.mjs'), { always: true })
+  const rev = (await computer()).rules_revision
+  const filesIndex = (await computer()).allow_rules.findIndex(r => r.files === true)
+  assert.equal((await patch({ action: 'narrow', index: filesIndex, revision: rev, projectId: gone })).status, 200)
+  assert.equal((await call('projects/' + gone, undefined, 'DELETE')).status, 200)
+
+  const cliOut = await executor.cli('concierge', 'settings')
+  assert.equal(cliOut.code, 0, cliOut.output)
+  const settings = JSON.parse(cliOut.output)
+  // Only projects referenced by a live rule on this computer are included; Beta is never leaked.
+  assert.deepEqual(settings.projects, [{ id: projects[0].id, name: 'Alpha' }])
+  assert.equal(settings.rules.length, 3)
+
+  // Desktop UI helper renders command/file label and scope with zero "undefined".
+  const { describeRule } = await import('../desktop/ui/rules.js')
+  const shown = settings.rules.map(entry => describeRule(entry, settings.projects))
+  assert.deepEqual(shown, [
+    { what: 'git status …', scope: 'Everything on this computer' },
+    { what: 'npm test …', scope: 'Alpha' },
+    { what: 'File changes', scope: 'Deleted project · inactive' }
+  ])
+  for (const row of shown) assert.doesNotMatch(row.what + ' ' + row.scope, /\bundefined\b/)
+
+  // Removing one rule via concierge settings (PUT /api/executor/limits) removes only that rule.
+  const kept = settings.rules.filter(r => r.projectId !== gone)
+  const saved = await executor.cli('concierge', 'settings', JSON.stringify({ allowRules: kept }))
+  assert.equal(saved.code, 0, saved.output)
+  assert.equal((await computer()).allow_rules.length, 2)
+})
+
+test('D3: renaming or deleting a project while an approval is pending updates or hides the project offer across all endpoints and UI', async () => {
+  const temp = (await call('projects', { name: 'Ephemeral' })).body.id
+  const { repositoryId, id: alphaId } = projects[0]
+  assert.equal((await assign(repositoryId, temp)).status, 200)
+  try {
+    const q = await request(0, 'claude', 'run: npm test')
+    assert.deepEqual(q.detail.ruleProject, { id: temp, name: 'Ephemeral' })
+
+    // Renaming the project updates the displayed name on the pending approval.
+    assert.equal((await call('projects/' + temp, { name: 'Ephemeral Two' }, 'PATCH')).status, 200)
+    assert.deepEqual((await service.task(q.task)).approvals[0].detail.ruleProject, { id: temp, name: 'Ephemeral Two' })
+    assert.deepEqual((await call('questions', undefined, 'GET')).body.questions.find(x => x.id === q.id).detail.ruleProject,
+      { id: temp, name: 'Ephemeral Two' })
+    assert.deepEqual((await service.overview()).active.find(a => a.id === q.task).approvals.find(x => x.id === q.id).detail.ruleProject,
+      { id: temp, name: 'Ephemeral Two' })
+
+    // Deleting the project hides "Only in ..." while keeping "Everything on this computer".
+    assert.equal((await call('projects/' + temp, undefined, 'DELETE')).status, 200)
+    const detailAfter = (await service.task(q.task)).approvals[0].detail
+    assert.equal(detailAfter.ruleProject, undefined, 'taskDetail must drop deleted ruleProject')
+    assert.deepEqual(detailAfter.always, { command: 'npm test' })
+    assert.equal((await call('questions', undefined, 'GET')).body.questions.find(x => x.id === q.id).detail.ruleProject,
+      undefined, '/api/questions must drop deleted ruleProject')
+    assert.equal((await service.overview()).active.find(a => a.id === q.task).approvals.find(x => x.id === q.id).detail.ruleProject,
+      undefined, 'overview.active must drop deleted ruleProject')
+
+    const browser = createBrowser({ baseUrl: service.url })
+    try {
+      const win = await browser.openWindow({ url: '/#/tasks/' + q.task, cookie: service.cookie })
+      await win.waitFor('return !!document.querySelector(".approval")', 'approval')
+      assert.equal(await win.eval('return document.querySelectorAll(".always-project").length'), 0)
+      assert.equal(await win.eval('return document.querySelectorAll(".approval")[0].querySelectorAll(".always-computer").length'), 1)
+    } finally { await browser.close() }
+
+    assert.equal((await answer(q, { always: 'project', projectId: temp })).status, 404)
+    await finish(q, { always: true })
+    assert.deepEqual((await computer()).allow_rules, [{ command: 'npm test' }])
+  } finally {
+    await assign(repositoryId, alphaId)
+  }
+})

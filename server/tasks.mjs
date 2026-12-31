@@ -149,10 +149,10 @@ export async function setLimits (pool, accountId, deviceId, input = {}, by = per
     // Rules are made only with "Always allow" on a real request. Here they can only be taken away.
     const kept = values.push(JSON.stringify(rules))
     set.push(`allow_rules = (SELECT coalesce(jsonb_agg(rule), '[]'::jsonb) FROM jsonb_array_elements(allow_rules) rule
-      WHERE $${kept}::jsonb @> jsonb_build_array(rule))`)
+      WHERE EXISTS (SELECT FROM jsonb_array_elements($${kept}::jsonb) k WHERE k = rule))`)
     set.push(`project_rules = CASE WHEN project_rules IS NULL THEN NULL ELSE
       (SELECT coalesce(jsonb_agg(rule), '[]'::jsonb) FROM jsonb_array_elements(project_rules) rule
-       WHERE $${kept}::jsonb @> jsonb_build_array(rule)) END`)
+       WHERE EXISTS (SELECT FROM jsonb_array_elements($${kept}::jsonb) k WHERE k = rule)) END`)
   }
   if (!set.length) throw new HttpError(400, 'Nothing to change')
   return transaction(pool, async db => {
@@ -496,6 +496,10 @@ export async function answerApproval (pool, accountId, approvalId, { decision, r
     // Adding a new persistent rule is recorded on the computer's history without any command text.
     if (always && decision === 'accept') {
       if (approval.device_owner !== accountId) throw new HttpError(404, 'Unknown approval')
+      if (projectId) {
+        const project = await db.query('SELECT id FROM project WHERE id = $1 AND account_id = $2 FOR KEY SHARE', [projectId, accountId])
+        if (!project.rowCount) throw new HttpError(404, 'Unknown project')
+      }
       const rule = ruleFor(approval.kind, approval.detail)
       if (!rule || canonical(rule) !== canonical(approval.detail.always)) throw new HttpError(409, 'No matching rule was offered')
       const entry = projectId ? scopedRule(rule, projectId, accountId) : rule
@@ -702,7 +706,7 @@ export async function overview (pool, accountId) {
                 WHERE t.account_id = $1 AND t.mode NOT IN ('decision','concierge') ORDER BY t.number DESC LIMIT 100`, [accountId]),
     // What each agent is doing now: its latest confirmed step, last output and open questions.
     pool.query(`SELECT t.id, t.number, t.instruction, t.status, a.agent, r.name AS repository, t.repository_id, d.name AS device,
-                  a.created_at AS started_at, a.branch,
+                  a.created_at AS started_at, a.branch, rp.id AS rule_project_id, rp.name AS rule_project_name,
                   (SELECT e.kind FROM event e WHERE e.device_id = a.device_id AND e.attempt_id = a.id
                      AND e.seq <= d.events_through AND e.kind <> 'progress' ORDER BY e.seq DESC LIMIT 1) AS step,
                   (SELECT (e.body->'data') - 'output' FROM event e WHERE e.device_id = a.device_id AND e.attempt_id = a.id
@@ -713,6 +717,7 @@ export async function overview (pool, accountId) {
                 FROM task t JOIN repository r ON r.id = t.repository_id
                 JOIN attempt a ON a.task_id = t.id AND a.generation = t.generation
                 JOIN device d ON d.id = a.device_id
+                LEFT JOIN project rp ON rp.id = a.rule_project_id
                 WHERE t.account_id = $1 AND t.status IN ('assigned','running','cancelling') AND t.mode <> 'concierge'
                 ORDER BY t.number`,
     [accountId]),
@@ -772,10 +777,13 @@ export async function overview (pool, accountId) {
     repositories: repositories.rows,
     projectRepositories: projectRepositories.rows.map(r => ({
       ...r, clones: repositories.rows.filter(c => c.project_repository_id === r.id)
-    })), tasks: taskList, active: active.rows.map(item => ({
-      ...item,
-      approvals: (item.approvals ?? []).map(a => ({ ...a, detail: sanitizeApprovalDetail(a.kind, a.detail, 'pending') }))
-    })),
+    })), tasks: taskList, active: active.rows.map(({ rule_project_id: ruleProjectId, rule_project_name: ruleProjectName, ...item }) => {
+      const ruleProject = ruleProjectId ? { id: ruleProjectId, name: ruleProjectName } : null
+      return {
+        ...item,
+        approvals: (item.approvals ?? []).map(a => ({ ...a, detail: sanitizeApprovalDetail(a.kind, a.detail, 'pending', ruleProject) }))
+      }
+    }),
     // `permission` is what the launch asked for. `works_as` is what the agent really does: the mode its running or
     // last turn reported, else the mode its next command will carry (the role and choices of the conversation, then
     // what was asked at launch, then the computer's settings), in the order the command is built.
@@ -854,8 +862,10 @@ export async function taskDetailOn (db, accountId, taskId) {
   const attempts = await db.query(`SELECT id, generation, state, mode, agent, reason, cost, invocation_id, thread_id, turn_id, branch, base_commit, worktree, device_id, launch_granted_at,
                   result, launch, agent_role - 'prompt' - 'settings' - 'builtin' AS role, created_at, finished_at FROM attempt WHERE task_id = $1 ORDER BY generation`, [taskId])
   const approvals = await db.query(`SELECT a.id, a.question, a.revision, a.kind, a.detail, a.status, a.decision, a.answers, a.applied, a.created_at,
-                  a.answered_by, a.answered_account, a.routed_to, a.manager_note
-                FROM approval a JOIN attempt p ON p.id = a.attempt_id WHERE p.task_id = $1 ORDER BY a.created_at`, [taskId])
+                  a.answered_by, a.answered_account, a.routed_to, a.manager_note, rp.id AS rule_project_id, rp.name AS rule_project_name
+                FROM approval a JOIN attempt p ON p.id = a.attempt_id
+                LEFT JOIN project rp ON rp.id = p.rule_project_id
+                WHERE p.task_id = $1 ORDER BY a.created_at`, [taskId])
   const events = await db.query(`SELECT e.seq, e.kind, e.body #- '{data,output}' AS body, e.disposition, e.received_at FROM event e
                 JOIN attempt p ON p.id = e.attempt_id AND p.device_id = e.device_id
                 JOIN device d ON d.id = e.device_id
@@ -877,7 +887,10 @@ export async function taskDetailOn (db, accountId, taskId) {
     computer,
     moveOptions: options.map(({ id, name }) => ({ id, name })),
     attempts: attempts.rows,
-    approvals: approvals.rows.map(a => ({ ...a, detail: sanitizeApprovalDetail(a.kind, a.detail, a.status) })),
+    approvals: approvals.rows.map(({ rule_project_id: ruleProjectId, rule_project_name: ruleProjectName, ...a }) => ({
+      ...a,
+      detail: sanitizeApprovalDetail(a.kind, a.detail, a.status, ruleProjectId ? { id: ruleProjectId, name: ruleProjectName } : null)
+    })),
     events: events.rows,
     messages: messages.rows,
     reviews: reviews.rows,

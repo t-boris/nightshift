@@ -11,7 +11,7 @@ import { blockReason } from '../shared/agents.mjs'
 import { transaction } from './db.mjs'
 import { deliver } from './computers.mjs'
 import { HttpError } from './errors.mjs'
-import { ANYTHING, plain } from './rules.mjs'
+import { ANYTHING, FILE_TOOLS, plain } from './rules.mjs'
 import { lockDevice } from './scheduler.mjs'
 import { system } from './activity.mjs'
 import { queueAttempt, settle } from './tasks.mjs'
@@ -46,11 +46,13 @@ function plainCommand (command) {
 
 /** Files that are all inside the folder the worker works in, and none of them where code runs by itself. */
 function insideFolder (detail) {
-  if (typeof detail.cwd !== 'string' || !Array.isArray(detail.files) || !detail.files.length) return false
-  const normal = path => path.replace(/^\/private/, '')
-  const root = posix.resolve('/', normal(detail.cwd))
+  if (typeof detail.cwd !== 'string' || !posix.isAbsolute(detail.cwd) || !Array.isArray(detail.files) || !detail.files.length) return false
+  if (detail.tool !== undefined && !FILE_TOOLS.has(detail.tool)) return false
+  if (detail.tool === 'move' && detail.files.length < 2) return false
+  const normal = path => path.replace(/^\/private\//, '/')
+  const root = posix.resolve(normal(detail.cwd))
   return detail.files.every(file => {
-    if (typeof file !== 'string' || !file) return false
+    if (typeof file !== 'string' || !file || file.includes('\\') || file.includes('\0')) return false
     const full = posix.resolve(root, normal(file))
     const inside = full.slice(root.length)
     return full.startsWith(`${root}/`) && !/(^|\/)(\.git|\.github)(\/|$)/.test(inside) && !/(^|\/)\.env[^/]*$/.test(inside)
@@ -63,7 +65,7 @@ function insideFolder (detail) {
  */
 export function routable (kind, detail) {
   if (kind === 'question') return true
-  if (!detail || detail.network || detail.grantRoot) return false
+  if (!detail || detail.network || detail.grantRoot || detail.outsideWorktree) return false
   if (kind === 'command') return plainCommand(detail.command)
   if (kind === 'file_change') return insideFolder(detail)
   return false
