@@ -4,10 +4,10 @@
 import test, { after, before } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { update, servicePlan } from '../executor/install.mjs'
+import { installService, lingerNote, removeService, servicePlan, update } from '../executor/install.mjs'
 import { createDatabase, root, Service } from './helpers.mjs'
 
 const git = (directory, ...args) => {
@@ -48,11 +48,11 @@ after(async () => {
 })
 
 /** Run the script the way the site's one line does: the text goes to `sh` on its standard input. */
-function install (site, args, { home, text } = {}) {
+function install (site, args, { home, text, env = {} } = {}) {
   const script = text ?? readFileSync(join(root, 'web/install.sh'), 'utf8')
   return new Promise(resolve => {
     const child = spawn('sh', ['-s', '--', '--site', site, ...args], {
-      env: { ...process.env, NIGHTSHIFT_HOME: home, NIGHTSHIFT_REPO: source, HOME: scratch },
+      env: { ...process.env, NIGHTSHIFT_HOME: home, NIGHTSHIFT_REPO: source, HOME: scratch, ...env },
       cwd: scratch
     })
     let output = ''
@@ -115,6 +115,30 @@ test('running it again on a computer that has it changes nothing, and it never t
   assert.notEqual(refused.code, 0)
   assert.match(refused.output, /changes of its own/)
   assert.equal(readFileSync(join(home, 'app/executor/own.txt'), 'utf8'), 'mine\n')
+})
+
+test('on Linux the script says that bubblewrap is missing, and still installs: it installs nothing itself', async () => {
+  const system = name => {
+    const bin = mkdtempSync(join(scratch, 'uname-'))
+    writeFileSync(join(bin, 'uname'), `#!/bin/sh\necho ${name}\n`)
+    chmodSync(join(bin, 'uname'), 0o755)
+    return { PATH: `${bin}:${process.env.PATH}` }
+  }
+  const missing = join(scratch, 'no-such-bwrap')
+  const without = await install(service.url, [], { home: join(scratch, 'linux-without'), env: { ...system('Linux'), NIGHTSHIFT_BWRAP_BIN: missing } })
+  assert.equal(without.code, 0, without.output)
+  assert.match(without.output, /bubblewrap is not installed/)
+  assert.match(without.output, /apt install bubblewrap/)
+  assert.match(without.output, /refuses to run a test without it/)
+  assert.ok(existsSync(join(scratch, 'linux-without', 'bin/nightshift')), 'the installation itself is done')
+
+  const present = await install(service.url, [], { home: join(scratch, 'linux-with'), env: { ...system('Linux'), NIGHTSHIFT_BWRAP_BIN: '/bin/sh' } })
+  assert.equal(present.code, 0, present.output)
+  assert.doesNotMatch(present.output, /bubblewrap/)
+
+  const mac = await install(service.url, [], { home: join(scratch, 'mac-without'), env: { ...system('Darwin'), NIGHTSHIFT_BWRAP_BIN: missing } })
+  assert.equal(mac.code, 0, mac.output)
+  assert.doesNotMatch(mac.output, /bubblewrap/, 'macOS has its own sandbox')
 })
 
 test('a site that does not name its commit gets nothing installed', async () => {
@@ -194,3 +218,116 @@ function rmOwn (app) {
   spawnSync('git', ['-C', app, 'reset', '--quiet'])
   spawnSync('rm', ['-f', join(app, 'executor/own.txt')])
 }
+
+/** Stand-ins for `systemctl` and `loginctl`, found first on the PATH given to the installer: nothing real is touched. */
+function fakeSystemd (state = 'no') {
+  const dir = mkdtempSync(join(scratch, 'systemd-'))
+  const memory = join(dir, 'linger')
+  writeFileSync(memory, `${state}\n`)
+  for (const [name, body] of Object.entries({
+    systemctl: `echo "$@" >> "${dir}/systemctl.log"`,
+    loginctl: `case "$1" in
+  show-user) cat "${memory}" ;;
+  enable-linger) if [ -n "$FAKE_REFUSE" ]; then echo "Could not enable linger: Access denied" >&2; exit 1; fi; echo yes > "${memory}"; echo "$@" >> "${dir}/loginctl.log" ;;
+  disable-linger) [ -z "$FAKE_REFUSE_DISABLE" ] || exit 1; echo no > "${memory}"; echo "$@" >> "${dir}/loginctl.log" ;;
+esac`
+  })) {
+    writeFileSync(join(dir, name), `#!/bin/sh\n${body}\n`)
+    chmodSync(join(dir, name), 0o755)
+  }
+  const read = file => existsSync(join(dir, file)) ? readFileSync(join(dir, file), 'utf8') : ''
+  return {
+    env: { ...process.env, PATH: `${dir}:/usr/bin:/bin` },
+    linger: () => readFileSync(memory, 'utf8').trim(),
+    systemctl: () => read('systemctl.log'),
+    loginctl: () => read('loginctl.log')
+  }
+}
+
+function linuxPlan (name) {
+  const user = mkdtempSync(join(scratch, `${name}-`))
+  const home = join(user, '.nightshift')
+  mkdirSync(home, { recursive: true })
+  return servicePlan({ system: 'linux', home, node: '/usr/bin/node', cli: '/x/cli.mjs', path: '/usr/bin', user, uid: 1000, account: 'me' })
+}
+
+test('on Linux the service also starts at boot, which needs lingering: set once, and only what the installer set is taken back', async () => {
+  const plan = linuxPlan('linger-set')
+  assert.deepEqual(plan.linger.enable, ['loginctl', 'enable-linger', 'me'])
+  assert.equal(plan.linger.command, 'sudo loginctl enable-linger me')
+  const systemd = fakeSystemd('no')
+
+  const done = await installService(plan, { env: systemd.env })
+  assert.equal(done.linger.state, 'enabled')
+  assert.equal(systemd.linger(), 'yes')
+  assert.match(systemd.systemctl(), /--user enable --now nightshift-executor\.service/)
+  assert.ok(existsSync(plan.file), 'the unit file is written')
+  assert.match(lingerNote(plan, done.linger), /starts at boot/)
+  assert.match(lingerNote(plan, done.linger), /service uninstall/, 'it says how it is taken back')
+
+  await removeService(plan, { env: systemd.env })
+  assert.equal(systemd.linger(), 'no', 'what the installer set, it takes back')
+  assert.ok(!existsSync(plan.file))
+  assert.match(systemd.systemctl(), /--user disable --now nightshift-executor\.service/)
+})
+
+test('systemd WorkingDirectory and output paths use literal absolute paths with escaped specifiers', () => {
+  const home = '/home/me/NightShift 100%'
+  const plan = servicePlan({ system: 'linux', home, node: '/usr/bin/node', cli: '/x/cli.mjs', path: '/usr/bin', user: '/home/me' })
+  assert.ok(plan.content.includes('\nWorkingDirectory=/home/me/NightShift 100%%\n'))
+  assert.ok(plan.content.includes('\nStandardOutput=append:/home/me/NightShift 100%%/executor.log\n'))
+  assert.throws(() => servicePlan({ system: 'linux', home: '/home/me/bad\nOverride=value', cli: '/x/cli.mjs' }), /absolute path/i)
+})
+
+test('lingering that was on already is not the installer\'s to turn off', async () => {
+  const plan = linuxPlan('linger-own')
+  const systemd = fakeSystemd('yes')
+  const done = await installService(plan, { env: systemd.env })
+  assert.equal(done.linger.state, 'on')
+  assert.equal(systemd.loginctl(), '', 'nothing was asked of loginctl but the state')
+  await removeService(plan, { env: systemd.env })
+  assert.equal(systemd.linger(), 'yes', 'the owner\'s setting stays')
+  assert.equal(systemd.loginctl(), '')
+})
+
+test('a failed linger removal retains the record so the owner can retry', async () => {
+  const plan = linuxPlan('linger-retry')
+  const systemd = fakeSystemd('no')
+  await installService(plan, { env: systemd.env })
+  await assert.rejects(removeService(plan, { env: { ...systemd.env, FAKE_REFUSE_DISABLE: '1' } }), /could not turn off lingering/i)
+  assert.equal(systemd.linger(), 'yes')
+  assert.ok(existsSync(plan.linger.marker))
+  await removeService(plan, { env: systemd.env })
+  assert.equal(systemd.linger(), 'no')
+  assert.ok(!existsSync(plan.linger.marker))
+})
+
+test('when lingering is refused the service still starts at login, and the owner gets the exact line to run', async () => {
+  const plan = linuxPlan('linger-refused')
+  const systemd = fakeSystemd('no')
+  const done = await installService(plan, { env: { ...systemd.env, FAKE_REFUSE: '1' } })
+  assert.equal(done.linger.state, 'refused')
+  assert.equal(done.linger.command, 'sudo loginctl enable-linger me')
+  assert.match(systemd.systemctl(), /enable --now/, 'the service itself is installed')
+  const note = lingerNote(plan, done.linger)
+  assert.match(note, /starts when you log in, not at boot/)
+  assert.ok(note.includes('sudo loginctl enable-linger me'), note)
+  assert.ok(!existsSync(plan.linger.marker), 'nothing is recorded as set')
+  await removeService(plan, { env: systemd.env })
+  assert.equal(systemd.loginctl(), '', 'nothing is taken back')
+})
+
+test('a computer without logind says it could not check, and macOS has no lingering at all', async () => {
+  const plan = linuxPlan('linger-none')
+  const bare = mkdtempSync(join(scratch, 'bare-'))
+  writeFileSync(join(bare, 'systemctl'), '#!/bin/sh\nexit 0\n')
+  chmodSync(join(bare, 'systemctl'), 0o755)
+  const done = await installService(plan, { env: { ...process.env, PATH: bare } })
+  assert.equal(done.linger.state, 'unknown')
+  assert.match(lingerNote(plan, done.linger), /could not check/i)
+  assert.ok(lingerNote(plan, done.linger).includes('sudo loginctl enable-linger me'))
+
+  const mac = servicePlan({ system: 'darwin', home: '/h/.nightshift', node: '/n', cli: '/c', path: '/usr/bin', user: '/h', uid: 501 })
+  assert.equal(mac.linger, undefined)
+  assert.equal(lingerNote(mac, undefined), '')
+})

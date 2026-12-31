@@ -15,6 +15,7 @@ The site never runs anything on a computer. The line is yours to run, and [`web/
 3. Clones the repository into `~/.nightshift/app`, moves it to exactly that commit and checks that Git ended on that hash. The hash covers every file, so no other download is checked. The executor uses only Node's own modules, so nothing else is fetched.
 4. Writes one launcher, `~/.nightshift/bin/nightshift`. Your shell profile is not edited: add `~/.nightshift/bin` to `PATH` yourself if you want to type `nightshift`.
 5. With `--code`, pairs the computer. With `--service`, starts the executor at login.
+6. On Linux, says whether bubblewrap is installed. NightShift runs the test of a task only inside it, and installs nothing itself: install it with your package manager (`sudo apt install bubblewrap`, `sudo dnf install bubblewrap`). Without it a task's test is refused, not run.
 
 The whole script is one function that runs on its last line, so a download that stops half way does nothing. Run it again at any time: a folder with changes of its own is refused.
 
@@ -28,7 +29,9 @@ The whole script is one function that runs on its last line, so a download that 
 | `nightshift service install --dry-run` | Shows the file and the commands without writing or running anything |
 | `nightshift service uninstall`, `status`, `restart` | The rest of the service |
 
-The service takes the `PATH` of the terminal that installs it (without repeats or missing folders), so the agents installed there are found. When the menu app already runs the executor, the service waits: only one executor runs per computer. On Linux a user service runs only while you are logged in unless you enable lingering (`loginctl enable-linger`).
+The service takes the `PATH` of the terminal that installs it (without repeats or missing folders), so the agents installed there are found. When the menu app already runs the executor, the service waits: only one executor runs per computer. On Linux a user service runs only while you are logged in unless lingering is on. `service install` turns it on for you when the system allows that without `sudo`, and `service uninstall` turns it off again only if the installer was the one that turned it on. When the system refuses, the command prints the exact line to run once: `sudo loginctl enable-linger <user>`. `service status` says whether the executor starts at boot.
+
+Computers shows the operating system of each computer. On Linux it marks call capture, noticing calls and dictation as unavailable (they need macOS programs), and shows the sandbox of the tests: bubblewrap, or a warning with what to install.
 
 The computer's page on the site shows which commit it runs, whether that is the site's, and the commands above. A computer can be renamed there.
 

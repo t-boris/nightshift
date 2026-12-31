@@ -1620,3 +1620,38 @@ Additional checks of the review: a project deleted and recreated under its name 
 - A link cut longer than the 60 s lease ends the attempt as interrupted. This is the base product, seen during the browser check and recorded in `browser-checks.txt`; the answer and the rule were kept.
 - Guests on a lent computer stay with F23 (P2.16); an excluded member stays with F07 (P2.13).
 - **Merged and done (2026-12-31)**: PR #83 merged once into `main` at `3d80e8e017469faf60646c89d526e101521dda85` with the `Feature: always-allow-for-one-project` line; `main` contains `735e7b4` and `c916e48`. The full suite was repeated on `c916e48` before the merge: 358 of 358 (`~/nightshift-p2-stage1/evidence/F94/c916e48cce56/npm-test.txt`). No CI is configured for the repository. MarkView records `done`, verified completion, with the four criteria of REQ-001 ticked and no discrepancy. The guest scenario on a lent computer is carried to F23 (P2.16) and the excluded-member checks to F07 (P2.13), as the stage plan agreed.
+
+### P2.07 · F79 · NightShift on Linux (2026-12-31)
+
+Branch `feat/nightshift-on-windows-and-linux`. Scope of this step: the Linux part of the stage only. Windows (F112) stays out. Decisions of the supervisor (answer to the question of this step): the sandbox tool is the system `bubblewrap`, never installed by NightShift and never bypassed through Codex on Linux; when it is missing or cannot make a namespace the test is refused with instructions; the temporary folder of a test lives only in the isolated tmpfs; disposable containers are unprivileged, `seccomp=unconfined` is allowed only to prove `bwrap` under an ordinary user, `--privileged` is not allowed, no Docker socket, no data or folders of the Mac; checks that need real systemd are recorded as an environment blocker; no tokens are moved, no login is made, no money is spent, real agent turns on Linux are marked not verified; a full OS reboot is marked not verified.
+
+| REQ-001 criterion | What changes | Test that fails first |
+| --- | --- | --- |
+| 1 The one line installs and pairs an empty Linux machine | Nothing in the installer changes except what 4 needs; proved on a clean Ubuntu 24.04 container against the stand | `installer.test` (existing, kept) + live run on `ns-f79-lx` |
+| 2 A small fix with a real agent: worktree, test, diff | Test runs through the Linux sandbox; the diff reaches the site | end to end task through HTTP and executor with the Linux sandbox |
+| 3 A test that reaches the network or writes outside its worktree fails | `executor/check.mjs` gets a Linux contour: `bwrap` with a read-only root, a writable worktree only, the `.git` link read-only, a private tmpfs for `/tmp`, no network, own process group. No `bwrap` or no namespace: the check is not run, exit 126 and the words say what to install. macOS Seatbelt stays | `test/check.test.mjs` (arguments of the contour, refusal, and where `bwrap` works the real run) |
+| 4 After a reboot still paired, a waiting task starts | `service install` on Linux also turns on lingering for the user (no sudo; when refused it prints the exact `sudo loginctl enable-linger` line); `service uninstall` takes back only what install set | `installer.test` with fake `systemctl` and `loginctl` |
+| 5 Computers shows the system and marks call capture, noticing calls and dictation unavailable | The executor reports `system` (name, distribution, arch, what is unavailable and why, the test sandbox) with its stats; the service stores a checked copy; the Computers page shows it as plain information, not an error | `test/system.test.mjs` (service and DOM) |
+
+- [ ] Plan agreed by the supervisor (done, with the corrections above)
+- [ ] Red first: `check.test`, `system.test`, `installer.test` additions fail on the unchanged code
+- [ ] `executor/check.mjs`: Linux contour and safe refusal; Codex path stays for other systems
+- [ ] `executor/system.mjs`, stats report, `server/agents.mjs` whitelist, Computers page
+- [ ] `record watch on`, `record start`, dictation say "not available on Linux" instead of failing late
+- [ ] `service install` lingering
+- [ ] Full `npm test` on the Mac and on Linux (`ns-f79-lx`), `git diff --check`, `scripts/check-backlog.mjs`
+- [ ] Live run: clean Ubuntu 24.04 container, one line, pairing, agents, small fix, sandbox refusals, restart of the executor, pairing kept, a waiting task starts
+- [ ] MarkView Browser: both themes, narrow width, reload, link cut
+- [ ] Evidence in `~/nightshift-p2-stage1/evidence/F79/<rev>/`, PR opened (not merged), MarkView `in-review`
+
+#### Direct continuation · F79 verification
+
+- [PR #84](https://github.com/t-boris/nightshift/pull/84) contains the Linux executor implementation. Product code revision `45d6b32`. The earlier Cockpit session remains paused. Acceptance used local fixtures and did not call a model provider.
+- **REQ-001.1** — Ubuntu 24.04 served the install line over HTTP, installed the exact candidate, paired, started the user service and reported the detected agent fixture. Supplying the pairing code again on an empty installation was refused by the existing installer test.
+- **REQ-001.2** — a local Codex protocol fixture changed a worktree, the Linux check passed, and the site received the real diff. Authenticated model turns on Linux were not tested.
+- **REQ-001.3** — bubblewrap tests exercised writable worktree and private temporary space, denied network and writes outside the worktree, and checked the refusal when isolation could not be made.
+- **REQ-001.4** — Ubuntu ran systemd as PID 1. The user service started before opening a login after a container restart, retained its device ID, dispatched the waiting task once, and returned the passing check and diff. The host kernel was not rebooted. The first live attempt caught quoted `WorkingDirectory=` being read as a non-absolute path. The corrected unit also passes `systemd-analyze --user verify`.
+- **REQ-001.5** — Computers showed Ubuntu, bubblewrap and the three unavailable features without an error state. MarkView Browser retained the information on reload. Both classic themes fit a 400 px content section with neither tile overflowing.
+- Full Ubuntu suite before the unit syntax correction: 385/386. The backup and restore test requires Docker for `pg_dump`; the Ubuntu test container had no Docker socket. The macOS backup and restore test passed. The exact final unit was tested directly in the systemd container, and the final focused Linux suite passed 25/25.
+- Full macOS suite: 381 passed, 5 platform skips and 1 failure. The roles browser test was selecting a restart button without targeting the computer and the intended conversation. The scoped browser test passed in the roles suite, 28/28.
+- MarkView criteria 1, 3 and 5 are checked. Criteria 2 and 4 remain open for an authenticated model turn and a native Linux reboot.

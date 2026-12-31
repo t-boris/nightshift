@@ -21,7 +21,8 @@ import { serveMcp } from './mcp.mjs'
 import { git, gitAddress, inspectRepository, removeWorktree } from './git.mjs'
 import { githubRepository } from './ci.mjs'
 import { measure } from './stats.mjs'
-import { appDirectory, commitOf, installedDirectory, installService, removeService, restartService, serviceInstalled, servicePlan, serviceRunning, siteVersion, update } from './install.mjs'
+import { featureAvailable, unavailableWords } from './system.mjs'
+import { appDirectory, commitOf, installedDirectory, installService, lingerNote, lingering, removeService, restartService, serviceInstalled, servicePlan, serviceRunning, siteVersion, update } from './install.mjs'
 import { acquireLock, ensureHome, readJson, runningPid, writeJson } from './state.mjs'
 import { destinationsOf, exclude, reconcile, setWorkspace, workspaceOf } from './workspace.mjs'
 
@@ -119,7 +120,7 @@ async function readStatus (withTools) {
     paused: existsSync(pauseFile(home)),
     active: pid ? status.active ?? null : null,
     recording: recordings.recording(home)?.title ?? null,
-    watching: recordings.settings(home).watch === true,
+    watching: recordings.settings(home).watch === true && featureAvailable('call-notice'),
     call: callState(home),
     recordings: recordings.list(home).slice(-20).reverse()
       .map(({ id, title, state, erasure, note }) => ({ id, title, state, erasure, note })),
@@ -256,6 +257,11 @@ const commands = {
         return console.log(`Not taken for a call: ${(recordings.settings(home).watchIgnore ?? []).join(', ') || 'nothing of your own'}`)
       }
       const on = args[0] === 'on'
+      // A system that cannot notice calls says so, and saves nothing: this is information, not a fault.
+      if (!featureAvailable('call-notice')) {
+        if (on) throw new Error(unavailableWords('call-notice'))
+        if (args[0] !== 'off') return console.log(`${unavailableWords('call-notice')}. Nothing is watched here`)
+      }
       if (!on && args[0] !== 'off') {
         const seen = callState(home)
         const lines = [`Noticing calls is ${recordings.settings(home).watch === true ? 'on' : 'off'}. Change it with: record watch on|off`]
@@ -321,6 +327,9 @@ const commands = {
       return console.log(`Copied into NightShift. ${waits()}. Your own file stays where it is`)
     }
     if (action !== 'start') throw new Error(USAGE)
+    if (!featureAvailable('call-capture')) {
+      throw new Error(`${unavailableWords('call-capture')}. Add a recording file instead: record add <file> --space <title>`)
+    }
     if (call && !consent) {
       throw new Error('Tell everyone in the call that it is recorded and transcribed. When they agree, add --consent')
     }
@@ -506,6 +515,7 @@ const commands = {
   // The words come out on the screen and nowhere else: nothing is queued or sent to the site.
   async dictate ([action]) {
     if (action === 'start') {
+      if (!featureAvailable('dictation')) throw new Error(unavailableWords('dictation'))
       await startDictation(home)
       return console.log('Listening')
     }
@@ -683,12 +693,19 @@ const commands = {
     if (action === 'status') {
       const running = await serviceRunning(plan)
       console.log(`${serviceInstalled(plan) ? 'Installed' : 'Not installed'}${serviceInstalled(plan) ? running ? ', running' : ', not running' : ''}. Log: ${plan.log}`)
+      // On Linux a user service starts at boot only with lingering: say which it is.
+      if (serviceInstalled(plan) && plan.linger) {
+        const boot = await lingering(plan)
+        console.log(boot === 'yes' ? 'Starts at boot (lingering is on)' : boot === 'no' ? `Starts when you log in, not at boot. To start it at boot too, run once: ${plan.linger.command}` : 'Whether it starts at boot could not be checked')
+      }
       return
     }
     if (action === 'install') {
       requirePairing()
-      await installService(plan)
+      const installed = await installService(plan)
       console.log(`The executor now starts at login. File: ${plan.file}. Log: ${plan.log}`)
+      const boot = lingerNote(plan, installed.linger)
+      if (boot) console.log(boot)
       if (runningPid(home)) console.log('One is already running in a terminal: the service waits until it stops')
     } else if (action === 'uninstall') {
       await removeService(plan)

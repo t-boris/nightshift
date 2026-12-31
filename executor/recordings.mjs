@@ -7,6 +7,7 @@ import { homedir } from 'node:os'
 import { basename, extname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { readJson, writeJson } from './state.mjs'
+import { unavailableWords } from './system.mjs'
 
 const DEFAULT_RETENTION_HOURS = 72
 const ATTEMPTS = 3
@@ -95,7 +96,7 @@ export async function addFile (home, path, space, title) {
 /** The program that records. On macOS it is compiled from the source beside this file when first needed. */
 export async function captureProgram (home) {
   if (process.env.NIGHTSHIFT_CAPTURE_BIN) return process.env.NIGHTSHIFT_CAPTURE_BIN
-  if (process.platform !== 'darwin') throw new Error('Recording is available on macOS only. Add a file instead')
+  if (process.platform !== 'darwin') throw new Error(`${unavailableWords('call-capture')}. Add a recording file instead`)
   const source = fileURLToPath(new URL('./capture/capture.swift', import.meta.url))
   const plist = fileURLToPath(new URL('./capture/Info.plist', import.meta.url))
   const binary = join(home, 'bin', 'nightshift-capture')

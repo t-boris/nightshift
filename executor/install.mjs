@@ -1,7 +1,7 @@
 // Keeping this computer's NightShift current, and running it at login. Nothing here is done unless the owner types the command.
 import { execFile } from 'node:child_process'
 import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
-import { homedir, platform } from 'node:os'
+import { homedir, platform, userInfo } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
@@ -59,11 +59,17 @@ const tidy = path => [...new Set((path ?? '').split(':').filter(Boolean))].filte
 const xml = value => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
 const quoted = value => `"${String(value).replaceAll('\\', '\\\\').replaceAll('"', '\\"').replaceAll('%', '%%')}"`
 
+// Unlike ExecStart= and Environment=, these systemd path fields treat quotation marks as literal characters.
+function systemdPath (value) {
+  if (!value.startsWith('/') || /[\0\r\n]/.test(value)) throw new Error('The service needs an absolute path on one line')
+  return value.replaceAll('%', '%%')
+}
+
 /**
  * The files and commands that run the executor at login. Returned, not run, so the owner can read them (`--dry-run`)
  * and tests can check them. `path` is the PATH of the terminal that asks: an agent's own program is found through it.
  */
-export function servicePlan ({ system = platform(), home, node = process.execPath, cli, path = process.env.PATH, user = homedir(), uid = process.getuid?.() }) {
+export function servicePlan ({ system = platform(), home, node = process.execPath, cli, path = process.env.PATH, user = homedir(), uid = process.getuid?.(), account = userInfo().username }) {
   const log = join(home, 'executor.log')
   path = tidy(path)
   const custom = home !== join(user, '.nightshift')
@@ -110,17 +116,27 @@ After=network-online.target
 [Service]
 ExecStart=${quoted(node)} ${quoted(cli)} start
 Environment=${quoted(`PATH=${path}`)}
-${custom ? `Environment=${quoted(`NIGHTSHIFT_HOME=${home}`)}\n` : ''}WorkingDirectory=${quoted(home)}
+${custom ? `Environment=${quoted(`NIGHTSHIFT_HOME=${home}`)}\n` : ''}WorkingDirectory=${systemdPath(home)}
 Restart=on-failure
 RestartSec=30
-StandardOutput=append:${log}
-StandardError=append:${log}
+StandardOutput=append:${systemdPath(log)}
+StandardError=append:${systemdPath(log)}
 
 [Install]
 WantedBy=default.target
 `,
       install: [['systemctl', '--user', 'daemon-reload'], ['systemctl', '--user', 'enable', '--now', UNIT]],
       uninstall: [['systemctl', '--user', 'disable', '--now', UNIT], ['systemctl', '--user', 'daemon-reload']],
+      // A user service runs only while its user is logged in, unless lingering is on: then it starts at boot (F79).
+      // `marker` records that the installer turned it on, so that uninstall takes back only that.
+      linger: {
+        user: account,
+        show: ['loginctl', 'show-user', account, '--property=Linger', '--value'],
+        enable: ['loginctl', 'enable-linger', account],
+        disable: ['loginctl', 'disable-linger', account],
+        command: `sudo loginctl enable-linger ${account}`,
+        marker: join(home, 'linger-set-by-nightshift')
+      },
       restart: [['systemctl', '--user', 'restart', UNIT]],
       status: ['systemctl', '--user', 'is-active', UNIT]
     }
@@ -128,21 +144,55 @@ WantedBy=default.target
   throw new Error('Starting at login is set up on macOS and Linux only. Run `start` in a terminal instead')
 }
 
-const tryRun = (command, args) => run(command, args, { timeout: 30000 }).then(() => true, () => false)
+const tryRun = (command, args, env = process.env) => run(command, args, { timeout: 30000, env }).then(() => true, () => false)
+const answer = (command, args, env) => run(command, args, { timeout: 30000, env }).then(({ stdout }) => stdout.trim(), () => null)
+
+/** Is lingering on for the user: 'yes', 'no', or null when logind does not say. */
+export const lingering = (plan, env = process.env) => plan.linger ? answer(plan.linger.show[0], plan.linger.show.slice(1), env) : Promise.resolve(null)
+
+/** Turn lingering on, unless it is on already. Without sudo: when the system refuses, the owner is told the exact line instead. */
+async function enableLingering (plan, env) {
+  const { enable, command, marker } = plan.linger
+  const now = await lingering(plan, env)
+  if (now === null) return { state: 'unknown', command }
+  if (now === 'yes') return { state: 'on', command }
+  if (!await tryRun(enable[0], enable.slice(1), env)) return { state: 'refused', command }
+  writeFileSync(marker, `${new Date().toISOString()}\n`, { mode: 0o600 })
+  return { state: 'enabled', command }
+}
+
+/** What to tell the owner about starting at boot. Empty where there is no such thing (macOS starts it at login). */
+export function lingerNote (plan, linger) {
+  if (!plan.linger || !linger) return ''
+  const { user } = plan.linger
+  if (linger.state === 'enabled') return `Lingering is on for ${user}: the executor starts at boot, before anyone logs in. \`service uninstall\` turns it off again`
+  if (linger.state === 'on') return `Lingering is already on for ${user}: the executor starts at boot`
+  if (linger.state === 'unknown') return `Could not check whether the executor starts at boot (loginctl did not answer). It starts when you log in. To start it at boot too, run once: ${linger.command}`
+  return `The executor starts when you log in, not at boot. To start it at boot too, run once: ${linger.command}`
+}
 
 /** Write the file and start it. The first command only clears an older copy, so its failure is fine. */
-export async function installService (plan) {
+export async function installService (plan, { env = process.env } = {}) {
   mkdirSync(dirname(plan.file), { recursive: true })
   writeFileSync(plan.file, plan.content, { mode: 0o644 })
   for (const [index, [command, ...args]] of plan.install.entries()) {
-    const done = await tryRun(command, args)
+    const done = await tryRun(command, args, env)
     if (!done && index === plan.install.length - 1) throw new Error(`${command} ${args.join(' ')} failed. The file stays at ${plan.file}`)
   }
+  return { linger: plan.linger ? await enableLingering(plan, env) : undefined }
 }
 
-export async function removeService (plan) {
-  for (const [command, ...args] of plan.uninstall) await tryRun(command, args)
+/** Take back what install did: the unit, and lingering only if install is what turned it on. */
+export async function removeService (plan, { env = process.env } = {}) {
+  for (const [command, ...args] of plan.uninstall) await tryRun(command, args, env)
   rmSync(plan.file, { force: true })
+  if (plan.linger && existsSync(plan.linger.marker)) {
+    const [command, ...args] = plan.linger.disable
+    if (!await tryRun(command, args, env)) {
+      throw new Error(`Could not turn off lingering for ${plan.linger.user}. Run service uninstall again to retry`)
+    }
+    rmSync(plan.linger.marker, { force: true })
+  }
 }
 
 export const serviceInstalled = plan => existsSync(plan.file)

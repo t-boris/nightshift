@@ -7,7 +7,8 @@
 #   3. downloads the NightShift code into ~/.nightshift/app and moves it to exactly that commit,
 #      then checks that Git ended on that hash (the hash covers every file; nothing else is downloaded);
 #   4. writes one small launcher, ~/.nightshift/bin/nightshift;
-#   5. with --code, pairs this computer with the site, and with --service starts it at login.
+#   5. with --code, pairs this computer with the site, and with --service starts it at login;
+#   6. on Linux, says whether bubblewrap is installed: NightShift runs your tests only inside it.
 #
 # What it does not do: it does not use sudo, edit your shell profile, or start anything unless you pass --service.
 #
@@ -28,7 +29,7 @@ main() {
       --code) code="${2:-}"; shift 2 ;;
       --name) name="${2:-}"; shift 2 ;;
       --service) service=1; shift ;;
-      --help|-h) sed -n '2,17p' "$0" 2>/dev/null || echo "See https://github.com/t-boris/nightshift"; return 0 ;;
+      --help|-h) sed -n '2,18p' "$0" 2>/dev/null || echo "See https://github.com/t-boris/nightshift"; return 0 ;;
       *) echo "Unknown option: $1" >&2; return 2 ;;
     esac
   done
@@ -98,6 +99,12 @@ main() {
   fi
 
   echo
+  # The sandbox of the owner's tests on Linux is a program of the system. This script only says so: it installs nothing.
+  if [ "$(uname -s)" = Linux ] && ! command -v "${NIGHTSHIFT_BWRAP_BIN:-bwrap}" >/dev/null 2>&1; then
+    echo "Note: bubblewrap is not installed. NightShift runs the test of a task only inside it, and refuses to run a test without it."
+    echo "Install it (for example: sudo apt install bubblewrap) before the first task. This script installs nothing itself."
+    echo
+  fi
   echo "Done. The command is $launcher"
   case ":$PATH:" in *":$home/bin:"*) ;; *) echo "To type just 'nightshift', add $home/bin to your PATH (this script does not edit your profile)." ;; esac
   if [ "$service" = 1 ]; then

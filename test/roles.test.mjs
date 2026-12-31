@@ -562,10 +562,15 @@ test('P7: Start again and Remember these for the project preserve roleId and ski
   // Browser click on "Start again" re-launches with the same roleId.
   const browser = createBrowser({ baseUrl: service.url })
   try {
-    const win = await browser.openWindow({ url: '/#/computers', cookie: service.cookie })
-    await win.waitFor("return !!Array.from(document.querySelectorAll('button')).find(b => b.getAttribute('title') === 'Start again')", 'Start again button')
+    const win = await browser.openWindow({ url: `/#/computers/${device}`, cookie: service.cookie })
+    const restart = `(() => {
+      const card = Array.from(document.querySelectorAll('article.card')).find(node =>
+        node.querySelector('.head b')?.getAttribute('title') === 'slow restart')
+      return Array.from(card?.querySelectorAll('button') ?? []).find(button => button.getAttribute('title') === 'Start again')
+    })()`
+    await win.waitFor(`return !!(${restart})`, 'Start again on the cancelled concierge')
     const beforeCount = (await service.overview()).conversations.length
-    await win.eval("Array.from(document.querySelectorAll('button')).find(b => b.getAttribute('title') === 'Start again').click()")
+    await win.eval(`(${restart}).click()`)
     const restarted = await until(async () => {
       const list = (await service.overview()).conversations
       return list.length > beforeCount && list.find(c => c.id !== firstId && c.instruction === 'slow restart')

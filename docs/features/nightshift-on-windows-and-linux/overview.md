@@ -2,7 +2,7 @@
 type: feature
 id: nightshift-on-windows-and-linux
 title: P2.07 · F79 NightShift on Linux
-status: backlog
+status: in-review
 owner: Boris Tsekinovsky
 created: 2026-12-30
 provenance: "Created by an AI agent through MarkView from Second-wave review 2026-12-30: team of three with a Mac Studio, a Windows machine, a Linux machine, Mac Pros and a Windows server; tasks/todo.md \"Not verified: Linux and Windows executors\""

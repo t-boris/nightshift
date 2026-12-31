@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { recording, settings, startCapture, stopCapture } from './recordings.mjs'
 import { readJson, writeJson } from './state.mjs'
+import { featureAvailable, unavailableWords } from './system.mjs'
 
 /** Programs that are used for calls. The key is the start of a bundle identifier. */
 const CALL_APPS = [
@@ -30,7 +31,8 @@ const GONE_MS = () => number('NIGHTSHIFT_CALL_GONE_MS', 30000)
 /** A recording that was started for a call stops by itself this long after the call program let go of the microphone. */
 const STOP_MS = () => number('NIGHTSHIFT_CALL_STOP_MS', 90000)
 
-export const watching = home => settings(home).watch === true
+// A system that cannot notice calls never watches, whatever an old setting says: it is not a fault to report every time.
+export const watching = home => settings(home).watch === true && featureAvailable('call-notice')
 
 /** What the watcher sees and asks, for the menu app and for `record watch`. Written only when it changes. */
 export const stateFile = home => join(home, 'calls.json')
@@ -51,7 +53,7 @@ const mine = (home, id) => readJson(asked(home), []).includes(id)
 /** The program that lists microphone users. On macOS it is compiled from the source beside this file when first needed. */
 async function program (home) {
   if (process.env.NIGHTSHIFT_MICWATCH_BIN) return process.env.NIGHTSHIFT_MICWATCH_BIN
-  if (process.platform !== 'darwin') throw new Error('Noticing calls is available on macOS only')
+  if (process.platform !== 'darwin') throw new Error(unavailableWords('call-notice'))
   const source = fileURLToPath(new URL('./capture/micwatch.swift', import.meta.url))
   const binary = join(home, 'bin', 'nightshift-micwatch')
   if (existsSync(binary) && statSync(binary).mtimeMs >= statSync(source).mtimeMs) return binary
