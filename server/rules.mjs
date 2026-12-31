@@ -1,4 +1,5 @@
 // "Always allow": what a computer's agents may do from now on without asking.
+import { posix } from 'node:path'
 import { sha256 } from '../shared/protocol.mjs'
 
 const SHOWN = 200
@@ -23,11 +24,16 @@ export function plain (command) {
 export function ruleFor (kind, detail) {
   if (detail?.network || detail?.grantRoot) return null
   if (kind === 'file_change') {
-    const inside = !detail.cwd || (detail.files ?? []).every(f => !f.startsWith('/') || f.replace(/^\/private/, '')
-      .startsWith(`${detail.cwd.replace(/^\/private/, '')}/`))
+    // Unknown tools (including an ACP execute without a command) must never inherit file permission.
+    if (!Array.isArray(detail?.files) || !detail.files.length || typeof detail.cwd !== 'string' ||
+        !posix.isAbsolute(detail.cwd) || (detail.tool && !['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'edit'].includes(detail.tool))) return null
+    const normal = path => path.replace(/^\/private\//, '/')
+    const root = posix.resolve(normal(detail.cwd))
+    const inside = detail.files.every(f => typeof f === 'string' && f && !f.includes('\\') &&
+      posix.resolve(root, normal(f)).startsWith(`${root}/`))
     return inside ? { files: true } : null
   }
-  if (kind !== 'command' || typeof detail?.command !== 'string' || !detail.command) return null
+  if (kind !== 'command' || typeof detail?.command !== 'string' || !detail.command.trim()) return null
   // Anything else can still be allowed word for word: such a rule covers that command and no other.
   const command = plain(detail.command)
   if (!command) return exactly(detail.command)
@@ -40,14 +46,22 @@ export function ruleFor (kind, detail) {
   return { command: words.slice(0, length).join(' ') }
 }
 
-/** Whether one of the rules of a computer covers this request. */
-export function covered (rules, kind, detail) {
+// Keep the command/files nested. A pre-F94 matcher must never interpret a scoped grant as global.
+export const scopedRule = (rule, projectId, ownerId) => ({ rule, projectId, ownerId })
+
+/** The service supplies the dispatch snapshot and identities. A guest cannot use a blanket grant. */
+export function covered (rules, kind, detail, { projectId, owner, actor } = {}) {
   const asked = ruleFor(kind, detail)
   if (!asked) return false
-  if (asked.files) return rules.some(r => r.files)
-  const command = plain(detail.command)
-  const fingerprint = sha256(command ?? detail.command)
-  return rules.some(r => r.exact
-    ? r.sha === fingerprint
-    : Boolean(r.command && command) && (command === r.command || command.startsWith(`${r.command} `)))
+  const command = !asked.files && plain(detail.command)
+  const fingerprint = !asked.files && sha256(command ?? detail.command)
+  return rules.some(entry => {
+    const scoped = Object.hasOwn(entry, 'projectId') || Object.hasOwn(entry, 'rule')
+    if (scoped ? !projectId || !owner || entry.projectId !== projectId || entry.ownerId !== owner : actor !== owner) return false
+    const rule = scoped ? entry.rule : entry
+    if (asked.files) return rule?.files === true
+    return rule?.exact
+      ? rule.sha === fingerprint
+      : Boolean(rule?.command && command) && (command === rule.command || command.startsWith(`${rule.command} `))
+  })
 }

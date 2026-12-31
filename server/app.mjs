@@ -476,8 +476,12 @@ export async function createApp ({
         return json(response, 200, result)
       })),
     // What the computers may do, what it costs and what stops it.
+    route('PATCH', '/api/devices/:device/rules', {
+      json: true, fields: ['index', 'revision', 'action'], body: { projectId: 'project' }
+    }, async ({ response, account, params, body }) =>
+      json(response, 200, await tasks.changeRule(pool, account, params.device, body))),
     route('PATCH', '/api/devices/:device/limits', {
-      json: true, fields: ['slots', 'hours', 'allowedAgents', 'paused', 'name', 'concierge', 'allowRules']
+      json: true, body: { 'allowRules[].projectId': 'project' }, fields: ['slots', 'hours', 'allowedAgents', 'paused', 'name', 'concierge', 'allowRules']
     }, async ({ response, account, params, body }) => {
       const result = await tasks.setLimits(pool, account, params.device, body)
       channel.tick()
@@ -638,7 +642,7 @@ export async function createApp ({
       channel.tick()
       return json(response, 200, result)
     }),
-    route('POST', '/api/approvals/:approval', { json: true, fields: ['decision', 'revision', 'answers', 'always'] }, async ({ response, account, params, body }) => {
+    route('POST', '/api/approvals/:approval', { json: true, body: { projectId: 'project' }, fields: ['decision', 'revision', 'answers', 'always'] }, async ({ response, account, params, body }) => {
       const result = await tasks.answerApproval(pool, account, params.approval, body)
       channel.tick()
       return json(response, 200, result)

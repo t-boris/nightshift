@@ -822,3 +822,33 @@ strong.code { font: 600 1.3rem var(--mono); letter-spacing: .15em; color: var(--
   .role-form { padding: 12px; }
   .role-form button, .role-heading button { min-height: 42px; }
 }
+
+/* Computer permissions. Separate a single answer from a standing grant. */
+.approval { min-width: 0; overflow-wrap: anywhere; }
+.always-options { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 12px; }
+.always-options .actions { margin-bottom: 2px; }
+.always-options .always-project { border-color: var(--blue); color: var(--ink-accent); font-weight: 600; }
+.rule-panel { min-width: 0; margin: 6px 0; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-side); }
+.rule-heading, .rule-entry, .rule-restrict { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.rule-heading { justify-content: space-between; }
+.rule-heading h3 { margin: 0; color: var(--bright); font-size: 14px; }
+.rule-panel select { margin: 0; width: auto; max-width: 100%; min-width: 0; }
+.rule-heading select { flex: 0 1 16rem; }
+.rule-list { margin-top: 10px; }
+.rule-entry { padding: 10px 0; border-top: 1px solid var(--line); }
+.rule-entry:last-child { padding-bottom: 0; }
+.rule-title { flex: 1 1 12rem; min-width: 0; display: grid; gap: 3px; overflow-wrap: anywhere; }
+.rule-title code { color: var(--bright); font: 600 13px/1.5 var(--mono); }
+.rule-local { color: var(--ink-accent); font-weight: 600; }
+.rule-global { color: color-mix(in srgb, var(--orange) 50%, var(--bright)); }
+.rule-restrict { flex: 0 1 23rem; min-width: 0; }
+.rule-restrict select { flex: 1 1 9rem; }
+.rule-panel :is(button, select), .approval button { min-height: 34px; }
+.rule-panel button:hover, .always-options button:hover { border-color: var(--blue); }
+.rule-panel .rule-remove:hover { border-color: var(--red); }
+@media (max-width: 800px) {
+  .rule-panel :is(button, select), .approval button { min-height: 44px; }
+  .rule-heading select { flex-grow: 1; }
+  .rule-restrict { order: 1; }
+  .always-options button { width: 100%; }
+}

@@ -8,6 +8,7 @@ import { lockDevice, PRIORITIES } from './scheduler.mjs'
 import { automaticWait, automaticWaits, moveOptions, routingOf } from './routing.mjs'
 import { repositoryDefaults, resolveWorkerSettings, settingsForAgent, workerSettings } from './worker-settings.mjs'
 import { roleOptions, snapshot, scopedRole } from './roles.mjs'
+import { ruleFor, scopedRule } from './rules.mjs'
 import { conciergeMode } from './agents.mjs'
 
 const text = (value, name, max) => {
@@ -142,7 +143,7 @@ export async function setLimits (pool, accountId, deviceId, input = {}, by = per
   if (input.allowRules !== undefined) {
     const rules = input.allowRules
     if (!Array.isArray(rules) || rules.length > 200 ||
-        !rules.every(r => r?.files === true || typeof r?.command === 'string')) {
+        !rules.every(r => r?.files === true || typeof r?.command === 'string' || (r?.projectId && r?.rule))) {
       throw new HttpError(400, 'Rules must be a list')
     }
     // Rules are made only with "Always allow" on a real request. Here they can only be taken away.
@@ -167,6 +168,36 @@ export async function setLimits (pool, accountId, deviceId, input = {}, by = per
       }
     }
     await record(db, { owner: accountId, by, subject: 'device', id: deviceId, action: 'limits', detail })
+    return { id: deviceId }
+  })
+}
+
+const rulesRevision = rules => sha256(canonical(rules))
+
+/** Modify exactly one stored grant. A stale list cannot delete another grant or undo a concurrent edit. */
+export async function changeRule (pool, accountId, deviceId, { action, index, revision, projectId }) {
+  return transaction(pool, async db => {
+    const device = await lockDevice(db, deviceId)
+    if (!device || device.account_id !== accountId) throw new HttpError(404, 'Unknown computer')
+    const rules = device.allow_rules
+    if (revision !== rulesRevision(rules)) throw new HttpError(409, 'The rules have changed. Check the list and try again.')
+    if (!Number.isInteger(index) || !rules[index]) throw new HttpError(404, 'Unknown rule')
+    const entry = rules[index]
+    if (action === 'narrow') {
+      if (entry.projectId) throw new HttpError(409, 'This rule is already limited to a project')
+      if (!projectId || typeof projectId !== 'string') throw new HttpError(400, 'Choose a project')
+      const project = await db.query('SELECT id FROM project WHERE id = $1 AND account_id = $2 FOR KEY SHARE', [projectId, accountId])
+      if (!project.rowCount) throw new HttpError(404, 'Unknown project')
+      const limited = scopedRule(entry, projectId, accountId)
+      if (rules.some(r => canonical(r) === canonical(limited))) rules.splice(index, 1)
+      else rules[index] = limited
+    } else if (action === 'remove') rules.splice(index, 1)
+    else throw new HttpError(400, 'Choose narrow or remove')
+    await db.query('UPDATE device SET allow_rules = $2 WHERE id = $1', [deviceId, JSON.stringify(rules)])
+    await record(db, {
+      owner: accountId, by: person(accountId), subject: 'device', id: deviceId, action: 'allow_rule_' + action,
+      detail: { projectId: action === 'narrow' ? projectId : entry.projectId, total: rules.length }
+    })
     return { id: deviceId }
   })
 }
@@ -413,7 +444,7 @@ function answersTo (detail, answers) {
 }
 
 /** Resolve one approval once, for the current attempt only. The first answer wins. */
-export async function answerApproval (pool, accountId, approvalId, { decision, revision, answers, always } = {}) {
+export async function answerApproval (pool, accountId, approvalId, { decision, revision, answers, always, projectId } = {}) {
   if (decision !== 'accept' && decision !== 'decline') throw new HttpError(400, 'Decision must be accept or decline')
   return transaction(pool, async db => {
     // The computer first, then the request: the order of an ingest and of the managers' tick. Answering writes a command
@@ -425,11 +456,17 @@ export async function answerApproval (pool, accountId, approvalId, { decision, r
     await lockDevice(db, owned.device_id)
     const { rows: [approval] } = await db.query(
       `SELECT a.*, t.generation AS attempt_generation, t.device_id, t.state, t.lease_expires_at > now() AS leased,
-              k.status AS task_status, d.revoked_at
+              k.status AS task_status, t.rule_project_id, d.account_id AS device_owner, d.revoked_at
        FROM approval a JOIN attempt t ON t.id = a.attempt_id JOIN task k ON k.id = t.task_id
        JOIN device d ON d.id = t.device_id
        WHERE a.id = $1 AND k.account_id = $2 FOR UPDATE OF a`, [approvalId, accountId])
     if (!approval) throw new HttpError(404, 'Unknown approval')
+    if (always === 'project') {
+      if (!projectId || typeof projectId !== 'string') throw new HttpError(400, 'Choose a project')
+      if (projectId !== approval.rule_project_id) throw new HttpError(404, 'Unknown project')
+    } else if (projectId !== undefined || (always !== undefined && typeof always !== 'boolean')) {
+      throw new HttpError(400, 'Choose a valid rule scope')
+    }
     if (approval.revision !== revision) throw new HttpError(409, 'The question has changed. Reload and answer again')
     if (approval.status === 'answered') {
       if (approval.decision === decision) return { decision, repeated: true }
@@ -442,17 +479,21 @@ export async function answerApproval (pool, accountId, approvalId, { decision, r
     const given = approval.kind === 'question' && decision === 'accept' ? answersTo(approval.detail, answers) : null
     // "Always allow" keeps the rule that was shown with the request, never one sent by the browser.
     // Adding a new persistent rule is recorded on the computer's history without any command text.
-    if (always === true && decision === 'accept' && approval.detail.always) {
+    if (always && decision === 'accept') {
+      if (approval.device_owner !== accountId) throw new HttpError(404, 'Unknown approval')
+      const rule = ruleFor(approval.kind, approval.detail)
+      if (!rule || canonical(rule) !== canonical(approval.detail.always)) throw new HttpError(409, 'No matching rule was offered')
+      const entry = projectId ? scopedRule(rule, projectId, accountId) : rule
       const added = await db.query(
         `UPDATE device SET allow_rules = allow_rules || $2::jsonb
-         WHERE id = $1 AND NOT allow_rules @> $2::jsonb
+         WHERE id = $1 AND NOT EXISTS (SELECT FROM jsonb_array_elements(allow_rules) r WHERE r = ($2::jsonb -> 0))
          RETURNING jsonb_array_length(allow_rules) AS total`,
-        [approval.device_id, JSON.stringify([approval.detail.always])])
+        [approval.device_id, JSON.stringify([entry])])
       if (added.rowCount) {
         await record(db, {
           owner: accountId, by: person(accountId), subject: 'device', id: approval.device_id,
           action: 'allow_rule_add',
-          detail: { kind: approval.detail.always.files ? 'files' : 'command', total: added.rows[0].total }
+          detail: { projectId, kind: rule.files ? 'files' : 'command', total: added.rows[0].total }
         })
       }
     }
@@ -700,7 +741,7 @@ export async function overview (pool, accountId) {
   return {
     // The forms need offered names. Descriptions are still fetched only when preparing a conversation.
     devices: devices.rows.map(d => ({
-      ...d, concierge: desks.has(d.id),
+      ...d, concierge: desks.has(d.id), rules_revision: rulesRevision(d.allow_rules),
       agents: (d.agents ?? []).map(({ skills, ...agent }) => ({ ...agent, skillCount: skills?.length ?? 0, skillNames: (skills ?? []).map(s => s.name) }))
     })),
     repositories: repositories.rows,

@@ -51,10 +51,15 @@ export function card (approval, agent, place) {
     d.reason && el('p', {}, d.reason),
     el('div', { class: 'actions' },
       el('button', { onclick: () => send({ decision: 'accept' }) }, 'Allow once'),
-      d.always && el('button', { class: 'plain', onclick: () => send({ decision: 'accept', always: true }) },
-        d.always.files ? 'Always allow file changes'
-          : d.always.exact ? 'Always allow this exact command' : `Always allow “${d.always.command} …”`),
-      el('button', { class: 'danger', onclick: () => send({ decision: 'decline' }) }, 'Decline')))
+      el('button', { class: 'danger', onclick: () => send({ decision: 'decline' }) }, 'Decline')),
+    d.always && el('div', { class: 'always-options', role: 'group', 'aria-label': 'Always allow' },
+      el('b', {}, 'Always allow ', d.always.files ? 'file changes' : d.always.exact ? 'this exact command' : `“${d.always.command} …”`,
+        d.ruleComputer && ` on ${d.ruleComputer}`),
+      el('div', { class: 'actions' },
+        d.ruleProject && el('button', { class: 'plain always-project',
+          onclick: () => send({ decision: 'accept', always: 'project', projectId: d.ruleProject.id }) }, `Only in ${d.ruleProject.name}`),
+        el('button', { class: 'plain always-computer', onclick: () => send({ decision: 'accept', always: true }) },
+          'Everything on this computer'))))
 }
 
 const summaryOf = q => q.kind === 'question'
