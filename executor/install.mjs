@@ -196,5 +196,8 @@ export async function removeService (plan, { env = process.env } = {}) {
 }
 
 export const serviceInstalled = plan => existsSync(plan.file)
-export const serviceRunning = plan => tryRun(...plan.status)
+export function serviceRunning (plan, { env = process.env } = {}) {
+  const [command, ...args] = plan.status
+  return tryRun(command, args, env)
+}
 export const restartService = async plan => { for (const [command, ...args] of plan.restart) await tryRun(command, args) }
