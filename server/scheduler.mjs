@@ -1,7 +1,6 @@
 // Which waiting task a computer takes next, with which agent, and why (F19, F21).
-import { blockReason } from '../shared/agents.mjs'
 import { reserve } from './budget.mjs'
-import { AGENT_MODES, closedReason, revisionOnClone } from './routing.mjs'
+import { agentReason, AGENT_MODES, closedReason, revisionOnClone } from './routing.mjs'
 
 export { closedReason }
 export const PRIORITIES = ['normal', 'high', 'urgent']
@@ -38,7 +37,8 @@ export async function nextEligible (db, device, attemptId) {
   const usableAgents = (device.agents ?? [])
     .filter(a => a.available && a.destination && a.destination !== 'unknown' &&
       (!device.allowed_agents || device.allowed_agents.includes(a.id)))
-    .map(a => ({ id: a.id, destination: a.destination }))
+    .map(a => ({ id: a.id, destination: a.destination, models: a.models ?? [], skills: (a.skills ?? []).map(s => s.name),
+      full_access: a.fullAccess === true, worker_settings: a.workerSettings === true }))
 
   let cursor = null
   for (let page = 0; page < MAX_PAGES; page++) {
@@ -67,9 +67,15 @@ export async function nextEligible (db, device, attemptId) {
              coalesce((SELECT mode FROM task_message m WHERE m.task_id = t.id ORDER BY m.created_at DESC, m.id DESC LIMIT 1), t.mode)
                NOT IN ('change', 'investigate', 'concierge')
              OR EXISTS (
-               SELECT 1 FROM jsonb_to_recordset($5::jsonb) AS a(id text, destination text)
+               SELECT 1 FROM jsonb_to_recordset($5::jsonb) AS a(id text, destination text, models text[], skills text[], full_access boolean, worker_settings boolean)
                WHERE (a.id = t.agent OR a.id = ANY(t.fallback_agents))
                  AND a.destination = ANY(r.destinations)
+                 AND (t.worker_settings = '{}' OR (
+                   a.worker_settings
+                   AND (NOT t.worker_settings ? 'model' OR t.worker_settings->>'model' = ANY(a.models))
+                   AND (NOT t.worker_settings ? 'skills' OR t.worker_settings->'skills' <@ to_jsonb(a.skills))
+                   AND (t.worker_settings->>'permission' IS DISTINCT FROM 'full' OR a.full_access)
+                 ))
              )
            )
          ))
@@ -102,9 +108,7 @@ export async function nextEligible (db, device, attemptId) {
       if (AGENT_MODES.includes(mode)) {
         agent = null
         for (const candidate of [task.agent, ...task.fallback_agents]) {
-          const reason = device.allowed_agents && !device.allowed_agents.includes(candidate)
-            ? `${candidate} is not allowed on ${device.name}`
-            : blockReason(device.agents, candidate, task.destinations, device.name)
+          const reason = agentReason(device, candidate, task.destinations, task.worker_settings)
           if (!reason) {
             agent = candidate
             break

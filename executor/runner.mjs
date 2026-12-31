@@ -276,20 +276,27 @@ export class Runner {
     const cwd = concierge
       ? (command.call ? callDirectory(this.home, command.call, this.repository.path) : command.manager?.folder ? projectDirectory(this.home, command.manager.folder) : this.repository.path)
       : this.#worktree.directory
-    const { skills, missing } = concierge ? await chosenSkills(this.#agent, command.skills) : { skills: [], missing: [] }
+    const { skills, missing } = command.skills?.length ? await chosenSkills(this.#agent, command.skills) : { skills: [], missing: [] }
+    if (!concierge && missing.length) throw new Error(`Skills no longer available: ${missing.join(', ')}`)
+    this.#assertContinuing()
     for (const name of missing) this.#emit('progress', { type: 'blocked', text: `The skill ${name} is not available on this computer` })
+    const permission = this.#permission()
+    if (!concierge && command.workerSettings?.permission === 'full' && permission !== 'full') {
+      throw new Error('Full access is no longer allowed on this computer')
+    }
     this.#session = AGENTS[this.#agent].session({
       model: command.model,
-      permission: this.#permission(),
+      permission,
       // Claude Code is given a folder with the chosen skills; Codex finds them in its working folder and is told their names.
-      ...(concierge && this.#agent === 'codex' ? { skills: lendToCodex(cwd, skills) } : {}),
+      ...(this.#agent === 'codex' ? { skills: concierge ? lendToCodex(cwd, skills) : skills } : {}),
+      skillNames: skills.map(s => s.name),
       ...(skills.length && this.#agent === 'claude' ? { plugin: claudePlugin(this.home, skills) } : {}),
       cwd,
       resume: command.continueFrom?.agent === this.#agent ? command.continueFrom.session : null,
       hooks: {
-        started: (session, turn) => {
+        started: (session, turn, launch) => {
           this.#update({ threadId: session, turnId: turn })
-          this.#emit('turn_started', { threadId: session, turnId: turn })
+          this.#emit('turn_started', { threadId: session, turnId: turn, launch })
           if (this.#stopReason) this.#session.cancel()
         },
         progress: item => this.#progress(item),
@@ -304,7 +311,7 @@ export class Runner {
     // A continued conversation already knows who it is.
     const resumed = command.continueFrom?.agent === this.#agent && command.continueFrom.session
     const given = skills.length ? `\n\nSkills given to you: ${skills.map(s => s.name).join(', ')}. Use one whenever its description fits what is asked.` : ''
-    const prompt = !concierge ? task : resumed ? command.instruction : `${command.call ? CALL_PROMPT : command.manager ? MANAGER_PROMPT : PROMPT}${given}\n\n${command.instruction}`
+    const prompt = !concierge ? task + given : resumed ? command.instruction : `${command.call ? CALL_PROMPT : command.manager ? MANAGER_PROMPT : PROMPT}${given}\n\n${command.instruction}`
     const stopCheckpoints = concierge ? async () => {} : this.#startCheckpoints()
     try {
       return await this.#session.run(prompt)

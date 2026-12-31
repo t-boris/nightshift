@@ -76,6 +76,7 @@ export async function capability (home, id) {
     models: reason ? [] : await modelsOf(id, version),
     skills: reason ? [] : described(await skillsOf(id)),
     fullAccess: fullAccessAllowed(home, id),
+    workerSettings: true,
     controls,
     checkedAt: current ? record.checkedAt : null,
     // Missing token counters limit an agent but do not make it unusable: usage then shows as unknown.

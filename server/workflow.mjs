@@ -7,6 +7,8 @@ import { person, record, system } from './activity.mjs'
 import { HttpError } from './errors.mjs'
 import { ancestors, normalize, validate } from './graph.mjs'
 import { cancelTask, FINISHED, insertTask, queueAttempt } from './tasks.mjs'
+import { repositoryDefaults, resolveWorkerSettings } from './worker-settings.mjs'
+import { automaticWaits } from './routing.mjs'
 import { ownedProject } from './projects.mjs'
 import { move } from './work.mjs'
 
@@ -188,7 +190,7 @@ export async function takeLibraryVersion (pool, accountId, id) {
 }
 
 const FORMAT = 'nightshift-workflow'
-const FORMAT_VERSION = 1
+const FORMAT_VERSION = 2
 
 /** The draft as a file that can be shared: the name and the steps. No ids, computers, runs or settings of this account. */
 export async function exportWorkflow (pool, accountId, id) {
@@ -205,7 +207,7 @@ export async function importWorkflow (pool, accountId, document, input = {}) {
   }
   if (!Array.isArray(document.definition?.steps) || !document.definition.steps.length) throw new HttpError(400, 'The file has no steps')
   if (document.definition.steps.length > 30) throw new HttpError(400, 'A workflow has 1 to 30 steps')
-  const draft = normalize(document.definition)
+  const draft = normalize(document.definition, document.version >= 2)
   return transaction(pool, async db => {
     const projectId = await ownedProject(db, accountId, input?.projectId)
     const id = newId('wf')
@@ -244,10 +246,11 @@ export async function startRun (pool, accountId, requestKey, input = {}) {
     const problems = validate(version.definition, await eligibility(db, accountId))
     if (problems.length) throw new HttpError(409, problems.map(p => p.message).join('; '))
     const id = newId('run')
+    const defaults = await repositoryDefaults(db, accountId, item.project_repository_id ?? item.repository_id)
     await db.query(
-      `INSERT INTO run (id, account_id, request_key, version_id, work_item_id, repository_id, priority, author_account)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$2)`,
-      [id, accountId, requestKey, version.id, item.id, item.repository_id, ['normal', 'high', 'urgent'].indexOf(input.priority ?? 'normal')])
+      `INSERT INTO run (id, account_id, request_key, version_id, work_item_id, repository_id, priority, author_account, worker_defaults)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$2,$8)`,
+      [id, accountId, requestKey, version.id, item.id, item.repository_id, ['normal', 'high', 'urgent'].indexOf(input.priority ?? 'normal'), defaults])
     await record(db, { owner: accountId, by: person(accountId), subject: 'run', id, action: 'start', detail: { workflowId: input.workflowId, workItemId: item.id } })
     if (item.state === 'ready') await move(db, item, 'implementing', accountId)
     return { id, existing: false }
@@ -267,13 +270,20 @@ export async function runDetail (pool, accountId, id) {
   const { rows: steps } = await pool.query(
     `SELECT s.step_id, s.iteration, s.current, s.status, s.task_id, s.output, s.started_at, s.finished_at, s.decided_account,
             t.number AS task_number, t.status AS task_status, t.status_reason, t.instruction AS input,
-            a.agent, d.name AS computer, a.result->'usage'->>'totalTokens' AS tokens, a.cost->>'usd' AS usd,
+            a.agent, a.launch, d.name AS computer, t.routing, t.mode, t.project_repository_id, t.required_labels,
+            t.required_commit, t.fallback_agents, t.agent AS requested_agent, t.worker_settings, a.result->'usage'->>'totalTokens' AS tokens, a.cost->>'usd' AS usd,
             (SELECT count(*)::int FROM approval p WHERE p.attempt_id = a.id AND p.status = 'pending') AS questions
      FROM run_step s LEFT JOIN task t ON t.id = s.task_id
-     LEFT JOIN attempt a ON a.task_id = t.id AND a.generation = t.generation
+     LEFT JOIN attempt a ON a.task_id = t.id AND (a.id = s.attempt_id OR (s.attempt_id IS NULL AND a.generation = t.generation))
      LEFT JOIN device d ON d.id = a.device_id
      WHERE s.run_id = $1 ORDER BY s.started_at, s.iteration`, [id])
-  return { ...run, steps }
+  const waiting = await automaticWaits(pool, accountId, steps.filter(s => s.status === 'active')
+    .map(s => ({ ...s, id: s.task_id, status: s.task_status, agent: s.requested_agent })))
+  const detail = steps.map(({ routing, mode, project_repository_id, required_labels, required_commit,
+    fallback_agents, requested_agent, worker_settings, ...step }) => ({
+    ...step, status_reason: step.status === 'active' ? waiting.get(step.task_id) ?? step.status_reason : null
+  }))
+  return { ...run, steps: detail }
 }
 
 /** The owner passes or refuses an approval gate. */
@@ -358,16 +368,16 @@ async function pass (db, run, steps) {
     if (!FINISHED.includes(task.status)) continue
     if (task.status === 'cancelled') return finishRun(db, run, 'stopped', `${step.name} was stopped`)
     const { rows: [attempt] } = await db.query(
-      'SELECT result FROM attempt WHERE task_id = $1 AND generation = $2', [task.id, task.generation])
+      'SELECT id, result FROM attempt WHERE task_id = $1 AND generation = $2', [task.id, task.generation])
     const summary = attempt?.result?.summary ?? ''
     const verdict = [...summary.matchAll(VERDICT)].at(-1)?.[1].toLowerCase()
     const passed = task.status === 'succeeded' && (step.role !== 'review' || verdict === 'approve')
     const output = step.kind === 'check' || (!passed && task.status !== 'succeeded')
       ? [attempt?.result?.test ? `Exit ${attempt.result.test.exitCode}\n${String(attempt.result.test.output ?? '')}` : task.status_reason, summary].filter(Boolean).join('\n')
       : step.role === 'review' && !verdict ? `The review gave no verdict.\n${summary}` : summary
-    await db.query(`UPDATE run_step SET status = $4, output = $5, finished_at = now()
+    await db.query(`UPDATE run_step SET status = $4, output = $5, finished_at = now(), attempt_id = $6
       WHERE run_id = $1 AND step_id = $2 AND iteration = $3`,
-    [run.id, step.id, row.iteration, passed ? 'passed' : 'failed', output.slice(-CONTEXT)])
+    [run.id, step.id, row.iteration, passed ? 'passed' : 'failed', output.slice(-CONTEXT), attempt?.id ?? null])
   }
 
   rows = await currentSteps(db, run.id)
@@ -431,6 +441,7 @@ async function repair (db, run, steps, failed, failedRow, rows) {
     body: `${failed.name} did not pass. Correct the change.\n\n${failedRow.output ?? ''}`.slice(0, 20000),
     mode: 'change',
     data: {},
+    ...stepLaunch(run, target),
     by: system('workflow')
   })
   await db.query(`INSERT INTO run_step (run_id, step_id, iteration, status, task_id) VALUES ($1,$2,$3,'active',$4)`,
@@ -448,6 +459,14 @@ async function changeOf (db, run) {
   return change
 }
 
+function stepLaunch (run, step) {
+  const options = resolveWorkerSettings(run.worker_defaults, step.settings)
+  if (!Object.keys(options).length && !Object.keys(step.settings ?? {}).length &&
+      !Object.keys(run.worker_defaults ?? {}).length) return {}
+  const [agent, ...fallbackAgents] = step.agents ?? []
+  return { options, agent, fallbackAgents }
+}
+
 async function start (db, run, steps, step, rows) {
   if (step.kind === 'approval') return { status: 'waiting' }
   const { rows: [item] } = await db.query('SELECT * FROM work_item WHERE id = $1', [run.work_item_id])
@@ -461,7 +480,7 @@ async function start (db, run, steps, step, rows) {
     const { rows: [task] } = await db.query('SELECT * FROM task WHERE id = $1 FOR UPDATE', [change.task_id])
     await queueAttempt(db, task, {
       requestKey: `${run.id}-${step.id}`.slice(0, 100), body: step.instruction, mode: 'change', data: {}, by: system('workflow'),
-      labels: step.labels ?? [], requiredCommit: change.head
+      labels: step.labels ?? [], requiredCommit: change.head, ...stepLaunch(run, step)
     })
     return { status: 'active', taskId: task.id }
   }
@@ -496,6 +515,7 @@ async function start (db, run, steps, step, rows) {
     baseRef: mode === 'change' ? null : change?.head ?? null,
     agent,
     fallbackAgents,
+    ...(step.kind === 'agent' ? { settings: step.settings, defaults: run.worker_defaults } : {}),
     mode,
     priority: ['normal', 'high', 'urgent'][run.priority],
     workItemId: item.id,

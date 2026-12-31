@@ -146,7 +146,7 @@ test('a workflow is exported as a file without ids and imported as a draft with 
   assert.match(exported.headers.get('content-disposition'), /Shared-one\.nightshift-workflow\.json/)
   assert.deepEqual(Object.keys(exported.body).sort(), ['definition', 'format', 'name', 'version'])
   assert.equal(exported.body.format, 'nightshift-workflow')
-  assert.equal(exported.body.version, 1)
+  assert.equal(exported.body.version, 2)
   const text = JSON.stringify(exported.body)
   assert.ok(!text.includes(id) && !text.includes('account') && !text.includes('wfv_'), 'nothing of this account is in the file')
 
@@ -173,7 +173,7 @@ test('a file that is not a workflow, is too new, or has nothing in it is refused
   await refuse({ steps: [] }, 400, /not a NightShift workflow file/)
   await refuse({ format: 'other', version: 1, name: 'x', definition: APPROVAL }, 400, /not a NightShift workflow file/)
   await refuse({ format: 'nightshift-workflow', name: 'x', definition: APPROVAL }, 400, /format version/)
-  await refuse({ format: 'nightshift-workflow', version: 2, name: 'x', definition: APPROVAL }, 422, /format 2.*update it/)
+  await refuse({ format: 'nightshift-workflow', version: 3, name: 'x', definition: APPROVAL }, 422, /format 3.*update it/)
   await refuse({ format: 'nightshift-workflow', version: 1, name: 'x', definition: { steps: [] } }, 400, /no steps/)
   await refuse({ format: 'nightshift-workflow', version: 1, name: 'x', definition: { steps: Array.from({ length: 31 }, (_, n) => ({ id: `s${n}`, kind: 'approval' })) } }, 400, /1 to 30 steps/)
   assert.equal((await call('workflows/import', 'POST', { document: { format: 'nightshift-workflow', version: 1, name: 'x', definition: APPROVAL }, projectId: 'prj_nowhere' })).status, 404)

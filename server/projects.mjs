@@ -1,3 +1,4 @@
+import { workerSettings } from './worker-settings.mjs'
 // Projects group repositories. New repositories are cloned or created by the owner's computer on request.
 import { folderNameOf, folderOfProject, isFolderName, isRepositoryAddress } from '../shared/address.mjs'
 import { newId } from '../shared/protocol.mjs'
@@ -79,12 +80,18 @@ export async function change (pool, accountId, id, input) {
   const name = input?.name === undefined ? null : nameOf(input.name)
   if (input?.color !== undefined && !COLORS.includes(input.color)) throw new HttpError(400, 'Unknown colour')
   const settings = input?.settings === undefined ? null : await settingsOf(pool, accountId, input.settings)
+  const worker = input?.settings?.worker === undefined ? null : workerSettings(input.settings.worker)
+  const manager = worker && Object.keys(input.settings).every(key => key === 'worker') ? null : settings
   // The history keeps what was set, as it was kept.
-  const detail = Object.fromEntries(Object.entries({ name, color: input?.color ?? null, settings }).filter(([, value]) => value !== null))
+  const detail = Object.fromEntries(Object.entries({ name, color: input?.color ?? null, settings: worker ? { ...settings, worker } : settings }).filter(([, value]) => value !== null))
   return transaction(pool, async db => {
     const done = await db.query(
-      'UPDATE project SET name = coalesce($3, name), color = coalesce($4, color), settings = coalesce($5::jsonb, settings) WHERE id = $1 AND account_id = $2',
-      [id, accountId, name, input?.color ?? null, settings && JSON.stringify(settings)])
+      `UPDATE project SET name = coalesce($3, name), color = coalesce($4, color),
+         settings = coalesce($5::jsonb, settings - 'worker') ||
+           CASE WHEN $6::jsonb IS NOT NULL THEN jsonb_build_object('worker', $6::jsonb)
+                WHEN settings ? 'worker' THEN jsonb_build_object('worker', settings->'worker') ELSE '{}' END
+       WHERE id = $1 AND account_id = $2`,
+      [id, accountId, name, input?.color ?? null, manager, worker])
     if (!done.rowCount) throw new HttpError(404, 'Unknown project')
     await record(db, { owner: accountId, by: person(accountId), subject: 'project', id, action: 'change', detail })
     return { id }

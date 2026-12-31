@@ -1,5 +1,6 @@
 // Workflows and their runs (F53).
 import { icon } from './icons.js'
+import { workerAgents, workerFields, launchDetails } from './worker-settings.js'
 import { field, form, dollars } from './work.js'
 
 const $ = id => document.getElementById(id)
@@ -102,7 +103,12 @@ function stepEditor (workflow, step) {
   const { el, act } = ui
   const steps = workflow.draft.steps
   const others = steps.filter(s => s.id !== step?.id)
-  const agents = ui.agentChoices(ui.overview().repositories[0]?.id)
+  const overview = ui.overview()
+  const clones = overview.repositories.filter(r => !workflow.projectId || r.project_id === workflow.projectId)
+  const agents = [...new Set([...(step?.agents ?? []), ...clones.flatMap(r => ui.agentChoices(r.id).map(a => a.id))])]
+  const inherited = overview.projects.find(p => p.id === workflow.projectId)?.settings?.worker ?? {}
+  const options = workerFields(el, { id: `step-launch-${workflow.id}`, inherited })
+  const selected = () => [...node.querySelectorAll('input[name=agents]:checked')].map(b => b.value)
   const after = new Map((step?.after ?? []).map(e => [e.step, e.on]))
   const save = next => send(`/api/workflows/${workflow.id}`, { definition: { steps: next } }, 'PUT')
   const select = (name, options, value) => {
@@ -116,7 +122,8 @@ function stepEditor (workflow, step) {
     field('Kind', select('kind', [['agent', 'agent'], ['check', 'check'], ['approval', 'approval']], step?.kind)),
     field('Agent role', select('role', [['plan', 'plan'], ['implement', 'implement'], ['review', 'review']], step?.role)),
     el('fieldset', {}, el('legend', {}, 'Eligible agents, first preferred'), agents.map(a => el('label', { class: 'check' },
-      el('input', { type: 'checkbox', name: 'agents', value: a.id, checked: step?.agents?.includes(a.id) }), ` ${a.name}`))),
+      el('input', { type: 'checkbox', name: 'agents', value: a, checked: step?.agents?.includes(a) }), ` ${ui.agentName(a)}`))),
+    options.node,
     field('Instruction', el('textarea', { name: 'instruction', rows: 2 }, step?.instruction ?? '')),
     field('Required labels', el('input', { name: 'labels', value: step?.labels?.join(', '), maxlength: 800, placeholder: 'os:linux, tool:docker' })),
     field('Command (check or implement)', el('input', { name: 'command', value: step?.command, maxlength: 2000 })),
@@ -126,13 +133,14 @@ function stepEditor (workflow, step) {
     field('If it fails, repair', select('retry', [['', 'no repair'], ...others.filter(o => o.role === 'implement').map(o => [o.id, o.name])], step?.retry?.step ?? '')),
     field('At most this many times', el('input', { name: 'max', type: 'number', min: 1, max: 5, value: step?.retry?.max ?? 2 }))
   ], async values => {
-    const chosen = [...node.querySelectorAll('input[name=agents]:checked')].map(b => b.value)
+    const chosen = selected()
     const next = {
       id: step?.id ?? values.id,
       name: values.name || values.id,
       kind: values.kind,
       role: values.role,
       agents: chosen,
+      ...(values.kind === 'agent' ? { settings: options.value() } : {}),
       instruction: values.instruction,
       command: values.command,
       ...(values.kind !== 'approval' && values.labels?.trim() ? { labels: values.labels.split(',').map(label => label.trim().toLowerCase()).filter(Boolean) } : {}),
@@ -142,6 +150,15 @@ function stepEditor (workflow, step) {
     await save(step ? steps.map(s => s.id === step.id ? next : s) : [...steps, next])
     editing = null
   })
+  const updateOptions = (saved = options.value()) => {
+    options.node.hidden = node.querySelector('[name=kind]').value !== 'agent'
+    options.node.disabled = options.node.hidden
+    options.setAgents(workerAgents(overview, clones, { ids: selected() }), saved)
+  }
+  updateOptions(step?.settings ?? {})
+  for (const control of node.querySelectorAll('[name=kind], [name=agents]')) {
+    control.addEventListener('change', () => updateOptions())
+  }
   return el('div', { class: 'editor' },
     el('div', { class: 'actions' }, el('b', {}, step ? `Step: ${step.name}` : 'New step'), el('span', { class: 'grow' }),
       el('button', { type: 'button', class: 'ib', title: 'Close the step', 'aria-label': 'Close the step', onclick: () => { editing = null; ui.refresh() } }, icon('x', 14))),
@@ -288,6 +305,7 @@ function runView (run) {
       el('div', {}, el('strong', {}, stepOf(s.step_id).name), s.iteration > 1 && ` · round ${s.iteration}`, !s.current && ' · replaced', ' ',
         el('span', { class: `badge ${s.status === 'passed' ? 'succeeded' : s.status === 'failed' ? 'failed' : 'waiting'}` }, s.status)),
       s.task_id && el('small', { class: 'block' }, [s.agent ?? '—', s.computer, s.tokens && `${Number(s.tokens).toLocaleString()} tokens`, s.usd && dollars(Number(s.usd)), s.status === 'active' && s.task_status, s.status === 'active' && s.status_reason].filter(Boolean).join(' · ')),
+      launchDetails(el, s.launch),
       s.task_id && el('div', { class: 'actions' },
         el('button', { class: 'plain', onclick: () => ui.openTask(s.task_id) }, s.questions ? `Task #${s.task_number}: answer ${s.questions} question` : `Watch task #${s.task_number}`)),
       s.input && el('details', {}, el('summary', {}, 'Input'), el('pre', {}, s.input)),

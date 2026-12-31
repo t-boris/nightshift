@@ -13,6 +13,7 @@ import { tickCalls } from './callassistant.mjs'
 import { finish as manager_finish, resolve as manager_resolve, route, safely, tickManagers } from './manager.mjs'
 import { folderOfProject } from '../shared/address.mjs'
 import { appendCommand } from './tasks.mjs'
+import { reportedLaunch } from './worker-settings.mjs'
 import { conciergeMode, taskMode } from './agents.mjs'
 
 const PING_MS = 10000
@@ -65,7 +66,8 @@ async function dispatchOne (pool, deviceId, leaseSeconds) {
       // The computer still decides whether it allows full access.
       ...(next.mode === 'concierge'
         ? { model: device.concierge_settings.models?.[agent], permission: conciergeMode(device.concierge_settings, device.agents, agent) }
-        : { permission: taskMode(device.agents, agent) }),
+        : { permission: taskMode(device.agents, agent), ...task.worker_settings,
+            ...(Object.keys(task.worker_settings).length ? { workerSettings: task.worker_settings } : {}) }),
       ...next
     })
     return true
@@ -269,8 +271,18 @@ async function applyEvent (db, deviceId, event) {
       if (attempt.status === 'assigned') await setTask(db, attempt.task_id, 'running', null)
       return true
     case 'turn_started':
-      await db.query('UPDATE attempt SET thread_id = $2, turn_id = $3 WHERE id = $1', [attempt.id, data.threadId, data.turnId])
+      await db.query('UPDATE attempt SET thread_id = $2, turn_id = $3, launch = coalesce(launch, $4) WHERE id = $1',
+        [attempt.id, data.threadId, data.turnId, reportedLaunch(data.launch)])
       return true
+    case 'launch_blocked': {
+      if (attempt.invocation_id || !['assigned', 'cancelling'].includes(attempt.status)) return false
+      const reason = typeof data.reason === 'string' ? data.reason.slice(0, 500) : 'Agent settings are unavailable on the computer'
+      await db.query(`UPDATE attempt SET state = 'finished', result = $2, finished_at = now() WHERE id = $1`,
+        [attempt.id, { status: 'not started', reason }])
+      await settle(db, attempt.id, { launched: false })
+      await setTask(db, attempt.task_id, attempt.status === 'cancelling' ? 'cancelled' : 'waiting', reason)
+      return true
+    }
     case 'approval_requested': {
       if (attempt.status === 'cancelling') return false
       const kind = String(data.kind)

@@ -14,3 +14,18 @@ export function blockReason (agents, agentId, destinations, deviceName) {
   }
   return null
 }
+
+/** Why a chosen model, mode or skill cannot be honored on the computer that would run it. */
+export function workerBlock (agent, settings, deviceName) {
+  if (!settings?.model && !settings?.permission && !settings?.skills?.length) return null
+  if (!agent?.workerSettings) return `Update the executor on ${deviceName} to use these agent settings`
+  if (settings.model && !agent.models?.includes(settings.model)) {
+    return `${agent.name} on ${deviceName} does not offer model "${settings.model}"`
+  }
+  const missing = settings.skills?.find(name => !agent.skills?.some(skill => skill.name === name))
+  if (missing) return `${agent.name} on ${deviceName} does not offer skill "${missing}"`
+  if (settings.permission === 'full' && agent.fullAccess !== true) {
+    return `Full access for ${agent.name} is not allowed on ${deviceName}`
+  }
+  return null
+}

@@ -58,7 +58,7 @@ const COCKPIT = {
   '/voice.js': ['web/voice.js', 'text/javascript; charset=utf-8'],
   '/sw.js': ['web/sw.js', 'text/javascript; charset=utf-8'],
   ...Object.fromEntries(['appearance', 'themes', 'icons', 'backdrops/host', 'backdrops/signal', 'backdrops/dev',
-    'backdrops/nature', 'backdrops/science', 'outage'].map(name => [`/${name}.js`, [`web/${name}.js`, 'text/javascript; charset=utf-8']])),
+    'backdrops/nature', 'backdrops/science', 'outage', 'worker-settings'].map(name => [`/${name}.js`, [`web/${name}.js`, 'text/javascript; charset=utf-8']])),
   '/manifest.webmanifest': ['web/manifest.webmanifest', 'application/manifest+json'],
   '/icons/app-192.png': ['web/icons/app-192.png', 'image/png'],
   '/icons/app-512.png': ['web/icons/app-512.png', 'image/png'],
@@ -341,7 +341,7 @@ export async function createApp ({
       json(response, 201, await projects.create(pool, account, body))),
     route('PATCH', '/api/projects/:project', {
       json: true, body: { 'settings.deviceId': 'device' },
-      fields: ['name', 'color', 'settings.agent', 'settings.model', 'settings.permission']
+      fields: ['name', 'color', 'settings.agent', 'settings.model', 'settings.permission', 'settings.worker.model', 'settings.worker.permission', 'settings.worker.skills']
     }, async ({ response, account, params, body }) =>
       json(response, 200, await projects.change(pool, account, params.project, body))),
     route('DELETE', '/api/projects/:project', {}, async ({ response, account, params }) =>
@@ -367,7 +367,7 @@ export async function createApp ({
     }),
     route('POST', '/api/tasks', {
       json: true, body: { repositoryId: 'repository', 'routing.device': 'device' },
-      fields: ['instruction', 'testCommand', 'baseRef', 'agent', 'mode', 'priority', 'fallbackAgents', 'routing.computer', 'routing.labels']
+      fields: ['instruction', 'testCommand', 'baseRef', 'agent', 'mode', 'priority', 'fallbackAgents', 'routing.computer', 'routing.labels', 'settings.model', 'settings.permission', 'settings.skills']
     }, async ({ response, account, key, body }) => {
       const result = await tasks.submitTask(pool, account, key, body, activity.person(account))
       channel.tick()

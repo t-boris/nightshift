@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { EXCHANGE_FRAMES_MAX, CHANNEL_PATH, CLOSE_REVOKED, PROTOCOL_VERSION, assertSafeSite, sha256 } from '../shared/protocol.mjs'
 import { repositoryAddress } from '../shared/address.mjs'
-import { blockReason } from '../shared/agents.mjs'
+import { blockReason, workerBlock } from '../shared/agents.mjs'
 import { processAnalysis } from './analysis.mjs'
 import { capabilities, computerLabels } from './capabilities.mjs'
 import { branchHead, git, gitAddress } from './git.mjs'
@@ -732,6 +732,12 @@ export class ExecutorClient {
     if (['change', 'investigate', 'concierge'].includes(invocation.command.mode ?? 'change')) {
       const blocked = blockReason(this.#agents, agentId, destinationsOf(repository, this.#agents), this.pairing.name)
       if (blocked) return this.#decline(invocation, 'failed', blocked)
+      const reason = workerBlock(this.#agents.find(a => a.id === agentId), invocation.command.workerSettings, this.pairing.name)
+      if (reason) {
+        this.journal.append(invocation.attempt, invocation.generation, 'launch_blocked', { reason })
+        this.journal.update(invocation.attempt, { state: 'finished' })
+        return
+      }
     }
     // A cancellation may have arrived while the agent was looked at.
     if (this.journal.invocation(invocation.attempt).state !== 'accepted') return

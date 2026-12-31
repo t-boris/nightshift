@@ -1,3 +1,4 @@
+import { workerSettings } from './worker-settings.mjs'
 import { labelsOf } from './routing.mjs'
 // Validation of a workflow graph before it is published (F53). Every path is bounded and keeps its checks.
 export const KINDS = ['agent', 'check', 'approval']
@@ -15,24 +16,28 @@ export function ancestors (steps, id, passedOnly = false, seen = new Set()) {
 }
 
 /** Keep the known fields only, so that what is published is exactly what runs. */
-export function normalize (definition) {
+export function normalize (definition, withSettings = true) {
   const steps = Array.isArray(definition?.steps) ? definition.steps.slice(0, 31) : []
   const string = (value, max) => typeof value === 'string' ? value.trim().slice(0, max) : ''
   return {
-    steps: steps.map(step => ({
-      id: string(step?.id, 40),
-      name: string(step?.name, 100) || string(step?.id, 40),
-      kind: step?.kind,
-      ...(step?.kind === 'agent'
-        ? { role: step.role, agents: (Array.isArray(step.agents) ? step.agents : []).map(a => string(a, 40)).filter(Boolean) }
-        : {}),
-      ...(step?.kind === 'check' || step?.role === 'implement' ? { command: string(step.command, 2000) } : {}),
-      instruction: string(step?.instruction, 4000),
-      ...(step?.labels === undefined ? {} : { labels: labelsOf(step.labels) }),
-      after: (Array.isArray(step?.after) ? step.after : []).map(edge =>
-        ({ step: string(edge?.step ?? edge, 40), on: edge?.on === 'failed' ? 'failed' : 'passed' })),
-      ...(step?.retry?.step ? { retry: { step: string(step.retry.step, 40), max: step.retry.max } } : {})
-    }))
+    steps: steps.map(step => {
+      const settings = withSettings && step?.kind === 'agent' ? workerSettings(step.settings) : {}
+      return {
+        id: string(step?.id, 40),
+        name: string(step?.name, 100) || string(step?.id, 40),
+        kind: step?.kind,
+        ...(step?.kind === 'agent'
+          ? { role: step.role, agents: (Array.isArray(step.agents) ? step.agents : []).map(a => string(a, 40)).filter(Boolean) }
+          : {}),
+        ...(Object.keys(settings).length ? { settings } : {}),
+        ...(step?.kind === 'check' || step?.role === 'implement' ? { command: string(step.command, 2000) } : {}),
+        instruction: string(step?.instruction, 4000),
+        ...(step?.labels === undefined ? {} : { labels: labelsOf(step.labels) }),
+        after: (Array.isArray(step?.after) ? step.after : []).map(edge =>
+          ({ step: string(edge?.step ?? edge, 40), on: edge?.on === 'failed' ? 'failed' : 'passed' })),
+        ...(step?.retry?.step ? { retry: { step: string(step.retry.step, 40), max: step.retry.max } } : {})
+      }
+    })
   }
 }
 
