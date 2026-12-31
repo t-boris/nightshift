@@ -783,6 +783,7 @@ strong.code { font: 600 1.3rem var(--mono); letter-spacing: .15em; color: var(--
 .role-heading { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .role-heading :is(h2,h3) { font-size: 15px; margin: 0 auto 0 0; overflow-wrap: anywhere; }
 .role-heading select, .role-form .actions select { width: auto; max-width: 100%; flex: 0 1 13rem; }
+.role-heading select { margin: 0; align-self: stretch; }
 .roles-page [role=status] { min-height: 25px; padding: 4px 0; color: var(--bright); }
 .role-scope-note { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 4px 0 6px; }
 .role-scope-note[hidden] { display: none; }
@@ -806,6 +807,9 @@ strong.code { font: 600 1.3rem var(--mono); letter-spacing: .15em; color: var(--
 .role-fixed b { color: var(--bright); display: block; margin-bottom: 5px; }
 .role-fixed-when { margin-top: 10px; padding-top: 10px; border-top: 1px solid color-mix(in srgb,var(--blue) 28%,transparent); }
 .role-defaults { display: grid; grid-template-columns: 1fr 1fr 1.5fr; gap: 10px; }
+/* A native select ignores min-height in WebKit but stretches with its grid row: one row height for the three controls. */
+.role-form label > :is(input,select,textarea) { margin-top: 0; }
+.role-defaults label { grid-template-rows: auto minmax(36px,auto); align-content: start; }
 .role-form :is(details,pre), .role-import :is(details,pre) { overflow-wrap: anywhere; white-space: pre-wrap; min-width: 0; }
 .role-form summary, .role-import summary { padding: 8px 0; cursor: pointer; }
 .role-form .actions { flex-wrap: wrap; }
