@@ -679,7 +679,7 @@ function eventLine ({ kind, body, disposition }) {
   const text = {
     started: `Worktree created on ${d.branch}`,
     turn_started: 'Agent session started',
-    progress: d.type === 'command' ? `Command (exit ${d.exitCode ?? '?'}): ${d.text}`
+    progress: d.text === undefined ? 'Output cleared' : d.type === 'command' ? `Command (exit ${d.exitCode ?? '?'}): ${d.text}`
       : d.type === 'file_change' ? `Changed: ${d.text}` : d.text,
     approval_requested: 'Approval requested',
     approval_resolved: d.applied ? 'Decision delivered to the agent' : 'Decision or question was no longer valid',
@@ -754,7 +754,14 @@ function renderTask (task, items) {
           ACTIVE.includes(task.status) && el('button', {
             class: 'danger', onclick: () => act(() => api(`/api/tasks/${task.id}/cancel`, { method: 'POST' }))
           }, 'Cancel task'),
-          !task.work_item_id && el('button', { class: 'plain', onclick: () => resend(task) }, 'Resend same request')),
+          !task.work_item_id && el('button', { class: 'plain', onclick: () => resend(task) }, 'Resend same request'),
+          attempt && el('button', {
+            class: 'plain danger', onclick: () => {
+              if (window.confirm('Erase stored output for this task? Its result, diff and costs stay.')) {
+                act(() => api('/api/tasks/' + task.id + '/output', { method: 'DELETE' }))
+              }
+            }
+          }, 'Erase stored output')),
         work.linkSection(task, items),
         work.changeSection(task),
         followUpForm(task),

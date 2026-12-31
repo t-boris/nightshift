@@ -1666,3 +1666,12 @@ Branch `feat/nightshift-on-windows-and-linux`. Scope of this step: the Linux par
 | 4 · Install panel | The product browser test checks that install and update behaviour is explained before Copy. The MarkView preview's Start at login option and working-folder form were exercised. |
 
 Node 22 on product code `2b8f6ba`: macOS 47/47 for installer, projects and access, Ubuntu 31/31 for installer and projects. Evidence is in `~/nightshift-p2-stage1/evidence/F80/`. Tests used isolated accounts and local fixtures.
+
+PR #86 merged at `859d513`. The complete Node 22 macOS suite passed with 387 tests and five platform skips. MarkView records F80 as Done.
+
+### P2.09 · F87 · Output privacy verification
+
+- Local Codex and a real worktree on the stand produced a synthetic environment token and a value from a marked file. The executor replaced both before storage. The API and the database event show the removal marker.
+- A one-day policy expired a fixture event dated two days earlier. The task kept its successful result, actual change diff and a nonzero cost. The same controls removed the output on demand. Resending the original and conflicting event did not restore the text.
+- The MarkView browser opened the preview, saved the one-day setting and exercised deletion. The preview displayed the removal marker and fit the viewport.
+- The Node 22 suite for redaction, access, protocol and roles passed 53 of 53. The additional priced-attempt check passed with the four focused privacy tests. Logs are under `~/nightshift-p2-stage1/evidence/F87/`.

@@ -50,6 +50,11 @@ export async function nextEligible (db, device, attemptId) {
          -- The project the task is shown in is the project of the clone it runs on, or no project's rule applies.
          (r.kind = 'concierge' OR t.project_repository_id IS NULL OR r.project_id IS NOT DISTINCT FROM
            (SELECT l.project_id FROM project_repository l WHERE l.id = t.project_repository_id)) AS project_agrees,
+         (SELECT jsonb_array_length(coalesce(p.output_policy->'secretFiles', '[]'::jsonb)) > 0
+          FROM project p WHERE p.account_id = t.account_id AND p.id = CASE WHEN r.kind = 'concierge' THEN
+            coalesce(t.data->'manager'->>'project', (SELECT d.project_id FROM discovery d WHERE d.id = t.data->'call'->>'id'))
+            ELSE r.project_id END
+         ) AS needs_output_redaction,
          (t.routing IS NULL OR r.project_repository_id = t.project_repository_id) AS matches_repository,
          (t.required_commit IS NULL OR ${revisionOnClone('t.required_commit')}) AS has_commit,
          (SELECT mode FROM task_message m WHERE m.task_id = t.id ORDER BY m.created_at DESC, m.id DESC LIMIT 1) AS queued_mode
@@ -108,6 +113,10 @@ export async function nextEligible (db, device, attemptId) {
         continue
       }
       const mode = task.queued_mode ?? task.mode
+      if (task.needs_output_redaction && device.stats?.outputRedaction !== true) {
+        if (task.routing !== 'any') await waiting(db, task, 'Update this executor to use the project’s marked secret files')
+        continue
+      }
       // The concierge answers its owner whatever the hours and the slots. A pause still stops it.
       const held = mode === 'concierge' ? (device.paused || !device.accepting_work ? closedReason(device) : null) : closed
       if (held) {

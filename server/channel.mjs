@@ -15,6 +15,7 @@ import { folderOfProject } from '../shared/address.mjs'
 import { appendCommand } from './tasks.mjs'
 import { reportedLaunch, settingsForAgent } from './worker-settings.mjs'
 import { conciergeMode, taskMode } from './agents.mjs'
+import { expireOutput, hasOutput, withoutOutput } from './output-privacy.mjs'
 
 const PING_MS = 10000
 // A device counts as connected for this long after its last sign of life.
@@ -54,6 +55,10 @@ async function dispatchOne (pool, deviceId, leaseSeconds) {
       ruleProject = next.manager ? null : found?.project_id
       if (found) next.call = { id: found.id, title: found.title, folder: found.project_id ? folderOfProject({ id: found.project_id, name: found.project }) : null }
     }
+    const { rows: [privacy] } = ruleProject
+      ? await db.query('SELECT output_policy FROM project WHERE id = $1 AND account_id = $2', [ruleProject, task.account_id])
+      : { rows: [] }
+    if (privacy?.output_policy?.secretFiles?.length && device.stats?.outputRedaction !== true) return false
     await db.query(`INSERT INTO attempt (id, task_id, device_id, generation, lease_expires_at, agent, mode, reason, repository_id, agent_role, rule_project_id)
       VALUES ($1,$2,$3,$4, now() + make_interval(secs => $5), $6, $7, $8, $9, $10, (SELECT id FROM project WHERE id = $11))`,
     [attemptId, task.id, deviceId, generation, leaseSeconds, agent, next.mode, why, task.clone_id, task.agent_role, ruleProject])
@@ -74,6 +79,7 @@ async function dispatchOne (pool, deviceId, leaseSeconds) {
         : { permission: taskMode(device.agents, agent), ...effective,
             ...(Object.keys(effective).length ? { workerSettings: effective } : {}) }),
       ...next,
+      ...(privacy?.output_policy?.secretFiles?.length && { outputPolicy: { secretFiles: privacy.output_policy.secretFiles } }),
       ...(task.agent_role && { agentRole: task.agent_role, ...effective, workerSettings: effective })
     })
     return true
@@ -108,7 +114,7 @@ async function continuation (db, task, clone) {
         latest.body,
         `This continues an earlier task: ${task.instruction}`,
         ...instructions.slice(0, -1).map(body => `Earlier follow-up: ${body}`),
-        ...(test && test.exitCode !== 0
+        ...(test?.output && test.exitCode !== 0
           ? [`The last run of the check exited with code ${test.exitCode}:\n${String(test.output).slice(-CHECK_TAIL)}`]
           : [])
       ].join('\n\n')
@@ -185,18 +191,25 @@ async function ingest (pool, deviceId, events) {
     const through = Number(device.events_through)
     let highest = through
     const conflicts = []
+    const attempts = [...new Set(events.filter(event => hasOutput(event?.kind) && typeof event.attempt === 'string' && !event.attempt.includes('\0'))
+      .map(event => event.attempt))]
+    const { rows: cutoffs } = attempts.length ? await db.query(
+      `SELECT a.id, t.output_purged_through FROM attempt a JOIN task t ON t.id = a.task_id
+       WHERE a.device_id = $1 AND a.id = ANY($2) ORDER BY t.id FOR UPDATE OF t`, [deviceId, attempts]) : { rows: [] }
+    const purged = new Map(cutoffs.map(row => [row.id, row.output_purged_through]))
 
     for (const event of events) {
       const { id, seq, kind } = event ?? {}
       if (typeof id !== 'string' || typeof kind !== 'string' || !Number.isSafeInteger(seq) || seq < 1) continue
       highest = Math.max(highest, seq)
       const hash = sha256(canonical(event))
+      const storedEvent = hasOutput(kind) && purged.get(event.attempt) >= event.generation ? withoutOutput(event) : event
       const insert = body => db.query(
         `INSERT INTO event (device_id, seq, id, attempt_id, generation, kind, body, payload_hash)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING`,
         [deviceId, seq, id, body.attempt ?? null, body.generation ?? null, body.kind, body, hash])
       // Content the database cannot hold is recorded as rejected so that the stream can move on.
-      const inserted = await tolerateBadData(db, () => insert(event)) ??
+      const inserted = await tolerateBadData(db, () => insert(storedEvent)) ??
         await insert({ id, seq, kind: 'rejected', data: {} })
       if (inserted.rowCount) continue
       const { rows } = await db.query(
@@ -204,7 +217,7 @@ async function ingest (pool, deviceId, events) {
         [deviceId, seq, id, hash])
       if (!rows.length) {
         await db.query('INSERT INTO event_conflict (device_id, event_id, seq, body) VALUES ($1,$2,$3,$4)',
-          [deviceId, id, seq, event])
+          [deviceId, id, seq, storedEvent])
         conflicts.push(id)
       }
     }
@@ -401,6 +414,7 @@ export function createChannel ({ pool, leaseSeconds, tickMs = 1000, isReady, web
   const pollers = new Map()
   let ticking = false
   let again = false
+  let outputSweepAt = 0
 
   const newSession = (send, close) => ({ send, close, ready: false, sentThrough: 0, alive: true, queue: Promise.resolve(), voiceSeen: '' })
   const welcome = device => ({ type: 'welcome', eventsAckedThrough: Number(device.events_through), leaseSeconds })
@@ -454,6 +468,10 @@ export function createChannel ({ pool, leaseSeconds, tickMs = 1000, isReady, web
         again = false
         if (!isReady()) return
         await expireLeases(pool)
+        if (Date.now() - outputSweepAt >= 60000) {
+          outputSweepAt = Date.now()
+          await expireOutput(pool).catch(error => console.error('Output retention:', error.message))
+        }
         await dropRevoked()
         // Before the runs, so that a run that cannot advance never keeps a request from the owner.
         await tickManagers(pool)

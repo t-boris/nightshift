@@ -27,6 +27,7 @@ import { checkBody, checkPath, describe, find, pickBody, pickSearch, route, tabl
 import * as oauth from './oauth.mjs'
 import * as outage from './outage.mjs'
 import { scopeLabels } from './rules.mjs'
+import { changeOutputPolicy, eraseOutput } from './output-privacy.mjs'
 import * as projects from './projects.mjs'
 import * as callassistant from './callassistant.mjs'
 import * as callnotice from './callnotice.mjs'
@@ -347,6 +348,8 @@ export async function createApp ({
       fields: ['name', 'color', 'settings.agent', 'settings.model', 'settings.permission', 'settings.skills', 'settings.worker.model', 'settings.worker.permission', 'settings.worker.skills', 'settings.worker.agents']
     }, async ({ response, account, params, body }) =>
       json(response, 200, await projects.change(pool, account, params.project, body))),
+    route('PATCH', '/api/projects/:project/output-policy', { json: true, fields: ['days', 'secretFiles'] }, async ({ response, account, params, body }) =>
+      json(response, 200, await changeOutputPolicy(pool, account, params.project, body))),
     route('DELETE', '/api/projects/:project', {}, async ({ response, account, params }) =>
       json(response, 200, await projects.remove(pool, account, params.project))),
     route('PUT', '/api/repositories/:repository/project', { json: true, body: { projectId: 'project' } }, async ({ response, account, params, body }) =>
@@ -603,6 +606,8 @@ export async function createApp ({
       query: { id: query => activity.SUBJECTS.includes(query.subject) ? query.subject : null },
       queryFields: ['subject']
     }, async ({ response, account, search }) => json(response, 200, await activity.history(pool, account, search.get('subject'), search.get('id')))),
+    route('DELETE', '/api/tasks/:task/output', {}, async ({ response, account, params }) =>
+      json(response, 200, await eraseOutput(pool, account, params.task))),
     route('GET', '/api/tasks/:task/output', { queryFields: ['after'] }, async ({ response, account, params, search }) =>
       json(response, 200, await tasks.taskOutput(pool, account, params.task, Number(search.get('after'))))),
     route('POST', '/api/tasks/:task/say', { json: true, fields: ['text'] }, async ({ response, account, params, body }) =>

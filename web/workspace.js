@@ -543,6 +543,20 @@ function workerDefaultsCard (project, overview) {
   return el('section', { class: 'ws-card' }, el('h3', {}, 'Task and workflow defaults'), form)
 }
 
+function outputPrivacy (project) {
+  const { el } = ui
+  const policy = project.output_policy ?? {}
+  return el('section', { class: 'ws-card' }, el('h3', {}, 'Agent output'),
+    work.form('output-policy-' + project.id, 'Save output settings', [
+      work.field('Keep output for (days)', el('input', {
+        name: 'days', type: 'number', min: 1, max: 3650, value: policy.days ?? '', placeholder: 'Keep indefinitely'
+      })),
+      work.field('Secret files (one relative path per line)', el('textarea', { name: 'files', rows: 3 }, (policy.secretFiles ?? []).join('\n')))
+    ], values => ui.api('/api/projects/' + project.id + '/output-policy', {
+      method: 'PATCH', body: { days: values.days ? Number(values.days) : null, secretFiles: values.files.split('\n').map(path => path.trim()).filter(Boolean) }
+    })))
+}
+
 function sectionTabs () {
   const { el } = ui
   return el('div', { class: 'ws-tabs', role: 'tablist', 'aria-label': 'Settings sections' }, SECTIONS.map(([id, name, label]) => el('button', {
@@ -573,6 +587,7 @@ function settingsPage (project, summary, overview) {
       el('p', { class: 'hint' }, 'Made from the name, in the working folder of each computer. A renamed project moves new work to the new folder; the old folders stay where they are.')),
     workerDefaultsCard(project, overview),
     defaultsCard(project, overview),
+    outputPrivacy(project),
     el('section', { class: 'ws-card danger' }, el('h3', {}, 'Danger zone'),
       el('div', { class: 'ws-row' },
         el('button', { class: armed ? 'danger' : 'plain danger', onclick: () => {
@@ -607,7 +622,7 @@ export async function render () {
   // Another project or section may have been chosen while the limits were fetched; that render draws it.
   if (ui.project() !== project.id || ui.facet() !== facet || state.section !== section) return
   const { el, draw } = ui
-  const pick = ({ id, name, color, folder, settings }) => [id, name, color, folder, settings]
+  const pick = ({ id, name, color, folder, settings, output_policy }) => [id, name, color, folder, settings, output_policy]
   const base = [pick(project), state, facet, draft, edit]
   // While a form is open the page is not redrawn for the output lines of working agents, so a menu stays open.
   const quiet = state.manager
