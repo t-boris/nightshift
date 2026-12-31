@@ -381,3 +381,10 @@ person's computer", my own assumption, where the owner wanted the opposite.
 - Check advertised capabilities before dispatch, bypass skill caches (`fresh: true`) before blocking a launch, and force capability re-reporting (`always: true, fresh: true`) before emitting `launch_blocked` so a stale server never re-dispatches a blocked attempt in a loop. Include `iteration` in workflow step `requestKey` whenever a step can run across repair loops.
 - Export new workflow schema versions (`version: 2`) only when the new feature's fields are actually present, and render an explicit vertical pre-import disclosure card (without inheriting horizontal flex utility classes like `.note`) before importing files that request `Full access`.
 - Wrap each acceptance run in its own temporary directory and verify cleanup after execution (`fs.rmSync`), using a distinct shell variable for its exit code so zsh's read-only `status` cannot interrupt cleanup.
+
+### F115 · Keep the role, the operation and the computer policy separate
+
+- Resolve role content once for a task or run. A follow-up can reuse a thread only when the role revision and purpose still match. Check the actual first input and the resumed input independently. Keep the response grammar in executor code and verify it with an empty editable prompt.
+- Keep original request fields for idempotent replay. Rebuilding a request from today's role defaults or even the resolved settings from yesterday changes its hash. Test the Resend button after a reset.
+- Test imports into a populated project. Both copies of Tester can be version 1, and the personal library may contain a third. Show the scope, distinguish copies and expose inherited defaults when reopening the editor.
+- Run the full suite on a stable checkout. A browser worker can load a half-written module during an edit. For reconnect tests, distinguish waiting for the next heartbeat from waiting for the late report. For sequential repository requests, test each deadline and the order. Isolate test-only push approvals from the live dispatcher with a transaction so the assertions observe the real delivery.
