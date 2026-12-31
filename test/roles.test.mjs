@@ -208,6 +208,24 @@ test('002.1, 003.1, 004.3–4: library, copy, step override, terminal verdict an
   assert.match(logs().at(-1).system, /Review as Tester.*VERDICT: approve.*VERDICT: changes/s)
 })
 
+test('002.1, 004.3: same-named project, personal and imported roles stay distinct and disclose defaults', async () => {
+  const copy = await custom('Tester', { model: 'haiku', permission: 'ask' }, project)
+  const browser = createBrowser({ baseUrl: service.url })
+  try {
+    const win = await browser.openWindow({ url: '/#/projects/' + project + '/tasks', cookie: service.cookie })
+    await win.waitFor("return document.querySelectorAll('#task-worker-settings select[name=roleId] option').length >= 20", 'both scopes loaded')
+    const view = await win.eval(`
+      const picker = document.querySelector('#task-worker-settings select[name=roleId]')
+      picker.value = arg
+      picker.dispatchEvent(new Event('change', { bubbles: true }))
+      return { labels: Array.from(picker.querySelectorAll('option')).map(e => e.textContent).filter(t => t.startsWith('Tester')),
+        hint: document.querySelector('#task-worker-settings .role-picker small').textContent }
+    `, copy.id)
+    assert.equal(new Set(view.labels).size, 3, JSON.stringify(view))
+    assert.match(view.hint, /haiku.*Ask/)
+  } finally { await browser.close() }
+})
+
 test('002.2–3 ACP: role and fixed rules prefix the first message only', async () => {
   const role = await custom('ACP tester')
   const id = await taskFor('mode', { permission: 'full' }, { roleId: role.id, agent: 'copilot' })

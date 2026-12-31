@@ -3,6 +3,21 @@ const path = project => '/api/roles' + (project ? '?project=' + encodeURICompone
 const names = field => field.value.split(',').map(s => s.trim()).filter(Boolean)
 const label = role => role.name + ', version ' + role.version
 
+// A workflow may bring in a second Tester. Distinguish copies even when their versions match.
+function displayName (role, rows) {
+  const same = rows.filter(r => r.name === role.name)
+  if (same.length < 2) return role.name
+  const peers = same.filter(r => Boolean(r.starter) === Boolean(role.starter))
+  const suffix = peers.length > 1 ? ' ' + (peers.findIndex(r => r.id === role.id) + 1) : ''
+  return role.name + (role.starter ? ' · Starter' : ' · Custom') + suffix
+}
+
+function defaultsHint (settings = {}) {
+  const details = [settings.model, { ask: 'Ask', auto: 'Auto', full: 'Full access' }[settings.permission],
+    settings.skills?.length ? settings.skills.join(', ') : null].filter(Boolean)
+  return details.length ? 'Role defaults · ' + details.join(' · ') : ''
+}
+
 export function rolePicker ({ el, api }, project, initial, choose, purpose = '') {
   const select = el('select', { name: 'roleId', disabled: true }, el('option', {}, 'Loading roles…'))
   const hint = el('small', { role: 'status' })
@@ -16,7 +31,9 @@ export function rolePicker ({ el, api }, project, initial, choose, purpose = '')
       list = groups.flatMap(group => group.roles)
       select.replaceChildren(el('option', { value: '' }, purpose ? 'Use ' + purpose : 'No role'),
         ...groups.map(({ roles }, i) => el('optgroup', { label: scopes[i] ? 'Project' : 'Personal' },
-          roles.map(role => el('option', { value: role.id }, label(role))))))
+          roles.map(role => el('option', { value: role.id },
+            displayName(role, roles) + ', version ' + role.version + (project && !scopes[i] ? ' · Personal' : ''))))))
+      hint.textContent = defaultsHint(list.find(r => r.id === selected)?.settings)
       if (selected && !list.some(role => role.id === selected)) {
         select.append(el('option', { value: selected }, 'Unavailable role · choose another'))
         hint.textContent = 'This role is unavailable.'
@@ -31,8 +48,9 @@ export function rolePicker ({ el, api }, project, initial, choose, purpose = '')
   }
   select.addEventListener('change', () => {
     selected = select.value
-    hint.textContent = ''
-    choose(list.find(r => r.id === selected)?.settings ?? {})
+    const values = list.find(r => r.id === selected)?.settings ?? {}
+    hint.textContent = defaultsHint(values)
+    choose(values)
   })
   render()
   return { node: el('label', { class: 'role-picker' }, 'Agent role', select, hint), value: () => selected || undefined }
@@ -73,7 +91,7 @@ export function rolesPage ({ el, api }, project, projects) {
     status.textContent = ''
     const id = role?.id
     list.replaceChildren(...rows.map(r => {
-      const item = button(r.name, () => { if (leave()) open(r, true) })
+      const item = button(displayName(r, rows), () => { if (leave()) open(r, true) })
       item.setAttribute('aria-pressed', String(r.id === id))
       item.append(el('small', {}, 'v' + r.version))
       return item

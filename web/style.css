@@ -794,6 +794,7 @@ strong.code { font: 600 1.3rem var(--mono); letter-spacing: .15em; color: var(--
 .role-form { background: color-mix(in srgb,var(--bg-side) 90%,transparent); border: 1px solid var(--line); padding: 18px; border-radius: 12px; gap: 14px; margin: 0; }
 .role-form label, .role-picker { display: grid; gap: 5px; margin: 0; min-width: 0; color: var(--text); font-size: 12px; font-weight: 500; }
 .role-picker { margin-block: 10px; }
+.role-picker small, .role-stamp { overflow-wrap: anywhere; }
 .role-picker small:empty { display:none; }
 #stage .role-form :is(input,textarea,select), .role-picker select { min-width: 0; max-width: 100%; min-height: 36px; font-weight: 400; font-size: 13px; line-height: 1.5; }
 .role-form textarea { width: 100%; resize: vertical; line-height: 1.55; font-size: 14px; padding: 12px; }
