@@ -418,23 +418,30 @@ test('D1: /api/executor/limits, concierge settings and desktop rules list show p
   assert.equal((await computer()).allow_rules.length, 2)
 })
 
-test('D3: renaming or deleting a project while an approval is pending updates or hides the project offer across all endpoints and UI', async () => {
+test('D3: renaming or deleting a project while an approval is pending updates or hides the project offer across all endpoints and live UI', async () => {
   const temp = (await call('projects', { name: 'Ephemeral' })).body.id
   const { repositoryId, id: alphaId } = projects[0]
   assert.equal((await assign(repositoryId, temp)).status, 200)
+  const browser = createBrowser({ baseUrl: service.url })
   try {
     const q = await request(0, 'claude', 'run: npm test')
     assert.deepEqual(q.detail.ruleProject, { id: temp, name: 'Ephemeral' })
 
-    // Renaming the project updates the displayed name on the pending approval.
+    // Open the task page BEFORE rename/delete so both #detail and #inbox-list cache the pending approval card.
+    const win = await browser.openWindow({ url: '/#/tasks/' + q.task, cookie: service.cookie })
+    await win.waitFor('return document.querySelectorAll("#inbox-list .always-project").length === 1 && document.querySelectorAll("#detail .always-project").length === 1', 'initial inbox + detail offers', 8000)
+    assert.equal(await win.eval('return document.querySelector("#inbox-list .always-project").textContent.trim()'), 'Only in Ephemeral')
+
+    // Renaming the project updates the displayed name on the pending approval across APIs and already-open UI.
     assert.equal((await call('projects/' + temp, { name: 'Ephemeral Two' }, 'PATCH')).status, 200)
     assert.deepEqual((await service.task(q.task)).approvals[0].detail.ruleProject, { id: temp, name: 'Ephemeral Two' })
     assert.deepEqual((await call('questions', undefined, 'GET')).body.questions.find(x => x.id === q.id).detail.ruleProject,
       { id: temp, name: 'Ephemeral Two' })
     assert.deepEqual((await service.overview()).active.find(a => a.id === q.task).approvals.find(x => x.id === q.id).detail.ruleProject,
       { id: temp, name: 'Ephemeral Two' })
+    await win.waitFor('return document.querySelector("#inbox-list .always-project")?.textContent.trim() === "Only in Ephemeral Two" && document.querySelector("#detail .always-project")?.textContent.trim() === "Only in Ephemeral Two"', 'renamed offer in inbox + detail', 8000)
 
-    // Deleting the project hides "Only in ..." while keeping "Everything on this computer".
+    // Deleting the project hides "Only in ..." in APIs and already-open #detail/#inbox-list/#toasts while keeping "Everything on this computer".
     assert.equal((await call('projects/' + temp, undefined, 'DELETE')).status, 200)
     const detailAfter = (await service.task(q.task)).approvals[0].detail
     assert.equal(detailAfter.ruleProject, undefined, 'taskDetail must drop deleted ruleProject')
@@ -443,19 +450,13 @@ test('D3: renaming or deleting a project while an approval is pending updates or
       undefined, '/api/questions must drop deleted ruleProject')
     assert.equal((await service.overview()).active.find(a => a.id === q.task).approvals.find(x => x.id === q.id).detail.ruleProject,
       undefined, 'overview.active must drop deleted ruleProject')
-
-    const browser = createBrowser({ baseUrl: service.url })
-    try {
-      const win = await browser.openWindow({ url: '/#/tasks/' + q.task, cookie: service.cookie })
-      await win.waitFor('return !!document.querySelector(".approval")', 'approval')
-      assert.equal(await win.eval('return document.querySelectorAll(".always-project").length'), 0)
-      assert.equal(await win.eval('return document.querySelectorAll(".approval")[0].querySelectorAll(".always-computer").length'), 1)
-    } finally { await browser.close() }
+    await win.waitFor('return document.querySelectorAll(".always-project").length === 0 && document.querySelectorAll("#inbox-list .always-computer").length === 1 && document.querySelectorAll("#detail .always-computer").length === 1', 'deleted project offer hidden in inbox + detail', 8000)
 
     assert.equal((await answer(q, { always: 'project', projectId: temp })).status, 404)
     await finish(q, { always: true })
     assert.deepEqual((await computer()).allow_rules, [{ command: 'npm test' }])
   } finally {
+    await browser.close()
     await assign(repositoryId, alphaId)
   }
 })

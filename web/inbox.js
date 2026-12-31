@@ -75,6 +75,7 @@ function entries ({ questions, gates, calls = [] }) {
       const where = concierge ? `Concierge · ${q.computer}` : `Task #${q.task_number} · ${q.repository} · ${q.computer}`
       return {
         id: q.id, address: q.address,
+        sig: JSON.stringify([q.revision, q.detail.always ?? null, q.detail.ruleProject ?? null, q.routed_to ?? null, q.manager_note ?? null]),
         title: concierge ? `The concierge of ${q.computer} needs you` : `${ui.agentName(q.agent)} needs you: task #${q.task_number}`,
         body: summaryOf(q),
         build: place => el('div', { class: 'waiting-item' },
@@ -83,13 +84,13 @@ function entries ({ questions, gates, calls = [] }) {
       }
     }),
     ...calls.map(c => ({
-      id: c.id, address: c.address,
+      id: c.id, address: c.address, sig: '',
       title: `A call is on at ${c.computer}`,
       body: `${c.apps.join(', ')} uses the microphone. Record it?`,
       build: () => callCard(c)
     })),
     ...gates.map(g => ({
-      id: `${g.run_id}.${g.step_id}`, address: g.address,
+      id: `${g.run_id}.${g.step_id}`, address: g.address, sig: JSON.stringify([g.item, g.step_id]),
       title: `Workflow run ${g.run_number} waits for your approval`,
       body: `${g.item}: ${g.step_id}`,
       build: () => el('div', { class: 'waiting-item' },
@@ -166,14 +167,16 @@ function callCard (call, focused = false) {
 /** Keep the nodes that are still wanted, so that what is being typed is never replaced. */
 function sync (place, container, list, wrap) {
   const nodes = shown[place]
-  for (const [id, node] of nodes) {
-    if (!list.some(entry => entry.id === id)) { node.remove(); nodes.delete(id) }
+  for (const [id, item] of nodes) {
+    if (!list.some(entry => entry.id === id)) { item.node.remove(); nodes.delete(id) }
   }
   for (const entry of list) {
-    if (nodes.has(entry.id)) continue
+    const existing = nodes.get(entry.id)
+    if (existing && existing.sig === entry.sig) continue
     const node = wrap(entry, entry.build(place))
-    nodes.set(entry.id, node)
-    container.append(node)
+    if (existing) existing.node.replaceWith(node)
+    else container.append(node)
+    nodes.set(entry.id, { node, sig: entry.sig })
   }
 }
 
@@ -263,7 +266,7 @@ export async function forget () {
 }
 
 export function hide () {
-  for (const nodes of Object.values(shown)) { for (const node of nodes.values()) node.remove(); nodes.clear() }
+  for (const nodes of Object.values(shown)) { for (const item of nodes.values()) item.node.remove(); nodes.clear() }
   $('inbox').hidden = true
   document.title = 'NightShift'
 }
