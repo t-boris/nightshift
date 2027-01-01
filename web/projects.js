@@ -26,9 +26,12 @@ export function summaryOf (project, overview) {
   const repositories = overview.everything.filter(r => r.project_id === project.id)
   const ids = new Set(repositories.map(r => r.id))
   const active = overview.allActive.filter(a => ids.has(a.repository_id))
-  const manager = overview.conversations.find(c => c.manager_project === project.id && LIVE.includes(c.status)) ?? null
+  const managers = overview.conversations.filter(c => c.manager_project === project.id)
+  const manager = managers.find(c => LIVE.includes(c.status)) ?? null
+  const latest = managers[0]
+  const failedManager = !manager && ['failed', 'interrupted'].includes(latest?.status) ? latest : null
   return {
-    repositories, active, manager,
+    repositories, active, manager, failedManager,
     projectRepositories: (overview.projectRepositories ?? []).filter(r => r.project_id === project.id),
     computers: [...new Set(repositories.map(r => r.device_id))],
     working: active.length,
@@ -40,7 +43,7 @@ export const managerState = manager => manager ? STATE[manager.status] ?? manage
 
 /** One line about the manager of a project. */
 export function managerLine (summary, overview) {
-  const { manager } = summary
+  const manager = summary.manager ?? summary.failedManager
   if (!manager) return 'No manager'
   const computer = overview.devices.find(d => d.id === manager.device_id)?.name
   return `Manager ${managerState(manager)}${computer ? ` on ${computer}` : ''}`

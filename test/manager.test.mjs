@@ -2,11 +2,13 @@
 // owner what it cannot or does not decide.
 import test, { after, before } from 'node:test'
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { createServer } from 'node:http'
 import { mkdtempSync, realpathSync, rmSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { routable } from '../server/manager.mjs'
+import { createBrowser } from './dom-harness.mjs'
 import { createDatabase, Executor, fixtureRepository, root, Service, until } from './helpers.mjs'
 
 let service, executor, repository, narrow, repositoryId, deviceId, projectId, lockedId, pushes, pushServer, manager
@@ -67,6 +69,30 @@ const ended = id => until(async () => {
   const task = await service.task(id)
   return ['succeeded', 'failed', 'interrupted', 'cancelled'].includes(task.status) && task
 }, 'the task to end', 30000)
+
+test('a failed manager stays visible on the project with its full error and a link to the log', async () => {
+  const name = 'RepositoryCollision'
+  execFileSync('git', ['init', '-q', join(workspace, name)])
+  const project = (await service.call('/api/projects', { method: 'POST', body: { name } })).body.id
+  const browser = createBrowser({ baseUrl: service.url })
+  try {
+    const win = await browser.openWindow({ url: `/#/projects/${project}/overview`, cookie: service.cookie })
+    await win.waitFor("return !!document.querySelector('.ws-manager.none')", 'no manager yet')
+
+    const started = await talk('manager-folder-conflict', { manager: { project }, agent: 'claude' })
+    assert.equal(started.status, 201, JSON.stringify(started.body))
+    const task = await ended(started.body.id)
+    assert.equal(task.status, 'failed')
+    assert.match(task.status_reason, /is a repository itself/)
+
+    await win.waitFor("return !!document.querySelector('.ws-manager .failure')", 'the failed manager remains visible')
+    assert.equal(await win.eval("return document.querySelector('.ws-manager .failure').textContent"), task.status_reason)
+    await win.eval("[...document.querySelectorAll('.ws-manager button')].find(b => b.textContent.trim() === 'Open log').click()")
+    await win.waitFor(`return location.hash === '#/computers/${deviceId}/${task.id}' && document.querySelector('#computer-talk .terminal')?.textContent.includes('is a repository itself')`, 'the log opens on the failed run')
+  } finally {
+    await browser.close()
+  }
+})
 
 /** A worker of the project asks; `text` names what it asks. */
 const work = async (key, instruction) => {
