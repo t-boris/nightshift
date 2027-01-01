@@ -180,7 +180,7 @@ function taskList (summary, overview, limit = 6) {
     ...lately.map(t => ({ ...t, where: `${t.repository} · ${agoOf(t.created_at)}` }))]
   if (!rows.length) return el('p', { class: 'hint' }, 'No task yet. Start → New task.')
   return el('ul', { class: 'ws-list' }, rows.map(t => el('li', { class: 'link', onclick: () => ui.openProjectTask(t.id) },
-    chipFor(t), el('div', { class: 'g' }, el('b', {}, `#${t.number} ${t.instruction.slice(0, 70)}`), el('small', {}, t.where)))))
+    chipFor(t), el('div', { class: 'g' }, el('b', {}, `#${t.number} ${t.instruction.slice(0, 70)}`), el('small', {}, `${t.where} · ${work.starterLabel(t.started_by)}`)))))
 }
 
 // The project manager --------------------------------------------------------------------------------------------
@@ -204,6 +204,7 @@ function managerCard (summary, overview) {
     el('div', { class: 'who' },
       el('div', {}, el('b', {}, 'Project manager'), ' ', chip(projects.managerState(manager), failed ? 'bad' : manager.status === 'running' ? 'run' : 'ok')),
       el('p', {}, `${ui.agentName(manager.agent)} on ${computer?.name ?? 'a computer'} · ${manager.works_as ?? 'ask'}${manager.role ? ` · ${manager.role.name}, v${manager.role.version}` : ''}${manager.started_at ? ` · started ${agoOf(manager.started_at)}` : ''}`),
+      el('p', {}, work.starterLabel(manager.started_by)),
       failed && manager.status_reason && el('p', { class: 'failure' }, manager.status_reason),
       last && el('p', { class: 'last' }, last.replace(/\s+/g, ' ').slice(0, 200)),
       el('div', { class: 'ws-row wrap' },

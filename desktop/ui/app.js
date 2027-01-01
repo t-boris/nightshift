@@ -200,6 +200,7 @@ function lasting (ms) {
   return `${Math.round(seconds / 86400)} d`
 }
 const MODE_NAMES = { ask: 'ask', auto: 'auto', full: 'full access' }
+const starterLabel = name => name ? `Started by ${name}` : 'Initiator not recorded'
 
 /** An icon that does one thing. The text is its title, never a label. */
 const tool = (name, title, onclick, kind = '') =>
@@ -217,7 +218,6 @@ function tiles (s, agents) {
     el('small', {}, icon(name, 13), label), el('strong', {}, value), fraction != null && el('div', { class: 'meter' }, fill(fraction)))
   const used = s.memory?.total ? 1 - s.memory.free / s.memory.total : null
   const free = s.disk?.total ? s.disk.free / s.disk.total : null
-  const found = (tools ?? []).filter(t => t.found)
   return [
     tile('cpu', 'Processor', s.cpu != null ? `${s.cpu}%` : '–', s.cpu != null ? s.cpu / 100 : null, s.cpu > 100 ? 'bad' : s.cpu > 80 ? 'warn' : ''),
     tile('memory-stick', 'Memory', used != null ? `${gigabytes(s.memory.total - s.memory.free)} / ${gigabytes(s.memory.total)}` : '–', used,
@@ -225,9 +225,7 @@ function tiles (s, agents) {
     tile('hard-drive', 'Disk free', free != null ? gigabytes(s.disk.free) : '–', free != null ? 1 - free : null,
       free < 0.05 || s.disk?.free < 5 * 2 ** 30 ? 'bad' : free < 0.12 ? 'warn' : ''),
     tile('clock', 'Up', s.uptime != null ? lasting(s.uptime * 1000) : '–', null, '', [s.platform, s.node && `Node ${s.node}`].filter(Boolean).join(' · ')),
-    tile('bot', 'Working', String(agents.length), null),
-    found.length > 0 && tile('bot', 'Tools', found.map(t => `${t.name} ${t.available === false || t.reason ? '✕' : t.limited ? 'update' : '✓'}`).join(' · '), null,
-      found.some(t => t.reason) ? 'warn' : '')
+    tile('bot', 'Working', String(agents.length), null)
   ]
 }
 
@@ -304,6 +302,7 @@ function card (a) {
       tool('square', 'Stop', () => stop(a), 'stop')),
     el('div', { class: 'meta' },
       el('span', {}, `${NAMES[a.agent] ?? a.agent} · ${a.model ?? 'default model'}`),
+      el('span', {}, starterLabel(a.startedBy)),
       a.permission && el('span', {}, MODE_NAMES[a.permission] ?? a.permission),
       a.skills?.length > 0 && el('span', { title: a.skills.join(', ') }, icon('sparkles', 12), `${a.skills.length} ${a.skills.length === 1 ? 'skill' : 'skills'}`),
       a.startedAt && el('span', {}, icon('clock', 12), `running ${lasting(Date.now() - a.startedAt)}`)),
@@ -323,9 +322,19 @@ function renderCentre () {
   if (!shown) return
   const changed = (node, signature) => node.dataset.shown !== signature && Boolean(node.dataset.shown = signature)
   const stats = overview?.stats
-  if (changed($('live-tiles'), JSON.stringify([stats && [stats.cpu, stats.memory?.free, stats.disk?.free, stats.uptime >> 6], agents.length,
-    (tools ?? []).map(t => [t.found, t.limited, t.reason])]))) {
-    $('live-tiles').replaceChildren(...(stats ? tiles(stats, agents).filter(Boolean) : []))
+  if (changed($('live-tiles'), JSON.stringify([stats && [stats.cpu, stats.memory, stats.disk, stats.uptime >> 6, stats.platform, stats.node], agents.length]))) {
+    $('live-tiles').replaceChildren(...(stats ? tiles(stats, agents) : []))
+  }
+  const toolsPanel = $('live-tool-status')
+  const found = (tools ?? []).filter(tool => tool.found)
+  if (changed(toolsPanel, JSON.stringify(found.map(({ name, available, reason, limited }) => [name, available, reason, limited])))) {
+    toolsPanel.hidden = !found.length
+    toolsPanel.replaceChildren(...(found.length ? [el('h2', {}, icon('bot', 13), 'Tools'),
+      el('div', { class: 'tool-status-list', role: 'list' }, found.map(tool => {
+        const state = tool.available === false || tool.reason ? 'Unavailable' : tool.limited ? 'Limited' : 'Ready'
+        return el('span', { class: 'tool-status-pill', role: 'listitem', title: tool.reason || tool.limited || state },
+          el('b', {}, tool.name), el('span', { class: `tool-state ${state.toLowerCase()}` }, state))
+      }))] : []))
   }
   // How long an agent has run moves with the clock, so the cards are also redrawn every half minute.
   if (changed($('live-cards'), JSON.stringify([agents, Math.floor(Date.now() / 30000)]))) {
@@ -351,6 +360,7 @@ async function refreshLive () {
     if (log.code) return
     const working = liveAgents.some(a => a.attempt === chosen.attempt)
     $('live-title').textContent = `${titleOf(chosen)}${working ? '' : ' (finished)'}`
+    $('live-starter').textContent = starterLabel(chosen.startedBy)
     $('live-say').hidden = !working
     if ($('live-buttons').dataset.of !== `${chosen.attempt}:${working}`) {
       $('live-buttons').dataset.of = `${chosen.attempt}:${working}`

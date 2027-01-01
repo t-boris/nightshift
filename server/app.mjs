@@ -50,6 +50,7 @@ const COCKPIT = {
   '/navigation.js': ['web/navigation.js', 'text/javascript; charset=utf-8'],
   '/app.js': ['web/app.js', 'text/javascript; charset=utf-8'],
   '/work.js': ['web/work.js', 'text/javascript; charset=utf-8'],
+  '/usage.js': ['web/usage.js', 'text/javascript; charset=utf-8'],
   '/flow.js': ['web/flow.js', 'text/javascript; charset=utf-8'],
   '/spend.js': ['web/spend.js', 'text/javascript; charset=utf-8'],
   '/health.js': ['web/health.js', 'text/javascript; charset=utf-8'],
@@ -631,8 +632,11 @@ export async function createApp ({
     }),
     route('GET', '/api/diagnostics', { own: "the caller's own computers and limits" }, async ({ response, account }) =>
       json(response, 200, await diagnostics(pool, account))),
-    route('GET', '/api/usage', { query: { project: 'project' }, queryFields: ['group', 'key'] }, async ({ response, account, search }) =>
-      json(response, 200, await usage(pool, account, { group: search.get('group'), key: search.get('key'), project: search.get('project') }))),
+    route('GET', '/api/usage', { query: { project: 'project' }, queryFields: ['group', 'key', 'from', 'to', 'bucket', 'metric', 'detail', 'offset'] }, async ({ response, account, search }) =>
+      json(response, 200, await usage(pool, account, {
+        group: search.get('group'), key: search.get('key'), project: search.get('project'), from: search.get('from'), to: search.get('to'),
+        bucket: search.get('bucket') ?? undefined, metric: search.get('metric') ?? undefined, detail: search.get('detail'), offset: search.get('offset')
+      }))),
     route('GET', '/api/export', { own: "everything the caller's own tasks recorded" }, async ({ response, account }) => {
       response.setHeader('Content-Disposition', 'attachment; filename="nightshift-history.json"')
       return json(response, 200, await tasks.exportHistory(pool, account))

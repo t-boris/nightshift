@@ -154,7 +154,7 @@ function transcript (task, outputs, openActivity) {
     add('mine', `› ${instruction.body}`)
     const until = instructions[i + 1]?.after_generation ?? Infinity
     for (const attempt of task.attempts.filter(a => a.generation > instruction.after_generation && a.generation <= until)) {
-      add('who', `── ${agentName(attempt.agent)}, ${new Date(attempt.created_at).toLocaleString()} ──`)
+      add('who', `${agentName(attempt.agent)} · ${work.starterLabel(attempt.started_by)} · ${new Date(attempt.created_at).toLocaleString()}`)
       for (const { seq, body } of task.events.filter(e => e.body.attempt === attempt.id)) {
         const d = body.data ?? {}
         const output = outputs.get(Number(seq))
@@ -769,6 +769,7 @@ function card (computer, task) {
       }), 'go')),
     el('div', { class: 'meta' },
       el('span', {}, `${agentName(task.agent)} · ${task.model ?? 'default model'}`),
+      el('span', {}, work.starterLabel(task.started_by)),
       task.role && el('span', {}, `${task.role.name}, v${task.role.version}`),
       task.works_as && el('span', {}, MODE_NAMES[task.works_as] ?? task.works_as),
       task.skills?.length > 0 && el('span', { title: task.skills.join(', ') }, icon('sparkles', 12), `${task.skills.length} ${task.skills.length === 1 ? 'skill' : 'skills'}`),
@@ -863,7 +864,7 @@ export async function renderComputers (detail) {
   const health = await ui.api('/api/diagnostics').catch(() => null)
   const minute = Math.floor(Date.now() / 30000)
   draw('computer-agents', [health && { ...health, checkedAt: null }, device, chosen, launching, configuring, clearing, removing, asking, minute, voice.voiceState(), skillLists.get(device)?.at, computer && [computer.online, computer.paused, computer.concierge,
-    computer.name, siteVersion?.commit, computer.concierge_settings, computer.allow_rules, computer.agents, computer.stats, computer.note, computer.workspace_settings], shown.map(t => [t.id, t.status, t.steps, t.tail, t.pending_approvals, t.with_manager, t.model, t.works_as, t.result, t.manager_project_name, t.role?.id, t.role?.version]), projects.map(p => [p.id, p.name])], () => {
+    computer.name, siteVersion?.commit, computer.concierge_settings, computer.allow_rules, computer.agents, computer.stats, computer.note, computer.workspace_settings], shown.map(t => [t.id, t.status, t.steps, t.tail, t.pending_approvals, t.with_manager, t.model, t.works_as, t.result, t.manager_project_name, t.role?.id, t.role?.version, t.started_by]), projects.map(p => [p.id, p.name])], () => {
     if (!computer) return $('computer-agents').replaceChildren(
       el('div', { class: 'computer-empty' },
         el('span', { class: 'setup-emblem' }, icon('monitor', 24)),
@@ -911,7 +912,7 @@ export async function renderComputers (detail) {
   })
 
   const outputs = detail ? await outputsOf(detail) : new Map()
-  draw('computer-talk', [device, chosen, voice.voiceState(), computer?.online, computer?.paused, detail?.status,
+  draw('computer-talk', [device, chosen, voice.voiceState(), computer?.online, computer?.paused, detail?.status, detail?.started_by,
     detail?.events.length, outputs.size, detail?.messages.length, detail?.approvals.map(a => [a.id, a.status])], () => {
     if (!computer || !detail) return $('computer-talk').replaceChildren()
     const pending = detail.approvals.filter(a => a.status === 'pending')
@@ -924,6 +925,7 @@ export async function renderComputers (detail) {
     $('computer-talk').replaceChildren(
       el('div', { class: 'head' }, el('h2', {}, current.manager_project ? `${titleOf(current)} on ${computer.name}` : current.mode === 'concierge' ? `Concierge of ${computer.name}` : `Task #${current.number}`),
         tool('minimize-2', 'Back to all the agents (Esc)', () => ui.openComputer(device))),
+      el('p', { class: 'hint agent-starter' }, work.starterLabel(detail.started_by)),
       log,
       ...pending.map(a => inbox.card(a, ui.agentName(detail.agent), 'computer')),
       composer(computer, current))

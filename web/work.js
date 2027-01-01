@@ -1,31 +1,17 @@
 // Work items with their evidence (F35, F52, F62, F63), review and merge (F60, F61) and usage (F27).
 import { agentInherited, workerAgents, workerFields } from './worker-settings.js'
+import { usageDashboard } from './usage.js'
 const $ = id => document.getElementById(id)
 let ui = null
-let usageGroup = 'project'
-let usageKey = null
 
 export function setup (helpers) { ui = helpers }
-
-/** Forget what was selected, when another project is chosen. */
-export function reset () {
-  usageKey = ui.panel().get('usageKey')
-  usageGroup = ui.panel().get('usageGroup') ?? 'project'
-}
-
-function filterUsage (group, key) {
-  usageGroup = group
-  usageKey = key
-  ui.panel().put('usageGroup', group)
-  ui.panel().put('usageKey', key)
-  ui.refresh()
-}
 
 const newKey = () => crypto.randomUUID()
 const post = (path, body = {}, key) => ui.api(path,
   { method: 'POST', body, headers: key ? { 'Idempotency-Key': key } : {} })
 const short = commit => commit?.slice(0, 10) ?? '—'
 export const field = (label, control) => ui.el('label', {}, label, control)
+export const starterLabel = name => name ? `Started by ${name}` : 'Initiator not recorded'
 
 /** A form whose values survive redraws, sent once per click. */
 export function form (name, label, fields, send) {
@@ -313,37 +299,4 @@ function costView (cost) {
 }
 
 const count = value => value === null || value === undefined ? 'unknown' : value.toLocaleString()
-const duration = seconds => seconds === null || seconds === undefined ? '—'
-  : seconds < 90 ? `${Math.round(seconds)} s` : `${Math.round(seconds / 60)} min`
-
-export async function renderUsage () {
-  const { el, api, draw } = ui
-  const { project } = ui.overview()
-  const query = new URLSearchParams({ group: usageGroup, ...(usageKey === null ? {} : { key: usageKey }), ...(project ? { project } : {}) })
-  const report = await api(`/api/usage?${query}`)
-  draw('usage', [report, usageKey], () => {
-    const select = el('select', {}, ['project', 'item', 'task', 'agent', 'computer'].map(g => el('option', { value: g }, g === 'project' ? 'repository' : g)))
-    select.value = usageGroup
-    select.addEventListener('change', () => filterUsage(select.value, null))
-    $('usage').replaceChildren(...[
-      el('h2', {}, 'Usage'),
-      field('Totals by', select),
-      el('table', {},
-        el('tr', {}, ['', 'Attempts', 'API equivalent (estimate)', 'Tokens', 'Input', 'Cached', 'Output', 'Run time', 'Waited for you', 'Unknown'].map(h => el('th', {}, h))),
-        report.totals.map(t => el('tr', {},
-          el('td', {}, el('button', { class: 'plain', onclick: () => filterUsage(usageGroup, t.key) }, t.key)),
-          [t.attempts, `${dollars(t.usd)}${t.unpriced ? ` (${t.unpriced} unpriced)` : ''}`, count(t.totalTokens), count(t.input), count(t.cacheRead), count(t.output),
-            duration(t.seconds), duration(t.waitingSeconds), t.unknown].map(v => el('td', {}, String(v)))))),
-      el('p', { class: 'hint' }, 'A total counts only attempts that reported a reading. "Unknown" says how many did not.'),
-      usageKey !== null && el('section', {},
-        el('h3', {}, `Attempts: ${usageKey}`),
-        el('table', {},
-          el('tr', {}, ['Task', 'Attempt', 'Agent', 'Computer', 'Outcome', 'API equivalent', 'Tokens', 'Requests', 'Time'].map(h => el('th', {}, h))),
-          report.attempts.map(a => el('tr', {},
-            el('td', {}, a.task_id ? el('button', { class: 'plain', onclick: () => ui.openTask(a.task_id) }, `#${a.task_number}`) : 'Transcript reading'),
-            [a.generation, a.agent, a.computer, a.outcome].map(v => el('td', {}, String(v))),
-            el('td', {}, a.cost ? costView(a.cost) : '—'),
-            [count(a.usage?.totalTokens), count(a.usage?.requests), duration(a.seconds)].map(v => el('td', {}, v))))))
-    ].filter(Boolean))
-  })
-}
+export const renderUsage = () => usageDashboard(ui, { dollars, costView })

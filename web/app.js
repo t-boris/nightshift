@@ -223,7 +223,6 @@ function enterRoute (page, owner) {
   tabs = nav.tabs(sessionStorage, owner)
   panel = nav.session(sessionStorage, owner, project)
   discovery.reset()
-  work.reset()
   spend.reset()
   // A redraw may carry fields over within one screen, never into another.
   for (const node of document.querySelectorAll('#stage [data-keep]')) node.value = ''
@@ -607,7 +606,7 @@ function activityCard (item) {
     el('div', { class: 'activity-head' },
       el('button', { class: 'plain', onclick: () => select(item.id) }, `#${item.number} ${item.instruction.slice(0, 80)}`),
       el('span', { class: `badge ${item.approvals.some(a => !a.routed_to) ? 'waiting' : item.status}` }, stepLabel(item))),
-    el('small', {}, `${agentName(item.agent)} on ${item.device} · ${item.repository}${item.branch ? ` · ${item.branch}` : ''} · started ${new Date(item.started_at).toLocaleTimeString()}`),
+    el('small', {}, `${agentName(item.agent)} on ${item.device} · ${item.repository}${item.branch ? ` · ${item.branch}` : ''} · ${work.starterLabel(item.started_by)} · ${new Date(item.started_at).toLocaleTimeString()}`),
     outputLine(item.output),
     ...item.approvals.map(a => inbox.card(a, agentName(item.agent), 'now')),
     item.status !== 'cancelling' && el('div', { class: 'actions' },
@@ -641,6 +640,7 @@ function renderOverview () {
       el('button', { class: 'plain', onclick: () => select(t.id) },
         `#${t.number} ${t.instruction.slice(0, 70)}`),
       el('span', { class: `badge ${t.status}` }, t.pending_approvals ? 'needs you' : t.status),
+      el('small', { class: 'block' }, work.starterLabel(t.started_by)),
       t.status === 'waiting' && el('small', { class: 'block' }, [t.priority ? ['', 'high priority', 'urgent'][t.priority] : null, t.status_reason].filter(Boolean).join(' · ')))))
   })
 }
@@ -766,6 +766,7 @@ function renderTask (task, items) {
     $('detail').replaceChildren(
       el('button', { class: 'plain', onclick: () => select(null) }, icon('chevron-left', 14), ' Running now'),
       el('h2', { tabindex: '-1', 'data-focus': `task-heading.${task.id}` }, `Task #${task.number} `, el('span', { class: `badge ${task.status}` }, task.status)),
+      el('p', { class: 'hint' }, work.starterLabel(task.started_by)),
       ...[task.role && el('p', { class: 'role-stamp' }, task.role.name + ', version ' + task.role.version)].filter(Boolean),
       el('p', { class: 'instruction' }, task.instruction),
       el('p', {}, `${task.repository} · `, task.test_command

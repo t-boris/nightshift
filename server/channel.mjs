@@ -12,7 +12,7 @@ import { advanceRuns } from './workflow.mjs'
 import { tickCalls } from './callassistant.mjs'
 import { finish as manager_finish, resolve as manager_resolve, route, safely, tickManagers } from './manager.mjs'
 import { folderOfProject } from '../shared/address.mjs'
-import { appendCommand } from './tasks.mjs'
+import { appendCommand, starterName } from './tasks.mjs'
 import { reportedLaunch, settingsForAgent } from './worker-settings.mjs'
 import { conciergeMode, taskMode } from './agents.mjs'
 import { expireOutput, hasOutput, withoutOutput } from './output-privacy.mjs'
@@ -73,9 +73,10 @@ async function dispatchOne (pool, deviceId, leaseSeconds) {
     await db.query(`UPDATE task SET status = 'assigned', status_reason = NULL, generation = $2, repository_id = $3, updated_at = now()
       WHERE id = $1`, [task.id, generation, task.clone_id])
     const effective = settingsForAgent(task.worker_settings, agent)
+    const { rows: [starter] } = await db.query(`SELECT ${starterName('$2::int')} AS name FROM task t WHERE t.id = $1`, [task.id, generation])
     await appendCommand(db, deviceId, attemptId, {
       op: 'start', attempt: attemptId, generation, task: task.id, number: Number(task.number),
-      repository: task.clone_id,
+      repository: task.clone_id, startedBy: starter?.name ?? null,
       ...(task.routing ? { gitAddress: task.git_address, requiredCommit: task.required_commit } : {}),
       testCommand: task.test_command, baseRef: task.base_ref, agent,
       ...(billing?.method && { billingMethod: billing.method }),
