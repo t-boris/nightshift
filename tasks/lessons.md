@@ -416,3 +416,9 @@ person's computer", my own assumption, where the owner wanted the opposite.
 
 - A local protocol fixture proves how NightShift handles a limit and a timed retry. Count a provider limit only when it was observed on the authenticated agent. Restarting a container with systemd proves process startup and pairing recovery in that environment. Keep the native reboot check open.
 - Rehearse the exact database upgrade and rollback with the old production revision and the new candidate against disposable records. Check readiness, applied migrations and runtime grants in both directions before considering production.
+
+### Wave 1 · Candidate build
+
+- A compile check is not a build of the app (BUG-018). `cargo check` and 121 tests passed through three steps while `tauri build` failed at once: the app's asset folder held a generated `node_modules`, which Tauri refuses. For a change under `desktop/`, run `npm run build` in `desktop` from a clean checkout before calling it done.
+- A build step that generates files must also remove what an earlier revision generated. A checkout that built once keeps the old file, and a clean checkout does not show it, so check both a clean and a used checkout.
+- Whatever only the build tool checks (folder names, import paths of generated files) gets a fast test of its own, so the failure shows in the shards and not only in the macOS job.
