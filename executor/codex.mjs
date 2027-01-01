@@ -1,8 +1,38 @@
 // Bridge to one managed `codex app-server` child over JSON lines on stdio (F25).
-import { spawn } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 
 const REQUEST_TIMEOUT_MS = 60000
+
+/** Run the provider's browser flow on this Mac. Neither a terminal nor a model turn is needed. */
+export async function browserCodexLogin (profile, open = url => new Promise((resolve, reject) =>
+  execFile('/usr/bin/open', [url], error => error ? reject(error) : resolve()))) {
+  let attempt
+  let finish
+  const completed = new Promise(resolve => { finish = resolve })
+  const app = new CodexAppServer({ cwd: profile.directory, scope: profile,
+    onNotification: (method, data) => {
+      if (method === 'account/login/completed' && data.loginId === attempt) finish(data.success)
+    },
+    onRequest: (id, method) => app.refuse(id, `Unexpected login request: ${method}`),
+    onExit: () => finish(false)
+  })
+  const timer = setTimeout(() => finish(false), 5 * 60_000)
+  try {
+    await app.initialize()
+    const response = await app.request('account/login/start', { type: 'chatgpt', useHostedLoginSuccessPage: true, appBrand: 'codex' })
+    attempt = response.loginId
+    const url = new URL(response.authUrl)
+    if (!attempt || url.protocol !== 'https:' || url.username || url.password || url.port || !['auth.openai.com', 'chatgpt.com'].includes(url.hostname)) {
+      throw new Error('Codex did not return a valid ChatGPT sign-in address.')
+    }
+    await open(url.href)
+    if (!await completed) throw new Error('Codex sign-in was cancelled, expired, or failed. Try Sign in to Codex again.')
+  } finally {
+    clearTimeout(timer)
+    app.close()
+  }
+}
 
 export class CodexAppServer {
   #child
@@ -20,7 +50,7 @@ export class CodexAppServer {
    */
   constructor ({ cwd, args = [], env = process.env, scope, onNotification = () => {}, onRequest, onExit = () => {} }) {
     const binary = scope?.binary ?? (process.env.NIGHTSHIFT_CODEX_BIN || 'codex')
-    this.#child = spawn(binary, [...(scope?.prefix ?? []), ...args, 'app-server', '--listen', 'stdio://'], {
+    this.#child = spawn(binary, [...(scope?.prefix ?? []), ...args, ...(scope?.args ?? []), 'app-server', '--listen', 'stdio://'], {
       cwd, env: scope?.env ?? env, stdio: ['pipe', 'pipe', 'pipe']
     })
     // stderr stays on this computer and is only quoted if the process fails.
@@ -78,8 +108,9 @@ export class CodexAppServer {
   respond (id, result) { this.#write({ id, result }) }
   refuse (id, message) { this.#write({ id, error: { code: -32601, message } }) }
 
-  async initialize () {
-    await this.request('initialize', { clientInfo: { name: 'nightshift', title: 'NightShift', version: '0.1.0' } })
+  async initialize ({ experimental = false } = {}) {
+    await this.request('initialize', { clientInfo: { name: 'nightshift', title: 'NightShift', version: '0.1.0' },
+      ...(experimental && { capabilities: { experimentalApi: true } }) })
     this.notify('initialized')
   }
 

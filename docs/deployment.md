@@ -8,6 +8,8 @@
 
 The whole service is one function (`api/server.js`, 300 s, iad1). `.vercelignore` is an allowlist. The function never migrates: it stays unready until the database has its revision, and it accepts later revisions so a rolled back release keeps working.
 
+GitHub repository access uses a GitHub App separate from the GitHub sign-in provider. Register the App with `https://nightshiftdev.app/api/account/github/callback` as an authorization callback, expiring user access tokens, and read access to repository metadata and contents. Set `NIGHTSHIFT_GITHUB_APP_ID` to its OAuth client ID, `NIGHTSHIFT_GITHUB_APP_SECRET` to its client secret, and `NIGHTSHIFT_GITHUB_APP_SLUG` to its slug. Provide a random base64-encoded 32-byte `NIGHTSHIFT_GITHUB_TOKEN_KEY` through the deployment's secret store. Preserve this key across deployments so existing connections remain readable.
+
 ```sh
 # 1. Preview: its own Neon branch `preview` and a Preview-only DATABASE_URL, synthetic data only.
 MIGRATION_DATABASE_URL="$(neonctl connection-string preview --project-id <id> --role-name neondb_owner --database-name neondb)" \

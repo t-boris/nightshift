@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { projectCodexAvailable, projectCodexLaunch } from '../executor/project-scope.mjs'
+import { managerAccess, projectCodexAvailable, projectCodexLaunch } from '../executor/project-scope.mjs'
 import { projectReadiness } from '../executor/workspace.mjs'
 
 test('a project-only manager can read its files and cannot read another folder or write during initialization', { skip: !projectCodexAvailable() }, t => {
@@ -17,7 +17,7 @@ test('a project-only manager can read its files and cannot read another folder o
   writeFileSync(allowed, 'inside')
   writeFileSync(outside, 'outside')
   symlinkSync(outside, join(project, 'link'))
-  const scope = projectCodexLaunch(project, { readOnly: true })
+  const scope = projectCodexLaunch(project, { executorHome: parent, readOnly: true })
   const run = (...args) => spawnSync(scope.binary, [...scope.prefix.slice(0, -1), ...args],
     { cwd: project, env: scope.env, encoding: 'utf8' })
   assert.equal(run('/bin/cat', allowed).stdout, 'inside')
@@ -25,6 +25,12 @@ test('a project-only manager can read its files and cannot read another folder o
   assert.notEqual(run('/bin/cat', join(project, 'link')).status, 0)
   assert.notEqual(run('/usr/bin/touch', join(project, 'denied')).status, 0)
   assert.equal(run('/usr/bin/touch', join(scope.env.TMPDIR, 'allowed')).status, 0)
+  assert.notEqual(run('/usr/bin/touch', join(scope.env.CODEX_HOME, 'auth.json')).status, 0)
+  assert.notEqual(run('/usr/bin/touch', join(scope.env.HOME, 'auth.json')).status, 0)
+  const auth = join(scope.profile.directory, 'auth.json')
+  writeFileSync(auth, JSON.stringify({ tokens: { access_token: 'fixture-token', refresh_token: 'fixture-refresh', account_id: 'fixture-account' } }), { mode: 0o600 })
+  assert.deepEqual(managerAccess(scope.profile), { accessToken: 'fixture-token', chatgptAccountId: 'fixture-account' })
+  assert.notEqual(run('/bin/cat', auth).status, 0)
 })
 
 test('the readiness report checks the project’s own copies and ignores source symlinks', t => {

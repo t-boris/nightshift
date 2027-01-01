@@ -11,10 +11,16 @@ export const isRepositoryAddress = value =>
   typeof value === 'string' && value.length <= 500 && !value.startsWith('-') && PATTERNS.some(p => p.test(value))
 
 /** The origin identity presented by a GitHub clone, independent of its authorized transport. */
-export function repositoryAddress (value) {
+export function githubCloneAddress (value) {
   if (!isRepositoryAddress(value)) return null
-  const github = /^(?:https:\/\/|ssh:\/\/git@|git@)github\.com[:/]([a-z0-9_.-]+\/[a-z0-9_.-]+)\/?$/i.exec(value)
-  return github ? `https://github.com/${github[1].toLowerCase().replace(/\.git$/, '')}.git` : value
+  const match = /^(?:https:\/\/github\.com\/|ssh:\/\/git@github\.com\/|git@github\.com:)([a-z0-9-]+)\/([a-z0-9_.-]+)\/?$/i.exec(value)
+  if (!match) return null
+  const repository = match[2].toLowerCase().replace(/\.git$/, '')
+  return repository && repository !== '.' && repository !== '..' ? `https://github.com/${match[1].toLowerCase()}/${repository}.git` : null
+}
+
+export function repositoryAddress (value) {
+  return isRepositoryAddress(value) ? githubCloneAddress(value) ?? value : null
 }
 
 /** A folder name that stays inside the working folder. Letters of any language are fine; separators and dots at the start are not. */

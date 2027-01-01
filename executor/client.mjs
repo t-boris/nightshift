@@ -463,7 +463,8 @@ export class ExecutorClient {
       for (const request of requests) {
         let answer
         try {
-          const path = await addToWorkspace(this.home, request)
+          const github = request.githubProfile ? await callService(this.pairing.site, `/api/executor/repository-requests/${request.id}/github`, { ...service, body: {} }) : null
+          const path = await addToWorkspace(this.home, request, github)
           await this.#syncRepositories()
           answer = { repositoryId: repositoryId(this.pairing.deviceId, path) }
           this.log(`Added ${path}`)

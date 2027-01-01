@@ -103,11 +103,11 @@ const CHECK_TAIL = 4000
  */
 async function continuation (db, task, clone) {
   const { rows: messages } = await db.query(
-    'SELECT body, mode, data FROM task_message WHERE task_id = $1 ORDER BY created_at, id', [task.id])
+    'SELECT body, mode, data, after_generation FROM task_message WHERE task_id = $1 ORDER BY created_at, id', [task.id])
   const latest = messages.at(-1)
   if (!latest) return { mode: task.mode, instruction: task.instruction, ...task.data }
   const { rows: attempts } = await db.query(
-    `SELECT id, agent, branch, base_commit, thread_id, result, repository_id, agent_role FROM attempt
+    `SELECT id, generation, agent, branch, base_commit, thread_id, result, repository_id, agent_role FROM attempt
      WHERE task_id = $1 AND (branch IS NOT NULL OR mode = 'concierge') AND mode IN ('change','investigate','refresh','concierge')
      ORDER BY generation DESC`, [task.id])
   const previous = attempts[0]
@@ -127,10 +127,17 @@ async function continuation (db, task, clone) {
           ? [`The last run of the check exited with code ${test.exitCode}:\n${String(test.output).slice(-CHECK_TAIL)}`]
           : [])
       ].join('\n\n')
+  const scopedManager = task.data?.manager && task.mode === 'concierge'
+  const managerContext = scopedManager && attempts.slice(0, 6).reverse().flatMap(attempt => {
+    const request = messages.slice(0, -1).findLast(message => message.after_generation < attempt.generation)?.body ?? task.instruction
+    const response = typeof attempt.result?.summary === 'string' ? `\nManager: ${attempt.result.summary.slice(0, 1500)}` : ''
+    return response ? [`Request: ${request.slice(0, 1000)}${response}`] : []
+  }).join('\n\n')
   return {
     mode: latest.mode,
     instruction,
     ...latest.data,
+    ...(managerContext && { managerContext: `From this project’s earlier manager conversation:\n\n${managerContext}` }),
     ...(previous
       ? {
           continueFrom: {

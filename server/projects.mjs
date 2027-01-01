@@ -1,7 +1,7 @@
 import { workerSettings } from './worker-settings.mjs'
 import { scopedRole } from './roles.mjs'
 // Projects group repositories. New repositories are cloned or created by the owner's computer on request.
-import { folderNameOf, folderOfProject, isFolderName, isRepositoryAddress, isWorkingFolderPath } from '../shared/address.mjs'
+import { folderNameOf, folderOfProject, githubCloneAddress, isFolderName, isRepositoryAddress, isWorkingFolderPath } from '../shared/address.mjs'
 import { newId } from '../shared/protocol.mjs'
 import { computer, person, record } from './activity.mjs'
 import { transaction } from './db.mjs'
@@ -201,7 +201,8 @@ export async function pending (pool, deviceId) {
        AND NOT (d.workspace_settings ? 'pending') ORDER BY q.created_at LIMIT 5`, [deviceId])
   // The folder of the project, when there is one: the repository goes into it.
   return { requests: rows.map(({ project, project_id: id, ...request }) => ({
-    ...request, ...(id ? { folder: folderOfProject({ id, name: project }) } : {})
+    ...request, ...(id ? { folder: folderOfProject({ id, name: project }) } : {}),
+    ...(request.kind === 'clone' && githubCloneAddress(request.url) && { githubProfile: true })
   })) }
 }
 

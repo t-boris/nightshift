@@ -24,8 +24,9 @@ import { measure } from './stats.mjs'
 import { featureAvailable, unavailableWords } from './system.mjs'
 import { appDirectory, commitOf, installedDirectory, installService, lingerNote, lingering, removeService, restartService, serviceInstalled, servicePlan, serviceRunning, siteVersion, update } from './install.mjs'
 import { acquireLock, ensureHome, readJson, runningPid, writeJson } from './state.mjs'
-import { destinationsOf, exclude, projectDirectory, reconcile, setWorkspace, workspaceOf } from './workspace.mjs'
-import { projectCodexLaunch } from './project-scope.mjs'
+import { destinationsOf, exclude, reconcile, setWorkspace, workspaceOf } from './workspace.mjs'
+import { managerAccess, managerCodexProfile, projectCodexAvailable } from './project-scope.mjs'
+import { CodexAppServer, browserCodexLogin } from './codex.mjs'
 
 const USAGE = `Usage: npm run executor -- <command>
 
@@ -38,7 +39,8 @@ const USAGE = `Usage: npm run executor -- <command>
   repo ci <path> <check,...> | off            Require these CI checks before a merge, read with your gh sign-in
       [--repo owner/name] [--allow-rerun]     The repository on GitHub, and leave to start failed runs again
   workspace set <folder> | off | show         The working folder: every Git repository in it is offered
-  manager login <project-folder>             Sign in to Codex for this isolated project on macOS
+  manager login [--device-auth]              Sign in to Codex for project managers on this Mac
+  manager status                             Check whether local project managers can use Codex
   concierge on | off | status                 Allow or forbid the agent that looks after this computer
   concierge full-access <agent> on | off      Full access is on everywhere; turn it off to make an agent ask here
   concierge settings [json]                   Show or change the concierge's agent, models, modes and rules
@@ -548,14 +550,31 @@ const commands = {
     console.log(JSON.stringify(runningPid(home) ? readJson(files.status, {}).running ?? [] : []))
   },
 
-  async manager ([action, folder]) {
-    if (action !== 'login' || !folder) throw new Error('Use nightshift manager login <project-folder>')
-    const cwd = projectDirectory(home, folder)
-    const scope = projectCodexLaunch(cwd, { readOnly: true })
+  async manager ([action, option]) {
+    if (action === 'status' && !projectCodexAvailable()) return console.log(JSON.stringify({ supported: false, signedIn: false }))
+    const profile = managerCodexProfile(home)
+    if (action === 'status') {
+      if (option === '--refresh') {
+        const app = new CodexAppServer({ cwd: profile.directory, scope: profile })
+        try {
+          await app.initialize()
+          const { account } = await app.request('account/read', { refreshToken: true }, 12_000)
+          return console.log(JSON.stringify({ supported: true, signedIn: account?.type === 'chatgpt' && Boolean(managerAccess(profile)) }))
+        } finally { app.close() }
+      }
+      return console.log(JSON.stringify({ supported: true, signedIn: Boolean(managerAccess(profile)) }))
+    }
+    if (action === 'open-login') {
+      await browserCodexLogin(profile)
+      return console.log('Codex is signed in on this Mac.')
+    }
+    if (action !== 'login') throw new Error('Use nightshift manager login or nightshift manager status')
+    if (option && option.startsWith('-') && option !== '--device-auth') throw new Error('Use nightshift manager login [--device-auth]')
     await new Promise((resolve, reject) => {
-      const child = spawn(scope.binary, [...scope.prefix, 'login', '--device-auth'], { cwd, env: scope.env, stdio: 'inherit' })
+      const child = spawn(profile.binary, [...profile.args, 'login', ...(option === '--device-auth' ? [option] : [])],
+        { cwd: profile.directory, env: profile.env, stdio: 'inherit' })
       child.on('error', reject)
-      child.on('exit', code => code === 0 ? resolve() : reject(new Error('The isolated Codex sign-in did not finish')))
+      child.on('exit', code => code === 0 ? resolve() : reject(new Error('Codex sign-in did not finish. See the message above.')))
     })
   },
 
