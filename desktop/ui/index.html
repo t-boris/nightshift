@@ -31,14 +31,45 @@
     </nav>
     <main>
       <div class="page" data-page="computer">
-  <section>
-    <h2>This computer</h2>
-    <p id="summary" class="hint"></p>
+  <section id="readiness-card" aria-label="Project readiness">
+    <div class="readiness-head">
+      <h2>Project &amp; executor readiness</h2>
+      <small id="readiness-checked" class="hint"></small>
+    </div>
+    <div class="readiness-grid">
+      <div class="readiness-cell">
+        <small>Connected repository</small>
+        <strong id="ready-repo">Checking…</strong>
+        <small id="ready-repo-sub" class="hint"></small>
+      </div>
+      <div class="readiness-cell">
+        <small>This Mac &amp; folder</small>
+        <strong id="ready-mac">Checking…</strong>
+        <code id="ready-folder"></code>
+      </div>
+      <div class="readiness-cell">
+        <small>Sign-in &amp; executor</small>
+        <strong id="ready-executor">Checking…</strong>
+        <small id="ready-agents" class="hint"></small>
+      </div>
+    </div>
+    <p id="ready-next-reason" class="hint" role="status"></p>
     <div class="actions">
+      <button id="ready-next" type="button">Checking…</button>
+      <button id="ready-recheck" type="button" class="plain" title="Recheck repositories, agents and executor status">Recheck</button>
+      <button id="ready-log-toggle" type="button" class="plain" aria-expanded="false" aria-controls="ready-log-panel">Executor log</button>
       <button id="toggle">Start executor</button>
       <button id="pause" class="plain">Pause new work</button>
       <button id="cockpit" class="plain">Open Cockpit</button>
     </div>
+    <div id="ready-log-panel" class="readiness-log" hidden>
+      <div class="readiness-head">
+        <small id="ready-log-path" class="hint"></small>
+        <button id="ready-log-refresh" type="button" class="plain">Refresh log</button>
+      </div>
+      <pre id="ready-log" class="terminal"></pre>
+    </div>
+    <p id="summary" class="hint"></p>
   </section>
   <section>
     <h2>Concierge</h2>

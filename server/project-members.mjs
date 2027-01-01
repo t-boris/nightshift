@@ -49,11 +49,21 @@ export async function memberUsage (pool, accountId, projectId) {
 export async function sharedTasks (pool, accountId, projectId) {
   const { rows } = await pool.query(
     `SELECT t.id, t.number, t.instruction, t.status, t.created_at, a.name AS author,
+            t.agent, d.name AS computer,
             CASE WHEN attempt.output_redacted THEN attempt.result->>'summary' END AS summary,
-            attempt.result->>'headCommit' AS revision, t.data->'pullRequest' AS pull_request
+            attempt.result->>'headCommit' AS revision, t.data->'pullRequest' AS pull_request,
+            CASE WHEN pd.task_id IS NOT NULL THEN jsonb_build_object(
+              'number', pd.pr_number, 'url', pd.pr_url, 'state', pd.pr_state, 'draft', pd.draft,
+              'branch', pd.head_branch, 'headSha', pd.head_sha, 'baseBranch', pd.base_branch,
+              'githubAuthor', pd.github_author, 'ciState', pd.ci_state, 'ciChecks', pd.ci_checks,
+              'reviews', pd.reviews, 'mergedAt', pd.merged_at, 'mergeCommitSha', pd.merge_commit_sha,
+              'issueClosed', pd.issue_closed, 'mismatchReason', pd.mismatch_reason
+            ) END AS delivery
      FROM project p JOIN task t ON t.shared_project_id = p.id
      JOIN account a ON a.id = coalesce(t.author_account, t.account_id)
+     JOIN repository r ON r.id = t.repository_id JOIN device d ON d.id = r.device_id
      LEFT JOIN attempt ON attempt.task_id = t.id AND attempt.generation = t.generation
+     LEFT JOIN pull_request_delivery pd ON pd.task_id = t.id
      WHERE p.id = $1 AND (p.account_id = $2 OR ${MEMBER})
      ORDER BY t.created_at DESC, t.id LIMIT 50`, [projectId, accountId])
   return { tasks: rows }

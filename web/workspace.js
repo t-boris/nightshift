@@ -3,12 +3,14 @@ import { multiWorkerFields, workerAgents } from './worker-settings.js'
 // The workspace of a project: the project chosen in the header shows everything about it, with what can be started
 // from it and its settings. Tasks, Discovery and Costs are the screens of the site, drawn inside the workspace.
 import { icon } from './icons.js'
+import { createProjectScope } from './project-scope.js'
 import * as projects from './projects.js'
 import * as work from './work.js'
 import { activePlanLimit } from './spend.js'
 
 let ui
 const $ = id => document.getElementById(id)
+const scope = createProjectScope()
 
 // What is configured (repositories, computers, costs and limits) is in Settings, so the list holds what is worked in.
 export const FACETS = [
@@ -31,8 +33,12 @@ const UNITS = { usd: 'USD (API equivalent)', tokens: 'tokens', requests: 'reques
 const MODES = [['ask', 'Ask: every command and change'], ['auto', 'Auto: only risky ones'], ['full', 'Full access: never ask']]
 const DAY = 86400000
 
-// What is open: the Start menu, the form that starts a manager, the add forms.
-const state = { start: false, manager: false, adding: false, addDevice: null, preparation: null, deleting: null, section: 'general' }
+// What is open: the Start menu, the form that starts a manager, the add forms, workbench state.
+const state = {
+  start: false, manager: false, adding: false, addDevice: null, preparation: null, deleting: null, section: 'general',
+  importing: false, readinessLog: false, rechecking: false, selectedDeviceId: '', selectedRowId: '',
+  detailTab: 'details', narrowDetail: false, rowMenu: null, tableScrollTop: 0, actionError: '', actionNotice: ''
+}
 // When the delete button of a project was pressed once; a second press counts only after a moment, so a double click does not delete.
 let armedAt = 0
 // What the manager form is set to, kept while the page is redrawn.
@@ -50,18 +56,43 @@ export function setup (helpers) {
   // A click inside a menu may replace the very element that was clicked, so where it came from is read from its path.
   const within = (event, test) => event.composedPath().some(node => node instanceof Element && test(node))
   document.addEventListener('click', event => {
-    if (state.start && !within(event, node => node.classList.contains('ws-start-wrap'))) { state.start = false; render() }
+    let changed = false
+    if (state.start && !within(event, node => node.classList.contains('ws-start-wrap'))) { state.start = false; changed = true }
+    if (state.rowMenu && !within(event, node => node.classList.contains('wb-more-wrap'))) { state.rowMenu = null; changed = true }
+    if (changed) render()
   })
   document.addEventListener('keydown', event => {
     if (event.key !== 'Escape') return
     // Said, so that a screen under the menu does not also treat the key as its own.
-    if (state.start) { event.preventDefault(); state.start = false; render() }
+    if (state.start) { event.preventDefault(); state.start = false; render(); return }
+    if (state.rowMenu) { event.preventDefault(); state.rowMenu = null; render(); return }
+    if (state.narrowDetail) { event.preventDefault(); returnToRowList(); return }
+    if (state.importing) { event.preventDefault(); state.importing = false; render() }
+  })
+}
+
+function returnToRowList () {
+  const targetRow = state.selectedRowId
+  state.narrowDetail = false
+  scope.remember(ui?.panel?.(), 'narrowDetail', false)
+  render().then(() => {
+    const wrap = document.querySelector('.ws-table-wrap')
+    if (wrap && state.tableScrollTop) wrap.scrollTop = state.tableScrollTop
+    if (targetRow) {
+      const btn = document.querySelector(`[data-row-id="${CSS.escape(targetRow)}"]`)
+      btn?.focus({ preventScroll: true })
+    }
   })
 }
 
 /** Another project was chosen: what was open or typed for the earlier one stays behind. */
 export function reset () {
-  Object.assign(state, { start: false, manager: false, adding: false, addDevice: null, preparation: null, deleting: null, section: 'general' })
+  scope.reset('')
+  Object.assign(state, {
+    start: false, manager: false, adding: false, addDevice: null, preparation: null, deleting: null, section: 'general',
+    importing: false, readinessLog: false, rechecking: false, selectedDeviceId: '', selectedRowId: '',
+    detailTab: 'details', narrowDetail: false, rowMenu: null, tableScrollTop: 0, actionError: '', actionNotice: ''
+  })
   Object.assign(draft, { deviceId: null, agent: null, model: null, permission: null, remember: false })
   Object.assign(edit, { projectId: null, deviceId: '', agent: '', model: '', permission: null })
   armedAt = 0
@@ -118,13 +149,27 @@ function renderNav (project, summary, overview) {
 
 // Shared pieces ------------------------------------------------------------------------------------------------
 
-/** The bar over a section: where we are, and Start. */
-function topBar (project, title, summary, { start = true } = {}) {
+/** The bar over a section: where we are, quick workbench icon actions and Start. */
+function topBar (project, title, summary, { start = true, overviewActions = false } = {}) {
   const { el } = ui
   const startItem = (name, text, note, run) => el('button', { type: 'button', class: 'row', role: 'menuitem', onclick: () => { state.start = false; run() } },
     icon(name, 16), el('div', {}, el('b', {}, text), el('span', { class: 'sub' }, note)))
+  const cmdIcon = (iconName, label, onclick, { active = false, busy = false, focusKey } = {}) => el('button', {
+    type: 'button',
+    class: `ib${active ? ' on' : ''}${busy ? ' busy' : ''}`,
+    title: label,
+    'aria-label': label,
+    'aria-pressed': active ? 'true' : null,
+    'data-focus': focusKey ?? null,
+    onclick
+  }, icon(iconName, 15))
   return el('div', { class: 'ws-top' },
     el('h1', {}, el('span', { class: 'crumb' }, `${project.name} /`), ` ${title}`), el('span', { class: 'grow' }),
+    overviewActions && el('div', { class: 'ws-cmd-bar', role: 'toolbar', 'aria-label': 'Workbench commands' },
+      cmdIcon('download', 'Import GitHub issue', () => { state.importing = !state.importing; render() }, { active: state.importing, focusKey: 'wb-cmd-import' }),
+      cmdIcon('refresh-cw', 'Recheck project readiness', () => recheckProject(project.id), { busy: state.rechecking, focusKey: 'wb-cmd-recheck' }),
+      cmdIcon('terminal', 'Toggle readiness and preparation log', () => { state.readinessLog = !state.readinessLog; render() }, { active: state.readinessLog, focusKey: 'wb-cmd-log' }),
+      cmdIcon('folder', 'Repositories and computer setup', () => openSection('repositories'), { focusKey: 'wb-cmd-repos' })),
     start && el('span', { class: 'ws-start-wrap' },
       el('button', { type: 'button', class: 'ws-start', 'aria-haspopup': 'true', 'aria-expanded': String(state.start),
         onclick: () => { state.start = !state.start; render() } }, icon('play', 14), ' Start ', icon('chevron-down', 12)),
@@ -132,11 +177,25 @@ function topBar (project, title, summary, { start = true } = {}) {
         summary.manager
           ? startItem('bot', 'Project manager', `${projects.managerState(summary.manager)} — open it`, () => ui.setFacet('agents'))
           : startItem('bot', 'Project manager…', "answers the questions of this project's agents", () => { state.manager = true; ui.setFacet('overview') }),
+        startItem('download', 'Import GitHub issue…', 'pick an open issue or paste its URL', () => { state.importing = true; ui.setFacet('overview') }),
         startItem('play', 'New task…', 'on a repository of this project', () => { ui.setFacet('tasks'); setTimeout(() => $('instruction')?.focus(), 500) }),
         startItem('calendar-days', 'Call…', 'plan, record or write down a call or a note', () => ui.setFacet('discovery')),
         el('hr'),
-        startItem('download', 'Prepare on this computer…', 'get this project’s GitHub repositories', () => openSection('repositories')),
+        startItem('folder', 'Prepare on this computer…', 'get this project’s GitHub repositories', () => openSection('repositories')),
         startItem('git-branch', 'Add repository…', 'clone an address or start a new one', () => { state.adding = true; openSection('repositories') }))))
+}
+
+async function recheckProject (projectId) {
+  state.rechecking = true
+  state.actionError = ''
+  render()
+  try {
+    await scope.open(ui.api, projectId, { force: true })
+    await ui.refresh({ fresh: true })
+  } finally {
+    state.rechecking = false
+    render()
+  }
 }
 
 const chip = (text, kind = '') => ui.el('span', { class: `ws-chip ${kind}`.trim() }, text)
@@ -353,10 +412,472 @@ function sharedTaskCard (tasks) {
           `Pull request #${task.pull_request.number}`), el('small', {}, ` · ${task.pull_request.head.slice(0, 12)}`)))))))
 }
 
-function overviewPage (project, summary, overview, { sharedTasks }) {
+function selectedDeviceOf (readiness) {
+  const list = readiness?.computers ?? []
+  if (!list.length) return null
+  const remembered = state.selectedDeviceId || scope.recall(ui.panel?.(), 'deviceId', '')
+  return list.find(d => d.id === remembered) ?? list.find(d => d.id === readiness.recommendedDeviceId) ?? list[0]
+}
+
+function nextActionForDevice (readiness, device) {
+  const repos = readiness?.repositories ?? []
+  if (!device) return { code: 'pair_computer', label: 'Pair a computer', reason: 'Pair a Mac to clone and run work.', tone: 'wait' }
+  if (!repos.length) return { code: 'add_repository', label: 'Add repository', reason: 'Connect a GitHub repository to this project first.', tone: 'wait' }
+  if (!device.online) return { code: 'computer_offline', label: 'Open computer', reason: `${device.name} is offline. Start NightShift on that Mac.`, tone: 'bad' }
+  if (device.workspacePending) return { code: 'folder_pending', label: 'Recheck', reason: `Waiting for ${device.name} to confirm its working folder.`, tone: 'wait' }
+  if (!device.workspacePath) return { code: 'choose_folder', label: 'Choose folder', reason: `Set a working folder on ${device.name}.`, tone: 'wait' }
+  if (device.missingRepositories.length) {
+    return { code: 'prepare_project', label: 'Prepare on this computer', reason: `Clone ${device.missingRepositories.join(', ')} into ${device.projectFolder}.`, tone: 'run' }
+  }
+  if (!device.agents.ready.length) {
+    const blocked = device.agents.blocked[0]
+    return {
+      code: 'no_agent', label: 'Open computer',
+      reason: blocked ? `${blocked.name} blocked on ${device.name}: ${blocked.reason}` : `No coding agent ready on ${device.name} (static checks remain separate).`,
+      tone: 'wait'
+    }
+  }
+  if (device.paused) return { code: 'computer_paused', label: 'Open computer', reason: `${device.name} is paused.`, tone: 'wait' }
+  return { code: 'ready', label: 'Import GitHub issue', reason: `Ready on ${device.name} with ${device.agents.ready.map(a => a.name).join(', ')}.`, tone: 'ok' }
+}
+
+/** Project entry & readiness strip (Wave 1 REQ-001, Step 1). */
+function readinessStrip (project, workbench) {
+  const { el, act } = ui
+  const r = workbench?.readiness
+  if (!r) {
+    return el('section', { class: 'ws-card ws-readiness', role: 'status' },
+      el('p', { class: 'hint' }, scope.error() || 'Checking project readiness…'))
+  }
+  const device = selectedDeviceOf(r)
+  const next = nextActionForDevice(r, device)
+  const deviceSelect = r.computers.length
+    ? el('select', { 'aria-label': 'Selected computer', class: 'wb-device-select' },
+      r.computers.map(d => el('option', { value: d.id, selected: d.id === device?.id || null },
+        `${d.name}${d.online ? ' (online)' : ' (offline)'}`)))
+    : null
+  if (deviceSelect && device) deviceSelect.value = device.id
+  deviceSelect?.addEventListener('change', () => {
+    state.selectedDeviceId = deviceSelect.value
+    scope.remember(ui.panel?.(), 'deviceId', deviceSelect.value)
+    render()
+  })
+
+  const runNext = () => {
+    if (next.code === 'pair_computer') return ui.openComputer()
+    if (next.code === 'add_repository') return openSection('repositories')
+    if (['computer_offline', 'choose_folder', 'no_agent', 'computer_paused'].includes(next.code)) return ui.openComputer(device?.id)
+    if (next.code === 'folder_pending') return recheckProject(project.id)
+    if (next.code === 'prepare_project' && device) {
+      return act(async () => {
+        state.preparation = await post(`/api/projects/${project.id}/prepare`, { deviceId: device.id })
+        state.readinessLog = true
+        await scope.open(ui.api, project.id, { force: true })
+      })
+    }
+    state.importing = true
+    render()
+  }
+
+  const repoText = r.repositories.length
+    ? r.repositories.map(repo => repo.slug || repo.name).join(', ')
+    : 'No repository connected'
+  const folderText = !device ? 'No Mac paired'
+    : device.workspacePending ? `Pending folder: ${device.workspacePending.path}`
+      : device.projectFolder || 'Working folder not set'
+  const agentSummary = !device ? 'No paired computer'
+    : !device.online ? `Offline · ${device.agents.ready.length} agent(s) last ready`
+      : device.agents.ready.length
+        ? `Executor ready · ${device.agents.ready.map(a => a.name).join(', ')}`
+        : device.agents.blocked.length
+          ? `Executor online · ${device.agents.blocked[0].name} blocked`
+          : 'Executor online · No coding agent installed'
+
+  const requests = r.requests ?? []
+  const logPanel = state.readinessLog && el('div', { class: 'ws-readiness-log', role: 'region', 'aria-label': 'Readiness and preparation log' },
+    el('div', { class: 'ws-row wrap' },
+      el('strong', {}, 'Readiness & preparation log'),
+      el('small', {}, `Checked ${new Date(r.checkedAt).toLocaleTimeString()}`),
+      el('span', { class: 'grow' }),
+      device && el('button', { type: 'button', class: 'plain', onclick: () => ui.openComputer(device.id) }, icon('monitor', 13), ` Open ${device.name}`)),
+    device?.workspaceError && el('p', { class: 'error', role: 'alert' }, `Folder error on ${device.name}: ${device.workspaceError}`),
+    !device?.online && device && el('p', { class: 'note offline' }, `${device.name} is offline (last seen ${device.lastSeenAt ? new Date(device.lastSeenAt).toLocaleString() : 'never'}).`),
+    state.preparation && el('div', { class: 'note', role: 'status' },
+      el('p', {}, 'Prepared folder ', el('code', {}, state.preparation.folder)),
+      state.preparation.ready.length > 0 && el('small', { class: 'block' }, `Already here: ${state.preparation.ready.join(', ')}`),
+      state.preparation.waiting.length > 0 && el('small', { class: 'block' }, `Queued: ${state.preparation.waiting.join(', ')}`),
+      state.preparation.needsAttention.length > 0 && el('small', { class: 'block' }, `Needs individual setup: ${state.preparation.needsAttention.join(', ')}`)),
+    requests.length
+      ? el('ul', { class: 'ws-list' }, requests.map(q => el('li', {},
+        el('div', { class: 'g' }, el('b', {}, `${q.name} (${q.kind}) · ${q.device}`),
+          q.error && el('small', { class: 'error' }, q.error),
+          el('small', {}, new Date(q.created_at).toLocaleString())),
+        el('span', { class: `ws-chip ${q.status === 'done' ? 'ok' : q.status === 'failed' ? 'bad' : 'wait'}` }, q.status))))
+      : el('p', { class: 'hint' }, 'No repository preparation requests recorded for this project yet.'))
+
+  return el('section', { class: 'ws-card ws-readiness', 'aria-label': 'Project readiness' },
+    el('div', { class: 'ws-readiness-grid' },
+      el('div', { class: 'ws-readiness-cell' },
+        el('small', {}, icon('git-branch', 12), ' Connected repository'),
+        el('b', { title: repoText }, repoText),
+        el('span', { class: 'hint' }, r.repositories.length
+          ? `${r.repositories.reduce((n, x) => n + x.totalClones, 0)} permitted ${r.repositories.reduce((n, x) => n + x.totalClones, 0) === 1 ? 'clone' : 'clones'}`
+          : 'Bind a repository in Settings')),
+      el('div', { class: 'ws-readiness-cell' },
+        el('small', {}, icon('monitor', 12), ' Computer & folder'),
+        deviceSelect || el('b', {}, 'No computer paired'),
+        el('code', { class: 'wb-folder', title: folderText }, folderText)),
+      el('div', { class: 'ws-readiness-cell' },
+        el('small', {}, icon('shield', 12), ' Sign-in & executor'),
+        el('b', {}, `${workbench.viewer?.name ?? 'Signed in'}${r.github?.connection ? ` · @${r.github.connection.login}` : ''}`),
+        el('span', { class: `hint${device && !device.online ? ' error' : ''}` }, agentSummary)),
+      el('div', { class: 'ws-readiness-cta' },
+        el('div', { class: 'ws-row wrap' },
+          el('button', { type: 'button', onclick: runNext }, next.label),
+          el('button', {
+            type: 'button', class: `ib${state.rechecking ? ' busy' : ''}`, title: 'Recheck readiness', 'aria-label': 'Recheck readiness',
+            onclick: () => recheckProject(project.id)
+          }, icon('refresh-cw', 14)),
+          el('button', {
+            type: 'button', class: `ib${state.readinessLog ? ' on' : ''}`, title: 'Open readiness log', 'aria-label': 'Open readiness log',
+            'aria-pressed': String(state.readinessLog),
+            onclick: () => { state.readinessLog = !state.readinessLog; render() }
+          }, icon('terminal', 14))),
+        el('small', { class: `wb-next-reason ${next.tone}` }, next.reason))),
+    logPanel)
+}
+
+function selectRow (row, { tab = 'details', openNarrow = true } = {}) {
+  const wrap = document.querySelector('.ws-table-wrap')
+  if (wrap) state.tableScrollTop = wrap.scrollTop
+  state.selectedRowId = row.id
+  state.detailTab = tab
+  state.rowMenu = null
+  state.actionError = ''
+  state.actionNotice = ''
+  if (openNarrow) state.narrowDetail = true
+  scope.remember(ui.panel?.(), 'selectedRowId', row.id)
+  scope.remember(ui.panel?.(), 'detailTab', tab)
+  scope.remember(ui.panel?.(), 'narrowDetail', state.narrowDetail)
+  if (tab === 'log' && row.task?.id && row.canOpenTask) {
+    scope.loadTaskLog(ui.api, row.task.id, { force: true }).then(() => render())
+  }
+  render()
+}
+
+function workbenchDetailPane (project, row) {
+  const { el } = ui
+  if (!row) {
+    return el('aside', { class: 'ws-card wb-detail empty', 'aria-label': 'Selected item details' },
+      el('h2', {}, 'Details'),
+      el('p', { class: 'hint' }, 'Select a row in the queue to inspect its full title, linked PR, required CI checks, identities and execution log.'))
+  }
+  const task = row.task
+  const delivery = task?.delivery
+  const prUrl = delivery?.url ?? task?.pullRequest?.url ?? null
+  const prNumber = delivery?.number ?? task?.pullRequest?.number ?? null
+
+  const runDeliveryAction = async (fn, successMsg) => {
+    state.actionError = ''
+    state.actionNotice = ''
+    render()
+    try {
+      await fn()
+      await scope.open(ui.api, project.id, { force: true })
+      state.actionNotice = successMsg
+    } catch (err) {
+      state.actionError = err.message
+    }
+    render()
+  }
+
+  const attachForm = row.canAttachPr && (!delivery || delivery.headSha !== task.headCommit) && (() => {
+    const input = el('input', { type: 'url', name: 'url', required: true, placeholder: 'https://github.com/owner/repo/pull/123', 'aria-label': 'GitHub pull request URL' })
+    const btn = el('button', { type: 'submit', class: 'plain' }, 'Attach verified PR')
+    const f = el('form', { class: 'wb-inline-form' }, input, btn)
+    f.addEventListener('submit', event => {
+      event.preventDefault()
+      if (!input.value.trim()) return
+      runDeliveryAction(() => ui.api(`/api/tasks/${task.id}/pull-request`, { method: 'POST', body: { url: input.value.trim() } }), 'Pull request verified and linked.')
+    })
+    return el('div', { class: 'wb-block' },
+      el('small', { class: 'block' }, `Publish branch ${task.branch} from NightShift Mac → Worktrees${row.issue ? ` (include Closes #${row.issue.number})` : ''}, then link its PR:`),
+      f)
+  })()
+
+  const confirmForm = row.canConfirmMerge && delivery && (() => {
+    const noteInput = el('input', { type: 'text', name: 'note', maxlength: 500, placeholder: 'Verification note (optional)', 'aria-label': 'Merge confirmation note' })
+    const disabled = delivery.ciState !== 'passed' || Boolean(delivery.mismatchReason)
+    const btn = el('button', {
+      type: 'submit', disabled,
+      title: disabled ? 'Required CI must be green on the current SHA before confirming merge.' : 'Confirm merge readiness as second participant'
+    }, 'Confirm merge')
+    const f = el('form', { class: 'wb-inline-form' }, noteInput, btn)
+    f.addEventListener('submit', event => {
+      event.preventDefault()
+      runDeliveryAction(() => ui.api(`/api/tasks/${task.id}/confirm-merge`, {
+        method: 'POST', body: { headCommit: delivery.headSha, note: noteInput.value.trim() }
+      }), 'Second-participant merge confirmation recorded.')
+    })
+    return el('div', { class: 'wb-block' },
+      el('strong', {}, 'Second-participant confirmation'),
+      disabled && el('small', { class: 'block error' }, `Blocked until required CI passes on ${delivery.headSha.slice(0, 12)} (now ${delivery.ciState}).`),
+      f)
+  })()
+
+  const renderLogTab = () => {
+    if (!task) {
+      return el('div', { class: 'wb-block' },
+        el('p', { class: 'hint' }, 'No task has run for this work item yet.'),
+        row.itemId && el('button', { type: 'button', class: 'plain', onclick: () => ui.openObject('item', row.itemId) }, 'Open work item to start'))
+    }
+    if (!row.canOpenTask) {
+      return el('div', { class: 'wb-block' },
+        el('p', { class: 'hint' }, `Teammate task #${task.number} (${task.status}) on ${task.computer.name}. Private raw terminal output stays with its owner.`),
+        task.statusReason && el('p', { class: 'note' }, task.statusReason),
+        task.summary && el('pre', { class: 'wb-log' }, task.summary))
+    }
+    const ls = scope.logState()
+    if (!ls || ls.taskId !== task.id) {
+      scope.loadTaskLog(ui.api, task.id).then(() => render())
+      return el('p', { class: 'hint', role: 'status' }, 'Loading task log…')
+    }
+    if (ls.loading) return el('p', { class: 'hint', role: 'status' }, 'Loading task log…')
+    if (ls.error) return el('p', { class: 'error', role: 'alert' }, ls.error)
+    const lines = (ls.task?.events ?? []).map(ev => {
+      const d = ev.body?.data ?? {}
+      const label = ev.kind === 'progress' ? (d.type === 'command' ? `$ ${d.text}` : d.text || 'progress')
+        : ev.kind === 'test_finished' ? `Test exit ${d.exitCode}`
+          : ev.kind === 'checkpoint' ? `Checkpoint ${d.commit?.slice(0, 10) ?? ''}`
+            : `${ev.kind}${d.branch ? ` (${d.branch})` : ''}`
+      return `[${ev.seq}] ${label}`
+    })
+    const testOut = ls.task?.attempts?.at(-1)?.result?.test?.output
+    const rawOut = (ls.outputs ?? []).map(o => o.output).join('\n')
+    const combined = [lines.join('\n'), testOut ? `\n--- Test output ---\n${testOut}` : '', rawOut ? `\n--- Output ---\n${rawOut}` : '']
+      .filter(Boolean).join('\n').trim() || 'No log lines recorded yet.'
+    return el('div', { class: 'wb-block' },
+      el('div', { class: 'ws-row wrap' },
+        el('strong', {}, `Task #${task.number} log`),
+        el('span', { class: 'grow' }),
+        el('button', { type: 'button', class: 'plain', onclick: () => scope.loadTaskLog(ui.api, task.id, { force: true }).then(() => render()) }, icon('refresh-cw', 12), ' Reload'),
+        el('button', { type: 'button', class: 'plain', onclick: () => ui.openProjectTask(task.id) }, icon('maximize-2', 12), ' Full task')),
+      el('pre', { class: 'wb-log', tabindex: '0', 'aria-label': `Execution log for task ${task.number}` }, combined))
+  }
+
+  const renderDetailsTab = () => [
+    row.issue && el('div', { class: 'wb-block' },
+      el('div', { class: 'ws-row wrap' },
+        el('a', { href: row.issue.url, target: '_blank', rel: 'noopener noreferrer' }, `${row.issue.repository}#${row.issue.number}`),
+        el('span', { class: `ws-chip ${row.issue.state === 'closed' ? 'ok' : 'run'}` }, `Issue ${row.issue.state}`),
+        ...(row.labels ?? []).map(l => el('span', { class: 'ws-chip' }, l)))),
+    row.description && el('p', { class: 'wb-desc' }, row.description.slice(0, 500) + (row.description.length > 500 ? '…' : '')),
+    el('dl', { class: 'identity-grid' },
+      el('dt', {}, 'Initiator'), el('dd', {}, row.initiator || 'Not recorded'),
+      el('dt', {}, 'Computer'), el('dd', {}, row.computer
+        ? el('button', { type: 'button', class: 'link wb-inline-link', onclick: () => ui.openComputer(row.computer.id) },
+            `${row.computer.name}${row.computer.online ? '' : ' (offline)'}`)
+        : '—'),
+      el('dt', {}, 'Agent'), el('dd', {}, row.agent ? ui.agentName(row.agent) : '—'),
+      el('dt', {}, 'GitHub PR author'), el('dd', {}, delivery?.githubAuthor ? `@${delivery.githubAuthor}` : '—'),
+      task?.branch && [el('dt', {}, 'Branch'), el('dd', {}, el('code', {}, task.branch))],
+      task?.headCommit && [el('dt', {}, 'Checked SHA'), el('dd', {}, el('code', {}, task.headCommit.slice(0, 12)))]),
+    task?.statusReason && el('p', { class: 'note' }, task.statusReason),
+    delivery && el('div', { class: `wb-block delivery-status ci-${delivery.ciState}` },
+      el('div', { class: 'ws-row wrap' },
+        el('a', { href: delivery.url, target: '_blank', rel: 'noopener noreferrer' }, icon('git-pull-request', 13), ` PR #${delivery.number}`),
+        el('span', { class: `ws-chip ${delivery.state === 'merged' ? 'ok' : delivery.state === 'closed' ? 'bad' : 'run'}` }, delivery.draft ? 'draft' : delivery.state),
+        el('span', { class: `ws-chip ${row.ci.tone}` }, row.ci.label),
+        el('span', { class: 'grow' }),
+        el('button', {
+          type: 'button', class: 'ib', title: 'Sync PR, reviews and CI from GitHub', 'aria-label': 'Sync PR and CI from GitHub',
+          onclick: () => runDeliveryAction(() => ui.api(`/api/tasks/${task.id}/pull-request/sync`, { method: 'POST' }), 'PR, reviews and CI synced.')
+        }, icon('refresh-cw', 13))),
+      delivery.mismatchReason && el('p', { class: 'error', role: 'alert' }, `Mismatch: ${delivery.mismatchReason}`),
+      delivery.ciError && el('p', { class: 'error', role: 'alert' }, `CI error: ${delivery.ciError}`),
+      delivery.ciChecks?.length > 0 && el('ul', { class: 'ci-check-list' }, delivery.ciChecks.map(c => el('li', {},
+        c.htmlUrl ? el('a', { href: c.htmlUrl, target: '_blank', rel: 'noopener noreferrer' }, c.name) : el('span', {}, c.name),
+        ' ', el('span', { class: `ws-chip ${c.state === 'passed' ? 'ok' : c.state === 'failed' || c.state === 'unavailable' ? 'bad' : 'wait'}` },
+          `${c.rawState || c.state}${c.required ? ' (required)' : ''}`)))),
+      delivery.reviews?.length > 0 && el('ul', { class: 'ci-check-list' }, delivery.reviews.map(r => el('li', {},
+        `@${r.author}: `, el('strong', {}, r.state), r.stale ? ' (stale SHA)' : ''))),
+      delivery.secondReviewer && el('p', { class: 'note' },
+        `Confirmed for merge by ${delivery.secondReviewer.name} on `, el('code', {}, delivery.secondReviewer.headSha.slice(0, 12))),
+      delivery.mergeCommitSha && el('p', {}, 'Merged as ', el('code', {}, delivery.mergeCommitSha.slice(0, 12)),
+        delivery.mergedBy ? ` by @${delivery.mergedBy}` : '',
+        delivery.closesIssueNumber ? (delivery.issueClosed === true ? ` · Issue #${delivery.closesIssueNumber} closed` : ` · Issue #${delivery.closesIssueNumber} still open`) : '')),
+    attachForm,
+    confirmForm,
+    el('div', { class: 'actions' },
+      row.itemId && el('button', { type: 'button', class: 'plain', onclick: () => ui.openObject('item', row.itemId) }, icon('clipboard-list', 13), ` Open Item #${row.itemNumber}`),
+      row.canOpenTask && el('button', { type: 'button', class: 'plain', onclick: () => ui.openProjectTask(task.id) }, icon('list-checks', 13), ` Open Task #${task.number}`),
+      prUrl && el('a', { class: 'button-link', href: prUrl, target: '_blank', rel: 'noopener noreferrer' }, icon('external-link', 13), ` PR #${prNumber}`),
+      row.canSyncPr && !delivery && el('button', {
+        type: 'button', class: 'plain',
+        onclick: () => runDeliveryAction(() => ui.api(`/api/tasks/${task.id}/pull-request/sync`, { method: 'POST' }), 'PR synced from GitHub.')
+      }, icon('refresh-cw', 13), ' Sync PR & CI'))
+  ].filter(Boolean)
+
+  return el('aside', { class: 'ws-card wb-detail', 'aria-label': `Details for ${row.title}` },
+    el('div', { class: 'wb-detail-head' },
+      el('button', {
+        type: 'button', class: 'plain wb-back-btn',
+        onclick: returnToRowList
+      }, icon('chevron-left', 14), ' Back to queue'),
+      el('div', { class: 'wb-detail-tabs', role: 'tablist', 'aria-label': 'Detail view' },
+        el('button', {
+          type: 'button', role: 'tab', class: 'plain', 'data-tab': 'details', 'aria-selected': String(state.detailTab === 'details'),
+          onclick: () => selectRow(row, { tab: 'details', openNarrow: state.narrowDetail })
+        }, 'Details'),
+        el('button', {
+          type: 'button', role: 'tab', class: 'plain', 'data-tab': 'log', 'aria-selected': String(state.detailTab === 'log'),
+          onclick: () => selectRow(row, { tab: 'log', openNarrow: state.narrowDetail })
+        }, icon('terminal', 12), ' Log'))),
+    el('h2', { class: 'wb-full-title' }, `${row.issueRef} · ${row.title} `, el('span', { class: `ws-chip ${row.stateTone}` }, row.state)),
+    state.actionError && el('p', { class: 'error', role: 'alert' }, state.actionError),
+    state.actionNotice && el('p', { class: 'note', role: 'status' }, state.actionNotice),
+    ...(state.detailTab === 'log' ? [renderLogTab()] : renderDetailsTab()))
+}
+
+/** Compact IDE-like project workbench: sticky-header table + adjacent detail/log pane (Wave REQ-001). */
+function workbenchSection (project, workbench) {
+  const { el } = ui
+  const rows = workbench?.rows ?? []
+  const remembered = state.selectedRowId || scope.recall(ui.panel?.(), 'selectedRowId', '')
+  if (!state.selectedRowId && remembered && rows.some(r => r.id === remembered)) {
+    state.selectedRowId = remembered
+    state.detailTab = scope.recall(ui.panel?.(), 'detailTab', 'details')
+    state.narrowDetail = Boolean(scope.recall(ui.panel?.(), 'narrowDetail', false))
+  }
+  const selected = rows.find(r => r.id === state.selectedRowId) ?? rows[0] ?? null
+  if (selected && !state.selectedRowId) state.selectedRowId = selected.id
+
+  const tableContent = scope.loading() && !workbench
+    ? el('p', { class: 'hint wb-empty', role: 'status' }, 'Loading project queue…')
+    : scope.error() && !workbench
+      ? el('div', { class: 'wb-empty', role: 'alert' },
+        el('p', { class: 'error' }, scope.error()),
+        el('button', { type: 'button', class: 'plain', onclick: () => recheckProject(project.id) }, 'Retry'))
+      : !rows.length
+        ? el('div', { class: 'wb-empty' },
+          el('p', { class: 'hint' }, 'No work items or tasks in this project yet.'),
+          el('div', { class: 'actions' },
+            el('button', { type: 'button', onclick: () => { state.importing = true; render() } }, icon('download', 13), ' Import GitHub issue'),
+            el('button', { type: 'button', class: 'plain', onclick: () => ui.setFacet('tasks') }, icon('play', 13), ' New task')))
+        : el('div', { class: 'ws-table-wrap', role: 'region', 'aria-label': 'Project queue', tabindex: '0' },
+          el('table', { class: 'wb-table' },
+            el('colgroup', {},
+              el('col', { class: 'col-issue' }), el('col', { class: 'col-title' }), el('col', { class: 'col-state' }),
+              el('col', { class: 'col-person' }), el('col', { class: 'col-computer' }), el('col', { class: 'col-ci' }),
+              el('col', { class: 'col-actions' })),
+            el('thead', {}, el('tr', {},
+              el('th', { scope: 'col', class: 'wb-num' }, 'Issue'),
+              el('th', { scope: 'col' }, 'Title'),
+              el('th', { scope: 'col' }, 'State'),
+              el('th', { scope: 'col' }, 'Person'),
+              el('th', { scope: 'col' }, 'Computer'),
+              el('th', { scope: 'col' }, 'CI / PR'),
+              el('th', { scope: 'col', class: 'wb-actions-col' }, 'Actions'))),
+            el('tbody', {}, rows.map(row => {
+              const isSelected = selected?.id === row.id
+              const prUrl = row.task?.delivery?.url ?? row.task?.pullRequest?.url ?? null
+              const prNum = row.task?.delivery?.number ?? row.task?.pullRequest?.number ?? null
+              const personTitle = row.githubAuthor && row.initiator && row.githubAuthor !== row.initiator
+                ? `Initiator: ${row.initiator} · GitHub PR author: @${row.githubAuthor}`
+                : (row.initiator || row.githubAuthor || '—')
+              const ciText = prNum ? `#${prNum} · ${row.ci.label}` : row.ci.label
+              const menuOpen = state.rowMenu === row.id
+              return el('tr', {
+                class: isSelected ? 'selected' : '',
+                'aria-selected': String(isSelected),
+                onclick: event => {
+                  if (event.target.closest('a, button, .wb-more-wrap')) return
+                  selectRow(row, { tab: state.detailTab, openNarrow: true })
+                }
+              },
+              el('td', { class: 'wb-num', 'data-label': 'Issue' }, row.issueRef),
+              el('td', { class: 'wb-title-cell', 'data-label': 'Title' },
+                el('button', {
+                  type: 'button', class: 'wb-row-btn', title: row.title,
+                  'data-row-id': row.id, 'data-focus': `wb-row-${row.id}`, 'aria-current': isSelected ? 'true' : null,
+                  onclick: () => selectRow(row, { tab: 'details', openNarrow: true })
+                }, row.title)),
+              el('td', { 'data-label': 'State' }, el('span', { class: `ws-chip ${row.stateTone}` }, row.state)),
+              el('td', { 'data-label': 'Person', title: personTitle },
+                el('span', { class: 'wb-ellipsis' }, row.initiator || (row.githubAuthor ? `@${row.githubAuthor}` : '—'))),
+              el('td', { 'data-label': 'Computer', title: row.computer ? `${row.computer.name}${row.computer.online ? ' (online)' : ' (offline)'}` : 'No computer assigned' },
+                el('span', { class: `wb-ellipsis${row.computer && !row.computer.online ? ' wb-offline' : ''}` },
+                  row.computer ? `${row.computer.name}${row.computer.online ? '' : ' (off)'}` : '—')),
+              el('td', { 'data-label': 'CI / PR', title: row.ci.error || ciText },
+                el('span', { class: `ws-chip ${row.ci.tone}` }, ciText)),
+              el('td', { class: 'wb-actions-cell', 'data-label': 'Actions' },
+                el('div', { class: 'wb-row-actions' },
+                  el('button', {
+                    type: 'button', class: 'ib', title: `Open log for ${row.issueRef}`, 'aria-label': `Open log for ${row.issueRef}`,
+                    onclick: () => selectRow(row, { tab: 'log', openNarrow: true })
+                  }, icon('terminal', 13)),
+                  prUrl && el('a', {
+                    class: 'ib', href: prUrl, target: '_blank', rel: 'noopener noreferrer',
+                    title: `Open PR #${prNum} on GitHub`, 'aria-label': `Open PR #${prNum} on GitHub`
+                  }, icon('git-pull-request', 13)),
+                  el('span', { class: 'wb-more-wrap' },
+                    el('button', {
+                      type: 'button', class: 'ib', title: `More actions for ${row.issueRef}`, 'aria-label': `More actions for ${row.issueRef}`,
+                      'aria-haspopup': 'menu', 'aria-expanded': String(menuOpen),
+                      onclick: () => { state.rowMenu = menuOpen ? null : row.id; render() }
+                    }, icon('ellipsis', 13)),
+                    menuOpen && el('div', { class: 'menu wb-row-menu', role: 'menu' },
+                      row.itemId && el('button', { type: 'button', class: 'row', role: 'menuitem', onclick: () => { state.rowMenu = null; ui.openObject('item', row.itemId) } }, icon('clipboard-list', 14), el('b', {}, `Open Item #${row.itemNumber}`)),
+                      row.canOpenTask && el('button', { type: 'button', class: 'row', role: 'menuitem', onclick: () => { state.rowMenu = null; ui.openProjectTask(row.task.id) } }, icon('list-checks', 14), el('b', {}, `Open Task #${row.task.number}`)),
+                      row.computer && el('button', { type: 'button', class: 'row', role: 'menuitem', onclick: () => { state.rowMenu = null; ui.openComputer(row.computer.id) } }, icon('monitor', 14), el('b', {}, `Open ${row.computer.name}`)),
+                      row.issue && el('a', { class: 'row', role: 'menuitem', href: row.issue.url, target: '_blank', rel: 'noopener noreferrer', onclick: () => { state.rowMenu = null } }, icon('external-link', 14), el('b', {}, `GitHub Issue #${row.issue.number}`)),
+                      row.canSyncPr && el('button', {
+                        type: 'button', class: 'row', role: 'menuitem',
+                        onclick: async () => {
+                          state.rowMenu = null
+                          await ui.api(`/api/tasks/${row.task.id}/pull-request/sync`, { method: 'POST' }).catch(err => { state.actionError = err.message })
+                          await scope.open(ui.api, project.id, { force: true })
+                          render()
+                        }
+                      }, icon('refresh-cw', 14), el('b', {}, 'Sync PR & CI')))))))
+            }))))
+
+  return el('section', { class: `ws-workbench${state.narrowDetail ? ' narrow-detail' : ''}`, 'aria-label': 'Project workbench' },
+    el('div', { class: 'ws-card wb-list-pane' },
+      el('div', { class: 'ws-row wrap wb-list-head' },
+        el('h2', {}, 'Queue'),
+        el('small', { class: 'hint' }, `${rows.length} ${rows.length === 1 ? 'entry' : 'entries'}`),
+        el('span', { class: 'grow' }),
+        el('button', {
+          type: 'button', class: 'plain',
+          onclick: () => { state.importing = !state.importing; render() }
+        }, icon('download', 13), ' Import issue'),
+        el('button', {
+          type: 'button', class: 'plain',
+          onclick: () => { ui.setFacet('tasks'); setTimeout(() => $('instruction')?.focus(), 500) }
+        }, icon('plus', 13), ' New task')),
+      tableContent),
+    workbenchDetailPane(project, selected))
+}
+
+function overviewPage (project, summary, overview, { sharedTasks, workbench }) {
   const { el } = ui
   return [
     state.manager && !summary.manager && managerForm(project, summary, overview),
+    readinessStrip(project, workbench),
+    state.importing && work.githubImportPanel(project.id, {
+      compact: true,
+      onClose: () => { state.importing = false; render() },
+      onImported: async res => {
+        state.importing = false
+        await scope.open(ui.api, project.id, { force: true })
+        state.selectedRowId = `item-${res.id}`
+        state.detailTab = 'details'
+        scope.remember(ui.panel?.(), 'selectedRowId', state.selectedRowId)
+        render()
+      }
+    }),
+    workbenchSection(project, workbench),
     tiles(project, summary, overview),
     managerCard(summary, overview),
     sharedTaskCard(sharedTasks),
@@ -716,6 +1237,8 @@ export async function render () {
   const section = state.section
   const sharedTasks = facet === 'overview'
     ? (await ui.api(`/api/projects/${project.id}/shared-tasks`).catch(() => ({}))).tasks ?? [] : []
+  const workbench = facet === 'overview'
+    ? (await scope.open(ui.api, project.id, { force: true })).data ?? scope.snapshot() : null
   const members = facet === 'settings' && section === 'general'
     ? (await ui.api(`/api/projects/${project.id}/members`).catch(() => ({}))).members ?? [] : []
   if (facet === 'settings' && section === 'costs') {
@@ -727,12 +1250,19 @@ export async function render () {
   const pick = ({ id, name, color, folder, settings, output_policy }) => [id, name, color, folder, settings, output_policy]
   const base = [pick(project), project.joined, state, facet, draft, edit, members, sharedTasks]
   // While a form is open the page is not redrawn for the output lines of working agents, so a menu stays open.
-  const quiet = state.manager
+  const quiet = state.manager || state.importing
   const lively = quiet ? summary.active.map(a => [a.id, a.status, a.approvals.map(p => p.id)]) : summary.active
   const manager = summary.manager ?? summary.failedManager
   const managerDisplay = quiet ? [manager?.id, manager?.status, manager?.status_reason] : manager
+  const workbenchKey = workbench ? {
+    repos: workbench.readiness?.repositories,
+    computers: workbench.readiness?.computers,
+    requests: workbench.readiness?.requests,
+    rows: workbench.rows,
+    log: scope.logState()
+  } : [scope.loading(), scope.error()]
   const shape = {
-    overview: [lively, managerDisplay, overview.tasks.slice(0, 8).map(t => [t.id, t.status, t.pending_approvals]), summary.repositories, summary.projectRepositories, spend.get(project.id)],
+    overview: [lively, managerDisplay, overview.tasks.slice(0, 8).map(t => [t.id, t.status, t.pending_approvals]), summary.repositories, summary.projectRepositories, spend.get(project.id), workbenchKey],
     agents: [lively, managerDisplay, overview.tasks.slice(0, 12).map(t => [t.id, t.status])],
     settings: [state.section, project.settings, overview.devices.map(d => [d.id, d.name, d.online, d.revoked_at, d.labels, (d.agents ?? []).map(a => [a.id, a.available, a.models, a.fullAccess, a.skillNames, a.workerSettings])]),
       summary.repositories, summary.projectRepositories, overview.everything.filter(r => !r.project_id).map(r => r.id), overview.requests, summary.manager?.device_id,
@@ -744,8 +1274,8 @@ export async function render () {
   const signature = facet === 'settings' && section === 'roles' ? [project.id, section, overview.projects.map(p => [p.id, p.name])]
     : [base, shape, overview.devices.map(d => [d.id, d.online])]
   draw(`ws-${facet}`, signature, () => {
-    const page = PAGES[facet](project, summary, overview, { members, sharedTasks }).filter(Boolean)
-    $('projects').replaceChildren(topBar(project, TITLES[facet], summary, { start: facet !== 'settings' }), ...page)
+    const page = PAGES[facet](project, summary, overview, { members, sharedTasks, workbench }).filter(Boolean)
+    $('projects').replaceChildren(topBar(project, TITLES[facet], summary, { start: facet !== 'settings', overviewActions: facet === 'overview' }), ...page)
     // The form for a repository is shown for one computer once, when asked for.
     if (facet === 'settings' && state.section === 'repositories') { state.adding = false; state.addDevice = null }
   })

@@ -1,4 +1,5 @@
-// Work items with their evidence (F35, F52, F62, F63), review and merge (F60, F61) and usage (F27).
+// Work items with their evidence (F35, F52, F62, F63), GitHub issue import (F38), review and merge (F60, F61, F92) and usage (F27).
+import { icon } from './icons.js'
 import { agentInherited, workerAgents, workerFields } from './worker-settings.js'
 import { usageDashboard } from './usage.js'
 const $ = id => document.getElementById(id)
@@ -12,6 +13,165 @@ const post = (path, body = {}, key) => ui.api(path,
 const short = commit => commit?.slice(0, 10) ?? '—'
 export const field = (label, control) => ui.el('label', {}, label, control)
 export const starterLabel = name => name ? `Started by ${name}` : 'Initiator not recorded'
+
+const ghImport = { projectId: null, repositoryId: '', state: 'open', query: '', issues: [], repositories: [], loading: false, error: '', preview: null, busy: false, lastMessage: '' }
+
+export function resetImportState (projectId = null) {
+  Object.assign(ghImport, { projectId, repositoryId: '', state: 'open', query: '', issues: [], repositories: [], loading: false, error: '', preview: null, busy: false, lastMessage: '' })
+}
+
+/** Reusable F38 GitHub issue picker + URL importer with preview, criteria list and idempotent re-import notice. */
+export function githubImportPanel (projectId, { onImported, onClose, compact = false } = {}) {
+  const { el } = ui
+  if (!projectId) return null
+  if (ghImport.projectId !== projectId) resetImportState(projectId)
+
+  const container = el('section', { class: `ws-card gh-import${compact ? ' compact' : ''}`, 'aria-label': 'Import GitHub issue' })
+
+  const drawPanel = () => {
+    const repoSelect = el('select', { 'aria-label': 'GitHub repository', disabled: ghImport.loading || !ghImport.repositories.length },
+      ...(ghImport.repositories.length
+        ? ghImport.repositories.map(r => el('option', { value: r.id, selected: r.id === ghImport.repositoryId || null }, `${r.name} (${r.slug})`))
+        : [el('option', { value: '' }, 'No bound GitHub repository')]))
+    if (ghImport.repositoryId && ghImport.repositories.some(r => r.id === ghImport.repositoryId)) repoSelect.value = ghImport.repositoryId
+    repoSelect.addEventListener('change', () => { ghImport.repositoryId = repoSelect.value; loadIssues() })
+
+    const searchInput = el('input', { type: 'search', value: ghImport.query, placeholder: 'Filter open issues by # or title', 'aria-label': 'Filter GitHub issues' })
+    searchInput.addEventListener('input', () => { ghImport.query = searchInput.value })
+    const searchForm = el('form', { class: 'gh-import-bar' },
+      repoSelect,
+      searchInput,
+      el('button', { type: 'submit', class: 'plain', disabled: ghImport.loading }, icon('refresh-cw', 13), ghImport.loading ? ' Loading…' : ' Load issues'))
+    searchForm.addEventListener('submit', event => { event.preventDefault(); loadIssues() })
+
+    const urlInput = el('input', { type: 'url', name: 'url', placeholder: 'https://github.com/owner/repo/issues/123', 'aria-label': 'GitHub issue URL', required: true })
+    const urlForm = el('form', { class: 'gh-import-url' },
+      field('Or paste a GitHub issue URL from a bound repository', urlInput),
+      el('div', { class: 'actions' },
+        el('button', { type: 'submit', class: 'plain', disabled: ghImport.busy }, 'Preview issue'),
+        el('button', {
+          type: 'button',
+          disabled: ghImport.busy,
+          onclick: () => { if (urlInput.value.trim()) runImport({ url: urlInput.value.trim() }) }
+        }, 'Import URL')))
+    urlForm.addEventListener('submit', event => {
+      event.preventDefault()
+      if (urlInput.value.trim()) runPreview({ url: urlInput.value.trim() })
+    })
+
+    const issueList = ghImport.issues.length
+      ? el('ul', { class: 'ws-list gh-issue-list' }, ghImport.issues.slice(0, 20).map(issue => el('li', {},
+        el('div', { class: 'g' },
+          el('b', {}, `#${issue.number} ${issue.title}`),
+          el('small', {}, [
+            issue.author ? `@${issue.author}` : null,
+            issue.checklistCount ? `${issue.checklistCount} checklist ${issue.checklistCount === 1 ? 'criterion' : 'criteria'}` : null,
+            ...(issue.labels ?? []).map(l => `[${l}]`)
+          ].filter(Boolean).join(' · '))),
+        issue.imported && el('span', { class: 'ws-chip ok' }, `Item #${issue.imported.number}`),
+        el('button', {
+          type: 'button', class: 'plain', disabled: ghImport.busy,
+          onclick: () => runPreview({ repositoryId: ghImport.repositoryId || ghImport.repositories[0]?.id, number: issue.number })
+        }, 'Preview'),
+        el('button', {
+          type: 'button', disabled: ghImport.busy,
+          onclick: () => runImport({ repositoryId: ghImport.repositoryId || ghImport.repositories[0]?.id, number: issue.number })
+        }, issue.imported ? 'Open / Sync' : 'Import'))))
+      : !ghImport.loading && ghImport.repositories.length > 0 && el('p', { class: 'hint' }, 'No open issues loaded yet. Click Load issues or paste an issue URL.')
+
+    const p = ghImport.preview
+    const previewCard = p && el('div', { class: 'import-preview', role: 'region', 'aria-label': 'GitHub issue preview' },
+      el('h3', {}, `Preview: #${p.preview.number} ${p.preview.title}`),
+      p.existing && el('p', { class: 'note' }, `Already imported as Item #${p.existing.number} (${p.existing.state}). Importing again refreshes GitHub metadata and opens the existing card without creating a duplicate.${p.existing.titleChanged ? ' Local title edits will be preserved.' : ''}`),
+      el('p', {}, el('a', { href: p.preview.sourceUrl, target: '_blank', rel: 'noopener noreferrer' }, p.preview.sourceUrl),
+        ` · ${p.preview.kind} · ${p.preview.remoteState}`, p.preview.remoteAuthor ? ` · @${p.preview.remoteAuthor}` : ''),
+      p.preview.labels?.length > 0 && el('div', { class: 'label-pills' }, p.preview.labels.map(l => el('span', { class: 'ws-chip' }, l))),
+      p.preview.description && el('p', { class: 'instruction' }, p.preview.description.slice(0, 600) + (p.preview.description.length > 600 ? '…' : '')),
+      p.preview.criteria?.length > 0 && el('div', {},
+        el('strong', {}, `Checklist criteria (${p.preview.criteria.length})`),
+        el('ul', {}, p.preview.criteria.map(c => el('li', {}, c.body)))),
+      p.preview.limits?.length > 0 && el('ul', { class: 'import-warning' }, p.preview.limits.map(w => el('li', {}, w))),
+      el('div', { class: 'actions' },
+        el('button', {
+          type: 'button', disabled: ghImport.busy,
+          onclick: () => runImport({ repositoryId: p.repository.id, number: p.preview.number, kind: p.preview.kind })
+        }, p.existing ? `Refresh & open Item #${p.existing.number}` : 'Confirm import'),
+        el('button', { type: 'button', class: 'plain', onclick: () => { ghImport.preview = null; drawPanel() } }, 'Dismiss preview')))
+
+    container.replaceChildren(
+      el('div', { class: 'ws-row' },
+        el('h3', {}, icon('download', 14), ' Import GitHub issue'),
+        el('span', { class: 'grow' }),
+        onClose && el('button', { type: 'button', class: 'ib', title: 'Close import', 'aria-label': 'Close GitHub issue import', onclick: onClose }, icon('x', 14))),
+      ghImport.error && el('p', { class: 'error', role: 'alert' }, ghImport.error),
+      ghImport.lastMessage && el('p', { class: 'note', role: 'status' }, ghImport.lastMessage),
+      searchForm,
+      urlForm,
+      previewCard,
+      issueList)
+  }
+
+  const loadIssues = async () => {
+    ghImport.loading = true
+    ghImport.error = ''
+    drawPanel()
+    try {
+      const params = new URLSearchParams({ state: ghImport.state })
+      if (ghImport.repositoryId) params.set('repositoryId', ghImport.repositoryId)
+      if (ghImport.query.trim()) params.set('q', ghImport.query.trim())
+      const data = await ui.api(`/api/projects/${encodeURIComponent(projectId)}/github-issues?${params}`)
+      ghImport.repositories = data.repositories ?? []
+      if (!ghImport.repositoryId && data.repository?.id) ghImport.repositoryId = data.repository.id
+      ghImport.issues = data.issues ?? []
+    } catch (err) {
+      ghImport.error = err.message
+    } finally {
+      ghImport.loading = false
+      drawPanel()
+    }
+  }
+
+  const runPreview = async payload => {
+    ghImport.busy = true
+    ghImport.error = ''
+    ghImport.lastMessage = ''
+    drawPanel()
+    try {
+      ghImport.preview = await post(`/api/projects/${encodeURIComponent(projectId)}/github-issues/preview`, payload)
+    } catch (err) {
+      ghImport.preview = null
+      ghImport.error = err.message
+    } finally {
+      ghImport.busy = false
+      drawPanel()
+    }
+  }
+
+  const runImport = async payload => {
+    ghImport.busy = true
+    ghImport.error = ''
+    ghImport.lastMessage = ''
+    drawPanel()
+    try {
+      const res = await post(`/api/projects/${encodeURIComponent(projectId)}/github-issues/import`, payload)
+      ghImport.preview = null
+      ghImport.lastMessage = res.existing
+        ? `Opened existing Item #${res.number} and refreshed GitHub metadata.`
+        : `Imported as Item #${res.number}${res.criteriaImported ? ` with ${res.criteriaImported} criteria` : ''}.`
+      if (onImported) await onImported(res)
+      else ui.openObject('item', res.id)
+    } catch (err) {
+      ghImport.error = err.message
+    } finally {
+      ghImport.busy = false
+      drawPanel()
+    }
+  }
+
+  drawPanel()
+  if (!ghImport.repositories.length && !ghImport.loading && !ghImport.error) loadIssues()
+  return container
+}
 
 /** A form whose values survive redraws, sent once per click. */
 export function form (name, label, fields, send) {
@@ -100,8 +260,19 @@ function itemView (item) {
   const open = !['done', 'dropped'].includes(item.state)
   const repository = item.project_repository_id ?? item.repository_id
   const agents = ui.agentChoices(repository)
+  const gh = item.github_issue
   return [
     el('h2', {}, `${item.kind} ${item.number}: ${item.title} `, el('span', { class: 'badge' }, item.state)),
+    gh && el('div', { class: 'item-source-strip' },
+      el('a', { href: gh.url, target: '_blank', rel: 'noopener noreferrer' }, `${gh.repository}#${gh.number}`),
+      ' ', el('span', { class: `ws-chip ${gh.state === 'closed' ? 'ok' : 'run'}` }, `GitHub ${gh.state}`),
+      gh.author && el('small', {}, ` · Issue author @${gh.author}`),
+      item.author && el('small', {}, ` · Imported/created by ${item.author}`),
+      item.project_id && el('button', {
+        type: 'button', class: 'plain',
+        onclick: () => act(() => post(`/api/projects/${item.project_id}/github-issues/import`, { url: gh.url }))
+      }, icon('refresh-cw', 12), ' Refresh from GitHub')),
+    item.labels?.length > 0 && el('div', { class: 'label-pills' }, item.labels.map(label => el('span', { class: 'ws-chip' }, label))),
     item.description && el('p', { class: 'instruction' }, item.description),
     el('div', { class: 'actions' }, Object.entries(item.next).map(([state, missing]) => el('button', {
       class: state === 'dropped' ? 'plain danger' : 'plain',
@@ -170,7 +341,13 @@ function itemView (item) {
     el('h3', {}, 'Tasks'),
     el('ul', {}, item.tasks.map(t => el('li', {},
       el('button', { class: 'plain', onclick: () => ui.openTask(t.id) }, `#${t.number} ${t.mode}: ${t.instruction.split('\n')[0].slice(0, 80)}`),
-      ' ', el('span', { class: `badge ${t.status}` }, t.integrated_commit ? 'merged' : t.status)))),
+      ' ', el('span', { class: `badge ${t.status}` }, t.integrated_commit ? 'merged' : t.status),
+      t.delivery && el('small', {}, ' · ', el('a', { href: t.delivery.url, target: '_blank', rel: 'noopener noreferrer' }, `PR #${t.delivery.number}`),
+        ` (${t.delivery.state}) · CI ${t.delivery.ciState}`,
+        t.delivery.githubAuthor ? ` · GitHub @${t.delivery.githubAuthor}` : '',
+        t.started_by ? ` · Initiator ${t.started_by}` : '',
+        t.computer ? ` · Mac ${t.computer}` : '',
+        t.agent ? ` · Agent ${ui.agentName(t.agent)}` : '')))),
     el('h3', {}, 'Decisions, questions and notes'),
     el('ul', {}, item.notes.map(noteRow)),
     form(`note-${item.id}`, 'Add', [
@@ -196,8 +373,9 @@ export async function renderItems (item) {
       el('p', { class: 'hint' }, 'A work item is something to build or fix, with what must be true when it is done. A workflow takes it through its steps; each agent step is a task.'),
       el('ul', { class: 'item-list' }, items.map(i => el('li', { class: i.id === selectedItem ? 'selected' : '' },
         el('button', { class: 'plain', onclick: () => ui.openObject('item', i.id) },
-          `${i.kind} ${i.number}: ${i.title}`),
+          `${i.github_issue ? `#${i.github_issue.number} · ` : ''}${i.kind} ${i.number}: ${i.title}`),
         el('span', { class: 'badge' }, i.state)))),
+      overview.project && githubImportPanel(overview.project, { onImported: res => ui.openObject('item', res.id) }),
       el('h3', {}, 'New item'),
       form('new-item', 'Create', [
         field('Repository', el('select', { name: 'repositoryId', required: true }, repositories.map(r =>
@@ -219,15 +397,46 @@ export async function renderItems (item) {
   })
 }
 
-/** Review and merge of the newest changed revision of a task. */
+/** Review and merge of the newest changed revision of a task (F60, F61, F92). */
 export function changeSection (task) {
   const { el, act } = ui
   const change = task.change
   if (!change || (!change.risk.files && !task.integrated_commit)) return null
+  const delivery = task.delivery
+  const identityRow = el('dl', { class: 'identity-grid' },
+    el('dt', {}, 'Initiator'), el('dd', {}, task.started_by || 'Not recorded'),
+    el('dt', {}, 'Computer'), el('dd', {}, task.computer ? `${task.computer.name}${task.computer.online ? '' : ' (offline)'}` : '—'),
+    el('dt', {}, 'Agent'), el('dd', {}, ui.agentName(task.agent)),
+    delivery?.githubAuthor && [el('dt', {}, 'GitHub PR author'), el('dd', {}, `@${delivery.githubAuthor}`)])
+  const deliveryCard = delivery && el('div', { class: `delivery-status ci-${delivery.ciState}` },
+    el('div', { class: 'ws-row wrap' },
+      el('a', { href: delivery.url, target: '_blank', rel: 'noopener noreferrer' }, `Pull request #${delivery.number}`),
+      el('span', { class: `ws-chip ${delivery.state === 'merged' ? 'ok' : delivery.state === 'closed' ? 'bad' : 'run'}` }, delivery.draft ? 'draft' : delivery.state),
+      el('span', { class: `ws-chip ${delivery.ciState === 'passed' ? 'ok' : delivery.ciState === 'failed' || delivery.ciState === 'unavailable' ? 'bad' : 'wait'}` },
+        delivery.ciState === 'failed' ? 'Red CI · failed' : `CI: ${delivery.ciState}`),
+      el('button', { type: 'button', class: 'plain', onclick: () => act(() => post(`/api/tasks/${task.id}/pull-request/sync`)) },
+        icon('refresh-cw', 12), ' Sync PR & CI')),
+    el('small', { class: 'block' }, `Branch `, el('code', {}, delivery.branch), ` → `, el('code', {}, delivery.baseBranch), ` · head `, el('code', {}, short(delivery.headSha))),
+    delivery.mismatchReason && el('p', { class: 'error', role: 'alert' }, `Mismatch: ${delivery.mismatchReason}`),
+    delivery.ciError && el('p', { class: 'error', role: 'alert' }, `CI error: ${delivery.ciError}`),
+    delivery.ciChecks?.length > 0 && el('ul', { class: 'ci-check-list' }, delivery.ciChecks.map(c => el('li', {},
+      c.htmlUrl ? el('a', { href: c.htmlUrl, target: '_blank', rel: 'noopener noreferrer' }, c.name) : el('span', {}, c.name),
+      ' ', el('span', { class: `ws-chip ${c.state === 'passed' ? 'ok' : c.state === 'failed' || c.state === 'unavailable' ? 'bad' : 'wait'}` },
+        `${c.rawState || c.state}${c.required ? ' (required)' : ''}`)))),
+    delivery.reviews?.length > 0 && el('ul', { class: 'ci-check-list' }, delivery.reviews.map(r => el('li', {},
+      `Review by @${r.author}: `, el('strong', {}, r.state), r.stale ? ' (stale SHA)' : ''))),
+    delivery.secondReviewer && el('p', { class: 'note' },
+      `Second-participant merge confirmation by ${delivery.secondReviewer.name} on `, el('code', {}, short(delivery.secondReviewer.headSha)),
+      delivery.secondReviewer.note ? ` · ${delivery.secondReviewer.note}` : ''),
+    delivery.mergeCommitSha && el('p', {}, 'Merged on GitHub as ', el('code', {}, short(delivery.mergeCommitSha)),
+      delivery.mergedBy ? ` by @${delivery.mergedBy}` : '',
+      delivery.closesIssueNumber ? (delivery.issueClosed === true ? ` · Issue #${delivery.closesIssueNumber} closed` : ` · Issue #${delivery.closesIssueNumber} closure not confirmed yet`) : ''))
   if (task.integrated_commit) {
-    return el('section', {}, el('h3', {}, 'Merged'),
+    return el('section', { class: 'review' }, el('h3', {}, 'Merged'),
+      identityRow,
+      deliveryCard,
       el('p', {}, `Into ${task.default_branch} as `, el('code', {}, short(task.integrated_commit)),
-        ` on ${new Date(task.integrated_at).toLocaleString()}, after your approval.`))
+        ` on ${new Date(task.integrated_at).toLocaleString()}.`))
   }
   const idle = ['succeeded', 'failed', 'cancelled', 'interrupted'].includes(task.status)
   const latest = task.reviews.at(-1)
@@ -238,15 +447,17 @@ export function changeSection (task) {
   const said = change.ci
   return el('section', { class: 'review' },
     el('h3', {}, 'Review and merge'),
+    identityRow,
     el('p', {}, 'Revision ', el('code', {}, short(change.head)), ' on base ', el('code', {}, short(change.base)), ' · ',
       el('span', { class: `badge ${change.risk.level === 'low' ? 'succeeded' : change.risk.level === 'high' ? 'failed' : 'waiting'}` },
         `${change.risk.level} risk`)),
     el('ul', {}, change.risk.reasons.map(r => el('li', {}, r))),
     task.git_address?.startsWith('https://github.com/') && idle && el('div', { class: 'delivery-pr' },
-      task.pull_request && el('p', {}, el('a', { href: task.pull_request.url, target: '_blank', rel: 'noopener noreferrer' },
-        `Pull request #${task.pull_request.number}`), ' · ', el('code', {}, short(task.pull_request.head))),
+      deliveryCard || (task.pull_request && el('p', {}, el('a', { href: task.pull_request.url, target: '_blank', rel: 'noopener noreferrer' },
+        `Pull request #${task.pull_request.number}`), ' · ', el('code', {}, short(task.pull_request.head)), ' ',
+        el('button', { type: 'button', class: 'plain', onclick: () => act(() => post(`/api/tasks/${task.id}/pull-request/sync`)) }, 'Sync PR & CI'))),
       task.status === 'succeeded' && task.pull_request?.head !== change.head && el('div', {},
-        el('p', { class: 'hint' }, 'Use Worktrees in the NightShift Mac app to push the checked task branch and open its pull request.'),
+        el('p', { class: 'hint' }, `Use Worktrees in the NightShift Mac app to push the checked task branch and open its pull request${task.github_issue ? ` (include Closes #${task.github_issue.number})` : ''}.`),
         form(`pull-request-${task.id}`, 'Share pull request', [field('GitHub pull request URL',
           el('input', { name: 'url', type: 'url', required: true }))], values => post(`/api/tasks/${task.id}/pull-request`, values)))),
     ci && el('div', {},

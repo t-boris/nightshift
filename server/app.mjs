@@ -39,6 +39,7 @@ import * as questions from './questions.mjs'
 import * as tasks from './tasks.mjs'
 import { usage } from './usage.mjs'
 import * as work from './work.mjs'
+import * as workbench from './workbench.mjs'
 import { roleRoutes } from './roles.mjs'
 import * as workflows from './workflow.mjs'
 
@@ -59,6 +60,7 @@ const COCKPIT = {
   '/calendar.js': ['web/calendar.js', 'text/javascript; charset=utf-8'],
   '/style.css': ['web/style.css', 'text/css; charset=utf-8'],
   '/projects.js': ['web/projects.js', 'text/javascript; charset=utf-8'],
+  '/project-scope.js': ['web/project-scope.js', 'text/javascript; charset=utf-8'],
   '/workspace.js': ['web/workspace.js', 'text/javascript; charset=utf-8'],
   '/inbox.js': ['web/inbox.js', 'text/javascript; charset=utf-8'],
   '/computers.js': ['web/computers.js', 'text/javascript; charset=utf-8'],
@@ -402,6 +404,25 @@ export async function createApp ({
     route('POST', '/api/projects/:project/prepare', { action: 'member', json: true, body: { deviceId: 'device' } },
       async ({ response, account, params, body }) =>
         json(response, 200, await projects.prepare(pool, account, params.project, body.deviceId))),
+    route('GET', '/api/projects/:project/workbench', { action: 'member' },
+      async ({ response, account, params }) =>
+        json(response, 200, await workbench.projectWorkbench(pool, githubApp, account, params.project))),
+    route('GET', '/api/projects/:project/github-issues', {
+      action: 'member', query: { repositoryId: 'repository' }, queryFields: ['state', 'q']
+    }, async ({ response, account, params, search }) =>
+      json(response, 200, await work.listGitHubIssues(pool, githubApp, account, params.project, {
+        repositoryId: search.get('repositoryId'), state: search.get('state') ?? 'open', q: search.get('q') ?? ''
+      }))),
+    route('POST', '/api/projects/:project/github-issues/preview', {
+      action: 'member', json: true, body: { repositoryId: 'repository' }, fields: ['url', 'number']
+    }, async ({ response, account, params, body }) =>
+      json(response, 200, await work.previewGitHubIssue(pool, githubApp, account, params.project, body))),
+    route('POST', '/api/projects/:project/github-issues/import', {
+      action: 'member', json: true, body: { repositoryId: 'repository' }, fields: ['url', 'number', 'kind']
+    }, async ({ response, account, params, body }) => {
+      const result = await work.importGitHubIssue(pool, githubApp, account, params.project, body)
+      return json(response, result.existing ? 200 : 201, result)
+    }),
     route('POST', '/api/pairing-codes', { own: 'a pairing code for a computer of the caller' }, async ({ response, account }) =>
       json(response, 201, await auth.createPairingCode(pool, account))),
     route('GET', '/api/pair-requests/:pairRequest', {}, async ({ response, account, params }) =>
@@ -518,6 +539,10 @@ export async function createApp ({
       json(response, 200, await work.bugFromEvidence(pool, account, params.evidence))),
     route('POST', '/api/tasks/:task/pull-request', { json: true, fields: ['url'] }, async ({ response, account, params, body }) =>
       json(response, 200, await delivery.attachPullRequest(pool, githubApp, account, params.task, body))),
+    route('POST', '/api/tasks/:task/pull-request/sync', { action: 'member' }, async ({ response, account, params }) =>
+      json(response, 200, await delivery.syncPullRequest(pool, githubApp, account, params.task))),
+    route('POST', '/api/tasks/:task/confirm-merge', { action: 'member', json: true, fields: ['headCommit', 'note'] }, async ({ response, account, params, body }) =>
+      json(response, 200, await delivery.confirmMerge(pool, account, params.task, body))),
     ...[
       ['review', ['verdict', 'headCommit', 'note']],
       ['refresh', []],

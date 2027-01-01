@@ -919,6 +919,15 @@ export async function taskDetailOn (db, accountId, taskId) {
                 WHERE task_id = $1 ORDER BY created_at, id`, [taskId])
   const reviews = await db.query(`SELECT id, attempt_id, head_commit, base_commit, verdict, note, risk, reviewer_account, created_at FROM review
                 WHERE task_id = $1 ORDER BY created_at`, [taskId])
+  const { rows: [deliveryRow] } = await db.query(
+    `SELECT pd.*,
+       CASE WHEN pd.second_reviewer_account IS NOT NULL THEN (SELECT name FROM account WHERE id = pd.second_reviewer_account) END AS second_reviewer_name
+     FROM pull_request_delivery pd WHERE pd.task_id = $1`, [taskId])
+  const { rows: [issueSource] } = task.work_item_id
+    ? await db.query(
+        `SELECT repository_slug AS repository, issue_number AS number, source_url AS url, remote_state AS state, remote_author AS author
+         FROM work_item_source WHERE work_item_id = $1`, [task.work_item_id])
+    : { rows: [] }
   const { rows: [computer] } = await db.query(
     `SELECT d.id, d.name, coalesce(d.connected_until > now(), false) AND d.revoked_at IS NULL AS online, d.last_seen_at
      FROM repository r JOIN device d ON d.id = r.device_id WHERE r.id = $1`, [task.repository_id])
@@ -927,9 +936,45 @@ export async function taskDetailOn (db, accountId, taskId) {
   delete task.account_id
   delete task.queued_mode
   const change = attempts.rows.findLast(a => (a.mode === 'change' || a.mode === 'refresh') && a.result?.headCommit)
+  const confirmationValid = Boolean(deliveryRow?.second_reviewer_account && deliveryRow.second_reviewer_head_sha === deliveryRow.head_sha && !deliveryRow.mismatch_reason)
+  const delivery = deliveryRow ? {
+    repositorySlug: deliveryRow.repository_slug,
+    number: Number(deliveryRow.pr_number),
+    url: deliveryRow.pr_url,
+    headRepo: deliveryRow.head_repo,
+    branch: deliveryRow.head_branch,
+    headSha: deliveryRow.head_sha,
+    baseRepo: deliveryRow.base_repo,
+    baseBranch: deliveryRow.base_branch,
+    state: deliveryRow.pr_state,
+    draft: Boolean(deliveryRow.draft),
+    githubAuthor: deliveryRow.github_author,
+    reviews: Array.isArray(deliveryRow.reviews) ? deliveryRow.reviews : [],
+    ciState: deliveryRow.ci_state,
+    ciChecks: Array.isArray(deliveryRow.ci_checks) ? deliveryRow.ci_checks : [],
+    requiredChecks: deliveryRow.required_checks ?? [],
+    ciHeadSha: deliveryRow.ci_head_sha,
+    ciError: deliveryRow.ci_error,
+    mergedAt: deliveryRow.merged_at,
+    mergeCommitSha: deliveryRow.merge_commit_sha,
+    mergedBy: deliveryRow.merged_by,
+    closesIssueNumber: deliveryRow.closes_issue_number ? Number(deliveryRow.closes_issue_number) : null,
+    issueClosed: deliveryRow.issue_closed,
+    mismatchReason: deliveryRow.mismatch_reason,
+    secondReviewer: confirmationValid ? {
+      accountId: deliveryRow.second_reviewer_account,
+      name: deliveryRow.second_reviewer_name ?? null,
+      headSha: deliveryRow.second_reviewer_head_sha,
+      note: deliveryRow.second_reviewer_note ?? '',
+      at: deliveryRow.second_reviewer_at
+    } : null,
+    syncedAt: deliveryRow.synced_at
+  } : null
   return {
     ...task,
     computer,
+    delivery,
+    github_issue: issueSource ?? null,
     moveOptions: options.map(({ id, name }) => ({ id, name })),
     attempts: attempts.rows,
     approvals: approvals.rows.map(({ rule_project_id: ruleProjectId, rule_project_name: ruleProjectName, ...a }) => ({

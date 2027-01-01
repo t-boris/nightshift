@@ -121,12 +121,119 @@ export async function check (pool, config, account) {
   if (!rowCount) throw new HttpError(409, 'The GitHub connection changed. Check it again.')
 }
 
+export function githubSlug (address) {
+  const clone = githubCloneAddress(address)
+  if (!clone) return null
+  return new URL(clone).pathname.slice(1, -4).toLowerCase()
+}
+
+export function parseIssueUrl (value) {
+  const raw = String(value ?? '').trim()
+  const match = /^https:\/\/github\.com\/([a-z0-9-]+)\/([a-z0-9_.-]+)\/(issues|pull)\/([1-9]\d{0,9})(?:[/?#].*)?$/i.exec(raw)
+  if (!match) return null
+  if (match[3].toLowerCase() === 'pull') {
+    throw new HttpError(400, 'That link is a pull request, not a GitHub issue. Paste an issue URL.')
+  }
+  const slug = `${match[1]}/${match[2]}`.toLowerCase()
+  const number = Number(match[4])
+  return { slug, number, url: `https://github.com/${slug}/issues/${number}` }
+}
+
+export function parseClosingIssues (body, slug = null) {
+  const found = new Set()
+  const pattern = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+(?:([a-z0-9-]+\/[a-z0-9_.-]+))?#([1-9]\d{0,9})\b/gi
+  for (const match of String(body ?? '').matchAll(pattern)) {
+    const repo = match[1]?.toLowerCase()
+    if (repo && slug && repo !== slug.toLowerCase()) continue
+    found.add(Number(match[2]))
+  }
+  return [...found]
+}
+
+async function fetchStatus (url, options) {
+  const response = await fetch(url, { ...options, redirect: 'error', signal: AbortSignal.timeout(8000) }).catch(() => null)
+  if (!response) return { ok: false, status: 0, data: null, error: 'GitHub did not respond.' }
+  const data = await response.json().catch(() => null)
+  if (response.status >= 500) return { ok: false, status: response.status, data, error: `GitHub returned HTTP ${response.status}.` }
+  return {
+    ok: response.ok,
+    status: response.status,
+    data,
+    error: response.ok ? null : (typeof data?.message === 'string' ? data.message : `GitHub returned HTTP ${response.status}.`)
+  }
+}
+
+async function readEndpoint (db, config, account, path) {
+  const url = `${config?.api ?? endpoints.api}${path}`
+  const publicResult = await fetchStatus(url, { headers: { 'user-agent': 'NightShift', accept: 'application/vnd.github+json' } })
+  if (publicResult.ok || !config?.key) return publicResult
+  const token = db && account ? await access(db, config, account).catch(() => null) : null
+  if (!token) return publicResult
+  return fetchStatus(url, { headers: header(token) })
+}
+
 export async function pullRequest (db, config, account, repository, number) {
   const url = `${config?.api ?? endpoints.api}/repos/${repository}/pulls/${number}`
   const publicRequest = await fetchObject(url, { headers: { 'user-agent': 'NightShift', accept: 'application/vnd.github+json' } })
-  if (publicRequest || !config) return publicRequest
+  if (publicRequest || !config?.key) return publicRequest
   const token = await access(db, config, account)
   return token ? fetchObject(url, { headers: header(token) }) : null
+}
+
+/** List repository issues (adapted from MarkView GitHubClient+Issues.swift @1f99a29). */
+export async function listIssues (db, config, account, repository, { state = 'open', search = '' } = {}) {
+  const wanted = ['open', 'closed', 'all'].includes(state) ? state : 'open'
+  const result = await readEndpoint(db, config, account, `/repos/${repository}/issues?state=${wanted}&per_page=50`)
+  if (result.status === 0 || result.status >= 500) throw new HttpError(502, 'GitHub did not respond. Try again.')
+  if (!result.ok || !Array.isArray(result.data)) {
+    throw new HttpError(result.status === 404 ? 404 : 502, result.error || 'Could not read GitHub issues for this repository.')
+  }
+  const needle = String(search ?? '').trim().toLowerCase()
+  return result.data
+    .filter(item => item && !item.pull_request && Number.isSafeInteger(item.number))
+    .map(item => ({
+      number: item.number,
+      title: String(item.title ?? ''),
+      body: String(item.body ?? ''),
+      state: String(item.state ?? 'open').toLowerCase(),
+      url: String(item.html_url || `https://github.com/${repository}/issues/${item.number}`),
+      author: typeof item.user?.login === 'string' ? item.user.login : null,
+      labels: Array.isArray(item.labels) ? item.labels.map(l => typeof l === 'string' ? l : String(l?.name ?? '')).filter(Boolean) : [],
+      updatedAt: item.updated_at ?? null,
+      closedAt: item.closed_at ?? null
+    }))
+    .filter(item => !needle || `#${item.number}`.includes(needle) || item.title.toLowerCase().includes(needle) ||
+      item.labels.some(l => l.toLowerCase().includes(needle)))
+}
+
+/** Read one GitHub issue by number (adapted from MarkView GitHubClient+Issues.swift @1f99a29). */
+export async function issue (db, config, account, repository, number) {
+  const result = await readEndpoint(db, config, account, `/repos/${repository}/issues/${number}`)
+  if (result.status === 0 || result.status >= 500) throw new HttpError(502, 'GitHub did not respond. Try again.')
+  if (result.status === 404) return null
+  if (!result.ok || !result.data) throw new HttpError(502, result.error || 'Could not read GitHub issue.')
+  return result.data
+}
+
+/** Read PR reviews from GitHub (adapted from MarkView GitHubClient+PullRequests.swift @1f99a29). */
+export async function pullRequestReviews (db, config, account, repository, number) {
+  const result = await readEndpoint(db, config, account, `/repos/${repository}/pulls/${number}/reviews?per_page=100`)
+  if (!result.ok || !Array.isArray(result.data)) return { ok: false, status: result.status, reviews: [], error: result.error }
+  return { ok: true, status: result.status, reviews: result.data, error: null }
+}
+
+/** Read commit check-runs and commit statuses from GitHub (adapted from MarkView GitHubClient+Actions.swift @1f99a29). */
+export async function commitChecks (db, config, account, repository, sha) {
+  const [runs, status] = await Promise.all([
+    readEndpoint(db, config, account, `/repos/${repository}/commits/${sha}/check-runs?per_page=100`),
+    readEndpoint(db, config, account, `/repos/${repository}/commits/${sha}/status?per_page=100`)
+  ])
+  const checkRuns = runs.ok && Array.isArray(runs.data?.check_runs) ? runs.data.check_runs : []
+  const statuses = status.ok && Array.isArray(status.data?.statuses) ? status.data.statuses : []
+  if (!runs.ok && !status.ok) {
+    return { ok: false, status: runs.status || status.status, checkRuns: [], statuses: [], error: runs.error || status.error }
+  }
+  return { ok: true, status: 200, checkRuns, statuses, error: null }
 }
 
 /** Only the requester's own paired computer may retrieve access, for its pending clone request. */

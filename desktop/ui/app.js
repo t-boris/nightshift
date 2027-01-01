@@ -8,6 +8,8 @@ const REFRESH_MS = 2000
 let status = null
 let tools = null
 let busy = false
+let readinessLogOpen = false
+let nextStepAction = null
 
 function el (tag, attributes = {}, ...children) {
   const node = document.createElement(tag)
@@ -101,11 +103,65 @@ function render () {
   }
   $('clean').disabled = !kept.some(w => w.state === 'finished')
   $('home').textContent = `State: ${s.home}`
+  renderReadiness(s, usable)
   renderRecordings(s, usable)
   $('concierge').checked = Boolean(s.concierge)
   $('concierge').disabled = !usable
   renderCentre()
   renderConcierge(tools ?? [])
+}
+
+function renderReadiness (s, usable) {
+  const repos = s.repositories ?? []
+  const ghRepos = repos.filter(r => r.github)
+  const repoTitle = ghRepos.length ? ghRepos.map(r => r.github).join(', ')
+    : repos.length ? repos.map(r => r.name).join(', ') : 'No repository connected'
+  $('ready-repo').textContent = repoTitle
+  $('ready-repo-sub').textContent = repos.length
+    ? `${repos.length} permitted ${repos.length === 1 ? 'copy' : 'copies'}${repos[0]?.branch ? ` · ${repos[0].branch}` : ''}`
+    : 'Choose a working folder or add a repository'
+
+  $('ready-mac').textContent = s.paired ? `${s.paired.name}${s.paired.revoked ? ' (revoked)' : ''}` : 'Not paired yet'
+  $('ready-folder').textContent = s.workspace ?? 'Working folder not chosen'
+
+  const readyTools = (tools ?? []).filter(t => t.available)
+  const blockedTools = (tools ?? []).filter(t => t.found && !t.available)
+  const execLine = !s.paired ? 'Sign in and pair required'
+    : s.paired.revoked ? 'Pairing revoked — sign in again'
+      : !s.running ? 'Executor stopped'
+        : !s.connected ? (s.outage?.text ?? 'Connecting to site…')
+          : s.paused ? 'Connected (paused)' : 'Connected and ready'
+  $('ready-executor').textContent = execLine
+  const managerNote = s.managerSignedIn === true ? 'Codex manager signed in'
+    : s.managerSignedIn === false ? 'Codex manager not signed in' : ''
+  const agentLine = tools == null ? 'Checking installed agents…'
+    : readyTools.length ? `Ready agents: ${readyTools.map(t => t.name).join(', ')}`
+      : blockedTools.length ? `${blockedTools[0].name} blocked: ${blockedTools[0].reason || 'check agent'}`
+        : 'No coding agent installed (static tools separate)'
+  $('ready-agents').textContent = [agentLine, managerNote].filter(Boolean).join(' · ')
+
+  let next = { label: 'Open Cockpit', reason: 'Connected repository, working folder and executor are ready.', act: () => invoke('open_site', { url: s.paired.site }).catch(e => say(String(e))) }
+  if (!usable) {
+    next = { label: 'Sign in and pair', reason: 'Pair this Mac with your NightShift site first.', act: () => $('pair-site')?.focus() }
+  } else if (!s.workspace) {
+    next = { label: 'Choose working folder', reason: 'Select a folder so NightShift can prepare project copies.', act: () => $('choose-workspace')?.click() }
+  } else if (!s.running) {
+    next = { label: 'Start executor', reason: 'Start the local executor so the site can reach this Mac.', act: () => $('toggle')?.click() }
+  } else if (!repos.length) {
+    next = { label: 'Open Repositories', reason: 'Add or prepare a project repository in your working folder.', act: () => document.querySelector('[data-show="folders"]')?.click() }
+  } else if (tools && !readyTools.length) {
+    next = { label: 'Check agents', reason: blockedTools.length ? 'Resolve blocked agent check on Agents tab.' : 'Install and verify an agent on Agents tab.', act: () => document.querySelector('[data-show="agents"]')?.click() }
+  }
+  nextStepAction = next.act
+  $('ready-next').textContent = next.label
+  $('ready-next-reason').textContent = next.reason
+  $('ready-log-path').textContent = s.logPath ? `Log file: ${s.logPath}` : ''
+}
+
+async function refreshReadinessLog () {
+  const result = await cli('logs', '--lines', '80')
+  $('ready-log').textContent = result.code ? (result.stderr.trim() || 'Could not read executor log.') : result.stdout.trim()
+  $('ready-log').scrollTop = $('ready-log').scrollHeight
 }
 
 function worktreeRow (w) {
@@ -125,8 +181,10 @@ function worktreeRow (w) {
     } catch (error) { say(String(error)) } finally { publish.disabled = false }
   })
   return el('li', {}, el('div', {}, el('strong', {}, `Task ${w.task}`), ` ${w.state === 'finished' ? 'finished' : 'in progress'}`,
-    el('small', {}, `${w.branch} · ${w.directory}`), w.state === 'finished' && w.branch && el('details', {},
-      el('summary', {}, 'Open pull request'), form)),
+    el('small', {}, `${w.branch}${w.headCommit ? ` · ${w.headCommit.slice(0, 10)}` : ''} · ${w.directory}`), w.state === 'finished' && w.branch && el('details', {},
+      el('summary', {}, 'Open pull request'),
+      el('small', { class: 'hint' }, 'Include Closes #<issue> in the PR description so GitHub closes the linked issue on merge.'),
+      form)),
     w.state === 'finished' && el('button', { class: 'plain', onclick: () => run(['worktree', 'remove', w.attempt]) }, 'Remove'))
 }
 
@@ -569,6 +627,21 @@ $('toggle').addEventListener('click', async () => {
   }
   refresh()
 })
+$('ready-next').addEventListener('click', () => { if (nextStepAction) nextStepAction() })
+$('ready-recheck').addEventListener('click', async () => {
+  $('readiness-checked').textContent = 'Rechecking…'
+  await refresh(true)
+  await refreshManagerLogin().catch(() => {})
+  if (readinessLogOpen) await refreshReadinessLog()
+  $('readiness-checked').textContent = `Checked ${new Date().toLocaleTimeString()}`
+})
+$('ready-log-toggle').addEventListener('click', async () => {
+  readinessLogOpen = !readinessLogOpen
+  $('ready-log-panel').hidden = !readinessLogOpen
+  $('ready-log-toggle').setAttribute('aria-expanded', String(readinessLogOpen))
+  if (readinessLogOpen) await refreshReadinessLog()
+})
+$('ready-log-refresh').addEventListener('click', refreshReadinessLog)
 $('pause').addEventListener('click', () => run([status?.paused ? 'resume' : 'pause'], { quiet: true }))
 $('cockpit').addEventListener('click', () => invoke('open_site', { url: status.paired.site }).catch(e => say(String(e))))
 $('unpair').addEventListener('click', () => run(['unpair']))

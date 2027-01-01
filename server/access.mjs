@@ -74,7 +74,10 @@ const MEMBER_READ = {
   run: `SELECT r.id FROM run r JOIN work_item w ON w.id = r.work_item_id
     JOIN repository repo ON repo.id = r.repository_id
     LEFT JOIN project_repository pr ON pr.id = w.project_repository_id
-    WHERE r.id = ANY($1) AND ${projectMembership(ITEM_PROJECT, '$2')}`
+    WHERE r.id = ANY($1) AND ${projectMembership(ITEM_PROJECT, '$2')}`,
+  task: `SELECT t.id FROM task t JOIN repository repo ON repo.id = t.repository_id
+    LEFT JOIN project_repository pr ON pr.id = t.project_repository_id
+    WHERE t.id = ANY($1) AND ${projectMembership(`coalesce(t.shared_project_id, ${ITEM_PROJECT})`, '$2')}`
 }
 
 const MEMBER_PROJECTS = `SELECT p.id, $2::text AS account_id FROM project p WHERE p.id = ANY($1)
