@@ -1,5 +1,8 @@
-The look of this web app follows MarkView (https://github.com/t-boris/MarkView). Theme palettes and
-backdrop scenes are ported from it under the MIT License:
+The look and static analysis tools of NightShift follow MarkView (https://github.com/t-boris/MarkView)
+pinned at commit 1f99a29956f132d3f1acf76708c2b69495e5ac4f. Theme palettes, backdrop scenes, GitHub read
+integrations, X-Ray static indexing, PR workflow impact / citation verification, Code Audit measurements,
+and X-Ray projection modules (`executor/xray/*`, `web/xray-projections.js`) are ported or adapted from
+MarkView under the MIT License:
 
 MIT License
 

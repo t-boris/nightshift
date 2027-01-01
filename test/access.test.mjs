@@ -94,12 +94,26 @@ async function seed (t) {
   const { rows: [session] } = await q('SELECT id FROM session WHERE account_id = $1 ORDER BY created_at LIMIT 1', [owner])
   await q('INSERT INTO agent_role (id, account_id) VALUES ($1,$2)', [id('role'), owner])
   const { rows: [prrepo] } = await q('SELECT project_repository_id AS id FROM repository WHERE id = $1', [id('repo')])
+  // Seed F06/F23/F49 X-Ray resources owned by this account (with a separate neutral peer account so
+  // Alice and Bob have zero grant/prepare links to each other during foreign-ID access walking).
+  const peer = id('peer')
+  await q(`INSERT INTO account (id, name, email, password_hash) VALUES ($1,$2,$3,NULL)`,
+    [peer, `Peer f86${t}`, `peer-f86-${t}@example.test`])
+  await q(`INSERT INTO code_analyzer_grant (id, project_id, project_repository_id, device_id, repository_id, owner_account_id, grantee_account_id)
+    VALUES ($1,$2,$3,$4,$5,$6,$7)`, [id('xgr'), id('prj'), prrepo.id, id('dev'), id('repo'), owner, peer])
+  await q(`INSERT INTO code_analyzer_prepare_request (id, project_id, project_repository_id, device_id, grant_id, requester_account_id, owner_account_id)
+    VALUES ($1,$2,$3,$4,$5,$6,$7)`, [id('xprep'), id('prj'), prrepo.id, id('dev'), id('xgr'), peer, owner])
+  await q(`INSERT INTO xray_run (id, project_id, project_repository_id, device_id, device_owner_id, repository_id, initiator_account_id, request_key, request_hash, selector_kind, selector_value, resolved_sha)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'h','commit','sha',$9)`, [id('xrun'), id('prj'), prrepo.id, id('dev'), owner, id('repo'), owner, `xkey-f86${t}`, 'a'.repeat(40)])
+  await q(`INSERT INTO xray_finding (id, project_id, project_repository_id, xray_run_id, author_account_id, head_sha, kind, severity, title, file_path, start_line, end_line)
+    VALUES ($1,$2,$3,$4,$5,$6,'audit','warning',$7,'src/app.mjs',1,2)`, [id('xfnd'), id('prj'), prrepo.id, id('xrun'), owner, 'a'.repeat(40), `Finding f86${t}`])
   return {
     approval: id('appr'), budget: id('bud'), callNotice: id('cn'), candidate: id('cand'), criterion: id('crit'), device: id('dev'),
     discovery: id('disc'), evidence: id('evi'), expense: id('exp'), file: id('file'), item: id('item'), note: id('note'),
     pairRequest: id('preq'), passage: id('pas'), project: id('prj'), projectRepository: prrepo.id, pushSubscription: pushEndpoint, rate: id('rate'),
     role: id('role'), repository: id('repo'), run: id('run'), session: session.id, share: id('shr'), source: id('src'),
-    subscription: id('sub'), task: id('task'), voice: id('vox'), workflow: id('wf')
+    subscription: id('sub'), task: id('task'), voice: id('vox'), workflow: id('wf'),
+    xrayFinding: id('xfnd'), xrayGrant: id('xgr'), xrayPrepare: id('xprep'), xrayRun: id('xrun')
   }
 }
 

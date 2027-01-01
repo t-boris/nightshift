@@ -16,9 +16,9 @@ async function lockMembership (db, accountId, projectId, exclusive = false) {
   return project
 }
 
-export async function projectForMember (db, accountId, id) {
+export async function projectForMember (db, accountId, id, { exclusive = false } = {}) {
   if (id === undefined || id === null || id === '') return null
-  return (await lockMembership(db, accountId, id)).id
+  return (await lockMembership(db, accountId, id, exclusive)).id
 }
 
 export async function createInvitation (pool, accountId, projectId) {
@@ -135,6 +135,20 @@ export async function leaveProject (pool, accountId, projectId) {
       WHERE project_id = $1 AND account_id = $2 AND status = 'pending'`, [projectId, accountId])
     await db.query('DELETE FROM project_member WHERE project_id = $1 AND account_id = $2', [projectId, accountId])
     await db.query('DELETE FROM project_invitation WHERE project_id = $1 AND created_by = $2 AND used_at IS NULL', [projectId, accountId])
+    await db.query(
+      `UPDATE code_analyzer_grant SET revoked_at = now(), revoked_reason = 'Project membership ended', updated_at = now()
+       WHERE project_id = $1 AND (grantee_account_id = $2 OR owner_account_id = $2) AND revoked_at IS NULL`,
+      [projectId, accountId])
+    await db.query(
+      `UPDATE xray_run SET status = 'blocked', status_reason = 'Project membership ended',
+         next_action = 'request_access', lease_expires_at = now(), cancel_requested_at = coalesce(cancel_requested_at, now()),
+         finished_at = coalesce(finished_at, now()), updated_at = now()
+       WHERE project_id = $1 AND (initiator_account_id = $2 OR device_owner_id = $2) AND status IN ('queued', 'running')`,
+      [projectId, accountId])
+    await db.query(
+      `UPDATE code_analyzer_prepare_request SET status = 'cancelled', error = 'Project membership ended', updated_at = now()
+       WHERE project_id = $1 AND (requester_account_id = $2 OR owner_account_id = $2) AND status IN ('pending', 'queued')`,
+      [projectId, accountId])
     await record(db, { owner: project.owner, by: person(accountId), subject: 'project', id: projectId, action: 'leave_project' })
     return {}
   })

@@ -17,6 +17,7 @@ import { reportedLaunch, settingsForAgent } from './worker-settings.mjs'
 import { conciergeMode, taskMode } from './agents.mjs'
 import { expireOutput, hasOutput, withoutOutput } from './output-privacy.mjs'
 import { observeLimit } from './plan-limits.mjs'
+import * as xray from './xray.mjs'
 
 const PING_MS = 10000
 // A device counts as connected for this long after its last sign of life.
@@ -436,7 +437,7 @@ export function createChannel ({ pool, leaseSeconds, tickMs = 1000, isReady, web
   let again = false
   let outputSweepAt = 0
 
-  const newSession = (send, close) => ({ send, close, ready: false, sentThrough: 0, alive: true, queue: Promise.resolve(), voiceSeen: '' })
+  const newSession = (send, close) => ({ send, close, ready: false, sentThrough: 0, alive: true, queue: Promise.resolve(), voiceSeen: '', xraySeen: '' })
   const welcome = device => ({ type: 'welcome', eventsAckedThrough: Number(device.events_through), leaseSeconds })
 
   /** Send commands after the session cursor. Returns how many were sent. */
@@ -469,6 +470,13 @@ export function createChannel ({ pool, leaseSeconds, tickMs = 1000, isReady, web
     if (seen === session.voiceSeen) return
     session.voiceSeen = seen
     session.send({ type: 'voice' })
+  }
+
+  async function nudgeXray (deviceId, session) {
+    const seen = await xray.pendingDigest(pool, deviceId)
+    if (seen === session.xraySeen) return
+    session.xraySeen = seen
+    if (seen) session.send({ type: 'xray' })
   }
 
   /** Close connections of devices that were revoked through another instance. */
@@ -504,6 +512,7 @@ export function createChannel ({ pool, leaseSeconds, tickMs = 1000, isReady, web
           await dispatch(pool, deviceId, leaseSeconds)
           await flush(deviceId, session)
           await nudgeVoice(deviceId, session)
+          await nudgeXray(deviceId, session)
         }
         for (const [deviceId, poller] of pollers) {
           await dispatch(pool, deviceId, leaseSeconds)

@@ -1,7 +1,7 @@
 // Publishing workflows and running them (F53). The engine keeps no memory of its own: each pass reads the
 // run from the database and starts what has become possible, so any instance can continue any run.
 import { newId, sha256 } from '../shared/protocol.mjs'
-import { projectMembership } from './access.mjs'
+import { check, projectMembership } from './access.mjs'
 import { projectForMember } from './project-members.mjs'
 import { blockReason } from '../shared/agents.mjs'
 import { transaction } from './db.mjs'
@@ -360,31 +360,50 @@ export async function runDetail (pool, accountId, id) {
   return { ...publicRun, steps: detail }
 }
 
-/** The owner passes or refuses an approval gate. */
+/** A project member passes or refuses an approval gate. */
 export async function decide (pool, accountId, runId, stepId, { approve } = {}) {
   await transaction(pool, async db => {
     const run = await lockRun(db, runId)
-    if (!run || run.account_id !== accountId) throw new HttpError(404, 'Unknown run')
+    if (!run) throw new HttpError(404, 'Unknown run')
+    await check(db, { account: accountId }, 'member', 'run', [runId])
     const done = await db.query(
       `UPDATE run_step SET status = $3, finished_at = now(), decided_account = $4
        WHERE run_id = $1 AND step_id = $2 AND current AND status = 'waiting'`, [runId, stepId, approve ? 'passed' : 'failed', accountId])
     if (!done.rowCount) throw new HttpError(409, 'This approval is not waiting')
-    await record(db, { owner: accountId, by: person(accountId), subject: 'run', id: runId, action: 'gate', detail: { stepId, approve: Boolean(approve) } })
+    const by = person(accountId)
+    const detail = { stepId, approve: Boolean(approve) }
+    await record(db, { owner: run.account_id, by, subject: 'run', id: runId, action: 'gate', detail })
+    await recordProjectRunAction(db, runId, by, 'answer_workflow_gate', detail)
   })
   await advance(pool, runId)
   return { id: runId }
 }
 
+async function recordProjectRunAction (db, runId, by, action, detail = {}) {
+  const { rows: [project] } = await db.query(
+    `SELECT p.id, p.account_id FROM run r
+     JOIN work_item i ON i.id = r.work_item_id JOIN repository repo ON repo.id = r.repository_id
+     LEFT JOIN project_repository logical ON logical.id = i.project_repository_id
+     JOIN project p ON p.id = CASE WHEN logical.id IS NULL THEN repo.project_id ELSE logical.project_id END
+     WHERE r.id = $1`, [runId])
+  if (project) await record(db, { owner: project.account_id, by, subject: 'project', id: project.id,
+    action, detail: { runId, ...detail } })
+}
+
 export async function stopRun (pool, accountId, runId) {
   const by = person(accountId)
-  const running = await transaction(pool, async db => {
+  const { owner, tasks } = await transaction(pool, async db => {
     const run = await lockRun(db, runId)
-    if (!run || run.account_id !== accountId) throw new HttpError(404, 'Unknown run')
-    if (run.status !== 'running') return []
-    await record(db, { owner: accountId, by, subject: 'run', id: runId, action: 'stop' })
-    return finishRun(db, run, 'stopped', 'Stopped by the owner')
+    if (!run) throw new HttpError(404, 'Unknown run')
+    await check(db, { account: accountId }, 'member', 'run', [runId])
+    const owner = run.account_id
+    if (run.status !== 'running') return { owner, tasks: [] }
+    await record(db, { owner, by, subject: 'run', id: runId, action: 'stop' })
+    await recordProjectRunAction(db, runId, by, 'stop_workflow_run')
+    const tasks = await finishRun(db, run, 'stopped', owner === accountId ? 'Stopped by the owner' : 'Stopped by a project member')
+    return { owner, tasks }
   })
-  await cancelAll(pool, accountId, running, by)
+  await cancelAll(pool, owner, tasks, by)
   return { id: runId }
 }
 

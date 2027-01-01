@@ -6,6 +6,7 @@ import { icon } from './icons.js'
 import { createProjectScope } from './project-scope.js'
 import * as projects from './projects.js'
 import * as work from './work.js'
+import * as xray from './xray.js'
 import { activePlanLimit } from './spend.js'
 
 let ui
@@ -15,12 +16,12 @@ const scope = createProjectScope()
 // What is configured (repositories, computers, costs and limits) is in Settings, so the list holds what is worked in.
 export const FACETS = [
   ['overview', 'house', 'Overview'], ['agents', 'bot', 'Agents'], ['tasks', 'list-checks', 'Tasks'], ['items', 'clipboard-list', 'Work items'],
-  ['flows', 'workflow', 'Workflows'], ['discovery', 'calendar-days', 'Calls'], ['settings', 'sliders-horizontal', 'Settings']
+  ['flows', 'workflow', 'Workflows'], ['discovery', 'calendar-days', 'Calls'], ['xray', 'compass', 'X-Ray'], ['settings', 'sliders-horizontal', 'Settings']
 ]
 /** The sections that are drawn by a screen of the site, and which one. */
 export const BORROWED = { tasks: 'work', items: 'items', flows: 'flows', discovery: 'discovery' }
 /** The sections of Settings, the page where the project is configured. */
-const SECTIONS = [['general', 'sliders-horizontal', 'General'], ['roles', 'bot', 'Roles'], ['repositories', 'git-branch', 'Repositories'], ['computers', 'monitor', 'Computers'], ['costs', 'wallet', 'Costs']]
+const SECTIONS = [['general', 'sliders-horizontal', 'General'], ['roles', 'bot', 'Roles'], ['repositories', 'git-branch', 'Repositories'], ['computers', 'monitor', 'Computers'], ['costs', 'wallet', 'Costs'], ['activity', 'list', 'Activity']]
 /** Sections that moved into Settings: a choice saved in this browser, or an old link, goes there. */
 const MOVED = { repositories: 'repositories', computers: 'computers', costs: 'costs' }
 /** The section of the list that a saved name stands for. */
@@ -88,6 +89,7 @@ function returnToRowList () {
 /** Another project was chosen: what was open or typed for the earlier one stays behind. */
 export function reset () {
   scope.reset('')
+  xray.reset()
   Object.assign(state, {
     start: false, manager: false, adding: false, addDevice: null, preparation: null, deleting: null, section: 'general',
     importing: false, readinessLog: false, rechecking: false, selectedDeviceId: '', selectedRowId: '',
@@ -167,6 +169,7 @@ function topBar (project, title, summary, { start = true, overviewActions = fals
     el('h1', {}, el('span', { class: 'crumb' }, `${project.name} /`), ` ${title}`), el('span', { class: 'grow' }),
     overviewActions && el('div', { class: 'ws-cmd-bar', role: 'toolbar', 'aria-label': 'Workbench commands' },
       cmdIcon('download', 'Import GitHub issue', () => { state.importing = !state.importing; render() }, { active: state.importing, focusKey: 'wb-cmd-import' }),
+      cmdIcon('compass', 'Open Code X-Ray', () => ui.setFacet('xray'), { focusKey: 'wb-cmd-xray' }),
       cmdIcon('refresh-cw', 'Recheck project readiness', () => recheckProject(project.id), { busy: state.rechecking, focusKey: 'wb-cmd-recheck' }),
       cmdIcon('terminal', 'Toggle readiness and preparation log', () => { state.readinessLog = !state.readinessLog; render() }, { active: state.readinessLog, focusKey: 'wb-cmd-log' }),
       cmdIcon('folder', 'Repositories and computer setup', () => openSection('repositories'), { focusKey: 'wb-cmd-repos' })),
@@ -401,7 +404,7 @@ function tiles (project, summary, overview) {
 
 function sharedTaskCard (tasks) {
   if (!tasks.length) return null
-  const { el } = ui
+  const { el, act } = ui
   return el('section', { class: 'ws-card' }, el('h3', {}, 'Team tasks'),
     el('ul', { class: 'ws-list' }, tasks.map(task => el('li', {},
       el('div', { class: 'g' }, el('b', {}, task.instruction),
@@ -409,7 +412,11 @@ function sharedTaskCard (tasks) {
         task.summary && el('p', {}, task.summary),
         task.revision && el('code', {}, task.revision.slice(0, 12)),
         task.pull_request && el('p', {}, el('a', { href: task.pull_request.url, target: '_blank', rel: 'noopener noreferrer' },
-          `Pull request #${task.pull_request.number}`), el('small', {}, ` · ${task.pull_request.head.slice(0, 12)}`)))))))
+          `Pull request #${task.pull_request.number}`), el('small', {}, ` · ${task.pull_request.head.slice(0, 12)}`))),
+      ['waiting', 'assigned', 'running'].includes(task.status) && el('button', {
+        type: 'button', class: 'plain danger', 'aria-label': `Stop ${task.instruction}`,
+        onclick: () => act(() => ui.api(`/api/tasks/${task.id}/cancel`, { method: 'POST' }))
+      }, 'Stop')))))
 }
 
 function selectedDeviceOf (readiness) {
@@ -923,13 +930,81 @@ function repositoriesSection (project, summary, overview) {
   ]
 }
 
-function computersSection (project, summary, overview) {
+function analyzerGrantsCard (project, grantsData) {
+  const { el, act } = ui
+  const grants = grantsData?.grants ?? []
+  const prepares = grantsData?.prepareRequests ?? []
+  const members = (grantsData?.members ?? []).filter(m => m.id !== ui.overview().accountId)
+  const ownDevices = grantsData?.ownDevices ?? []
+  const repos = grantsData?.repositories ?? []
+  const deviceRuns = grantsData?.deviceRuns ?? []
+
+  const devSel = el('select', { name: 'deviceId', 'aria-label': 'Computer to lend' }, ownDevices.map(d => el('option', { value: d.id }, `${d.name}${d.online ? '' : ' (offline)'}`)))
+  const repoSel = el('select', { name: 'projectRepositoryId', 'aria-label': 'Repository to allow' }, repos.map(r => el('option', { value: r.id }, r.name)))
+  const memSel = el('select', { name: 'grantee', 'aria-label': 'Project member' }, members.map(m => el('option', { value: m.id }, m.name)))
+
+  const grantForm = ownDevices.length && repos.length && members.length
+    ? el('form', { class: 'ws-form' },
+        el('div', { class: 'ws-fields' },
+          el('label', {}, 'Your Mac', devSel),
+          el('label', {}, 'Repository', repoSel),
+          el('label', {}, 'Project member', memSel)),
+        el('div', { class: 'actions' }, el('button', { type: 'submit' }, 'Grant Code Analyzer access (code.analyze.read)')))
+    : el('p', { class: 'hint' }, !members.length ? 'Invite a project member to grant read-only Code Analyzer access.' : 'Pair a Mac and add a repository to grant access.')
+
+  grantForm.addEventListener?.('submit', event => {
+    event.preventDefault()
+    act(async () => {
+      await ui.api(`/api/projects/${project.id}/xray/grants`, {
+        method: 'POST',
+        body: { deviceId: devSel.value, projectRepositoryId: repoSel.value, grantee: memSel.value }
+      })
+      ui.notice('Code Analyzer grant saved')
+    })
+  })
+
+  return el('section', { class: 'ws-card', 'aria-label': 'Code Analyzer access grants' },
+    el('h3', {}, icon('shield', 14), ' Code Analyzer access (F06 / F23)'),
+    el('p', { class: 'hint' }, 'Lend strictly read-only static code analysis (code.analyze.read) on one of your Macs for a single bound repository. Never grants shell, AI model, subscription or GitHub write access.'),
+    grantForm,
+    grants.length > 0 && el('ul', { class: 'ws-list' }, grants.map(g => el('li', {},
+      el('div', { class: 'g' },
+        el('b', {}, `${g.deviceName} → ${g.granteeName} · ${g.repositoryName}`),
+        el('small', {}, `Owner: ${g.ownerName} · Copy: ${g.copyLabel || 'not prepared'} · ${g.capability} v${g.version}${g.revokedAt ? ` · revoked (${g.revokedReason || 'revoked'})` : ' · active'}`)),
+      g.active && g.ownerAccountId === ui.overview().accountId && el('button', {
+        type: 'button', class: 'plain danger',
+        onclick: () => act(() => ui.api(`/api/xray/grants/${g.id}/revoke`, { method: 'POST', body: { reason: 'Revoked from Settings' } }))
+      }, 'Revoke')))),
+    prepares.filter(p => p.status === 'pending').length > 0 && el('div', { class: 'wb-block' },
+      el('strong', {}, 'Pending repository preparation requests'),
+      el('ul', { class: 'ws-list' }, prepares.filter(p => p.status === 'pending').map(p => el('li', {},
+        el('div', { class: 'g' },
+          el('b', {}, `${p.requesterName} requested ${p.repositoryName} on ${p.deviceName}`),
+          el('small', {}, `Selection: ${p.selection?.selectorKind || 'branch'} ${p.selection?.selectorValue || ''}`)),
+        p.ownerAccountId === ui.overview().accountId && el('div', { class: 'actions' },
+          el('button', { type: 'button', onclick: () => act(() => ui.api(`/api/xray/prepare-requests/${p.id}/answer`, { method: 'POST', body: { approve: true } })) }, 'Approve & prepare'),
+          el('button', { type: 'button', class: 'plain danger', onclick: () => act(() => ui.api(`/api/xray/prepare-requests/${p.id}/answer`, { method: 'POST', body: { approve: false } })) }, 'Decline')))))),
+    deviceRuns.length > 0 && el('div', { class: 'wb-block' },
+      el('strong', {}, 'Guest analysis runs on your Macs (metadata only)'),
+      el('ul', { class: 'ws-list' }, deviceRuns.map(r => el('li', {},
+        el('div', { class: 'g' },
+          el('b', {}, `${r.initiatorName} · ${r.repositoryName} @ ${String(r.resolvedSha).slice(0, 12)}`),
+          el('small', {}, `${r.deviceName} · ${r.status}${r.grantVersion ? ` · grant v${r.grantVersion}` : ''}`)),
+        ['queued', 'running'].includes(r.status) && el('button', {
+          type: 'button', class: 'plain danger',
+          onclick: () => act(() => ui.api(`/api/xray/runs/${r.id}/cancel`, { method: 'POST' }))
+        }, 'Stop'))))))
+}
+
+function computersSection (project, summary, overview, { grantsData } = {}) {
   const { el } = ui
   const holding = overview.devices.filter(d => !d.revoked_at && (summary.computers.includes(d.id) || summary.manager?.device_id === d.id))
+  const grantsCard = analyzerGrantsCard(project, grantsData)
   if (!holding.length) {
-    return [el('p', { class: 'hint' }, 'No computer holds this project yet. Add a repository and choose the computer. Computers are paired and removed on the Computers page of the site.')]
+    return [grantsCard, el('p', { class: 'hint' }, 'No computer holds this project yet. Add a repository and choose the computer. Computers are paired and removed on the Computers page of the site.')]
   }
   return [
+    grantsCard,
     el('p', { class: 'hint' }, 'A project lives in a folder of each computer that works on it: the manager runs there and new repositories are cloned into it.'),
     ...holding.map(device => {
       const mine = {
@@ -1178,16 +1253,49 @@ function peopleCard (project, members) {
     }) }, 'Leave project'))
 }
 
-function settingsPage (project, summary, overview, { members }) {
+function workflowDefault (project, workflows) {
+  const { el, act } = ui
+  const choice = el('select', { 'aria-label': 'Default workflow' }, el('option', { value: '' }, 'No default workflow'),
+    workflows.map(w => el('option', { value: w.id }, w.name)))
+  choice.value = workflows.some(w => w.id === project.default_workflow_id) ? project.default_workflow_id : ''
+  return el('section', { class: 'ws-card' }, el('h3', {}, 'Default workflow'),
+    el('div', { class: 'ws-row' }, choice,
+      el('button', { type: 'button', onclick: () => act(async () => {
+        await ui.api(`/api/projects/${project.id}/default-workflow`, {
+          method: 'PATCH', body: { defaultWorkflowId: choice.value || null }
+        })
+        ui.notice('Default workflow saved')
+      }) }, 'Save')))
+}
+
+function activityPage (changes) {
+  const { el } = ui
+  const labels = {
+    default_workflow: 'Changed the default workflow', cancel_task: 'Stopped a task',
+    answer_workflow_gate: 'Answered a workflow gate', stop_workflow_run: 'Stopped a workflow run',
+    grant_code_analyzer: 'Granted Code Analyzer access', revoke_code_analyzer: 'Revoked Code Analyzer access',
+    start_xray_run: 'Started static X-Ray analysis', cancel_xray_run: 'Stopped X-Ray analysis',
+    attach_xray_finding: 'Recorded a cited X-Ray finding',
+    change: 'Edited project settings', create: 'Created the project', invite_member: 'Created an invitation',
+    join_project: 'Joined the project', leave_project: 'Left the project'
+  }
+  return el('section', { class: 'ws-card' }, el('h3', {}, 'Project activity'),
+    el('ul', { class: 'ws-list' }, changes.map(c => el('li', {},
+      el('div', { class: 'g' }, el('b', {}, labels[c.action] ?? c.action), el('small', {}, c.author ?? 'NightShift')),
+      el('time', { datetime: c.created_at }, new Date(c.created_at).toLocaleString())))))
+}
+
+function settingsPage (project, summary, overview, { members, workflows, changes, grantsData }) {
   const { el, act } = ui
   const tabs = sectionTabs()
+  if (state.section === 'activity') return [tabs, activityPage(changes)]
   if (state.section === 'roles') return [tabs, rolesPage(ui, project.id, overview.projects)]
   if (state.section === 'repositories') return [tabs, ...repositoriesSection(project, summary, overview)]
-  if (state.section === 'computers') return [tabs, ...computersSection(project, summary, overview)]
+  if (state.section === 'computers') return [tabs, ...computersSection(project, summary, overview, { grantsData })]
   if (state.section === 'costs') return project.joined
     ? [tabs, memberCostsCard(project)]
     : [tabs, spendCard(project), memberCostsCard(project), subscriptionsCard(project), limitsCard(project)]
-  if (project.joined) return [tabs, peopleCard(project, members)]
+  if (project.joined) return [tabs, workflowDefault(project, workflows), peopleCard(project, members)]
   const armed = state.deleting === project.id
   const name = el('input', { value: project.name, maxlength: 80, 'aria-label': 'Project name', 'data-keep': `name-${project.id}` })
   name.addEventListener('change', () => name.value.trim() && act(() => patch(project.id, { name: name.value })))
@@ -1201,6 +1309,7 @@ function settingsPage (project, summary, overview, { members }) {
       }), color)))),
       el('div', { class: 'ws-field' }, el('label', {}, 'Folder'), el('code', {}, project.folder)),
       el('p', { class: 'hint' }, 'Made from the name, in the working folder of each computer. A renamed project moves new work to the new folder; the old folders stay where they are.')),
+    workflowDefault(project, workflows),
     workerDefaultsCard(project, overview),
     defaultsCard(project, overview),
     outputPrivacy(project),
@@ -1220,11 +1329,11 @@ function settingsPage (project, summary, overview, { members }) {
 
 // The page ---------------------------------------------------------------------------------------------------------
 
-const PAGES = { overview: overviewPage, agents: agentsPage, settings: settingsPage }
+const PAGES = { overview: overviewPage, agents: agentsPage, xray: project => xray.renderPage(project, () => render()), settings: settingsPage }
 const TITLES = Object.fromEntries(FACETS.map(([id, , title]) => [id, title]))
 
 /** The cards of all projects, or the section of the chosen project that is drawn here. */
-export async function render () {
+export async function render (routeDetail = null) {
   const overview = ui.overview()
   const project = overview.projects.find(p => p.id === ui.project())
   const summary = project ? projects.summaryOf(project, overview) : null
@@ -1239,8 +1348,23 @@ export async function render () {
     ? (await ui.api(`/api/projects/${project.id}/shared-tasks`).catch(() => ({}))).tasks ?? [] : []
   const workbench = facet === 'overview'
     ? (await scope.open(ui.api, project.id, { force: true })).data ?? scope.snapshot() : null
-  const members = facet === 'settings' && section === 'general'
-    ? (await ui.api(`/api/projects/${project.id}/members`).catch(() => ({}))).members ?? [] : []
+  if (facet === 'xray') {
+    await xray.load(project.id, { routeRun: routeDetail, force: Boolean(routeDetail) })
+  }
+  const [people, flow, history, grantsData] = await Promise.all([
+    facet === 'settings' && section === 'general' ? ui.api(`/api/projects/${project.id}/members`) : {},
+    facet === 'settings' && section === 'general' ? ui.api(`/api/workflows?project=${encodeURIComponent(project.id)}`) : {},
+    facet === 'settings' && section === 'activity' ? ui.api(`/api/projects/${project.id}/history`) : {},
+    facet === 'settings' && section === 'computers'
+      ? Promise.all([
+          ui.api(`/api/projects/${project.id}/xray/grants`),
+          ui.api(`/api/projects/${project.id}/xray`).catch(() => ({ deviceRuns: [] }))
+        ]).then(([g, x]) => ({ ...g, deviceRuns: x.deviceRuns ?? [] }))
+      : null
+  ]).catch(() => [{}, {}, {}, null])
+  const { members = [] } = people
+  const { workflows = [] } = flow
+  const { changes = [] } = history
   if (facet === 'settings' && section === 'costs') {
     await Promise.all([project.joined ? null : loadBudgets(), loadCosts(project)]).catch(() => {})
   }
@@ -1248,7 +1372,7 @@ export async function render () {
   if (ui.project() !== project.id || ui.facet() !== facet || state.section !== section) return
   const { el, draw } = ui
   const pick = ({ id, name, color, folder, settings, output_policy }) => [id, name, color, folder, settings, output_policy]
-  const base = [pick(project), project.joined, state, facet, draft, edit, members, sharedTasks]
+  const base = [pick(project), project.joined, project.default_workflow_id, state, facet, draft, edit, members, sharedTasks, workflows, changes]
   // While a form is open the page is not redrawn for the output lines of working agents, so a menu stays open.
   const quiet = state.manager || state.importing
   const lively = quiet ? summary.active.map(a => [a.id, a.status, a.approvals.map(p => p.id)]) : summary.active
@@ -1264,8 +1388,9 @@ export async function render () {
   const shape = {
     overview: [lively, managerDisplay, overview.tasks.slice(0, 8).map(t => [t.id, t.status, t.pending_approvals]), summary.repositories, summary.projectRepositories, spend.get(project.id), workbenchKey],
     agents: [lively, managerDisplay, overview.tasks.slice(0, 12).map(t => [t.id, t.status])],
+    xray: xray.signature(),
     settings: [state.section, project.settings, overview.devices.map(d => [d.id, d.name, d.online, d.revoked_at, d.labels, (d.agents ?? []).map(a => [a.id, a.available, a.models, a.fullAccess, a.skillNames, a.workerSettings])]),
-      summary.repositories, summary.projectRepositories, overview.everything.filter(r => !r.project_id).map(r => r.id), overview.requests, summary.manager?.device_id,
+      summary.repositories, summary.projectRepositories, overview.everything.filter(r => !r.project_id).map(r => r.id), overview.requests, summary.manager?.device_id, grantsData,
       budgets.list.filter(b => b.scope === 'project_total').map(b => [b.id, b.scope_key, b.amount, b.per_step, b.buckets.map(x => [x.bucket, x.used, x.held])]),
       costs.projectId === project.id
         ? [costs.totals.map(t => [t.key, t.attempts, t.usd, t.totalTokens]), costs.plans.map(p => [p.id, p.computer, p.agent, activePlanLimit(p)]), costs.people]
@@ -1274,7 +1399,7 @@ export async function render () {
   const signature = facet === 'settings' && section === 'roles' ? [project.id, section, overview.projects.map(p => [p.id, p.name])]
     : [base, shape, overview.devices.map(d => [d.id, d.online])]
   draw(`ws-${facet}`, signature, () => {
-    const page = PAGES[facet](project, summary, overview, { members, sharedTasks, workbench }).filter(Boolean)
+    const page = PAGES[facet](project, summary, overview, { members, sharedTasks, workbench, workflows, changes, grantsData }).filter(Boolean)
     $('projects').replaceChildren(topBar(project, TITLES[facet], summary, { start: facet !== 'settings', overviewActions: facet === 'overview' }), ...page)
     // The form for a repository is shown for one computer once, when asked for.
     if (facet === 'settings' && state.section === 'repositories') { state.adding = false; state.addDevice = null }

@@ -184,6 +184,10 @@ export class Runner {
     try {
       // Record the launch before anything starts, so a restart never launches it a second time.
       this.#update({ state: 'launched' })
+      const ALLOWED_MODES = ['change', 'investigate', 'check', 'refresh', 'merge', 'decision', 'ci', 'concierge']
+      if (!ALLOWED_MODES.includes(this.#mode)) {
+        throw new Error(`Unsupported execution mode: ${this.#mode}`)
+      }
       if (this.#mode === 'merge' || this.#mode === 'decision') {
         done = await this.#publish()
       } else if (this.#mode === 'ci') {

@@ -40,6 +40,7 @@ import * as tasks from './tasks.mjs'
 import { usage } from './usage.mjs'
 import * as work from './work.mjs'
 import * as workbench from './workbench.mjs'
+import * as xray from './xray.mjs'
 import { roleRoutes } from './roles.mjs'
 import * as workflows from './workflow.mjs'
 
@@ -61,6 +62,8 @@ const COCKPIT = {
   '/style.css': ['web/style.css', 'text/css; charset=utf-8'],
   '/projects.js': ['web/projects.js', 'text/javascript; charset=utf-8'],
   '/project-scope.js': ['web/project-scope.js', 'text/javascript; charset=utf-8'],
+  '/xray-projections.js': ['web/xray-projections.js', 'text/javascript; charset=utf-8'],
+  '/xray.js': ['web/xray.js', 'text/javascript; charset=utf-8'],
   '/workspace.js': ['web/workspace.js', 'text/javascript; charset=utf-8'],
   '/inbox.js': ['web/inbox.js', 'text/javascript; charset=utf-8'],
   '/computers.js': ['web/computers.js', 'text/javascript; charset=utf-8'],
@@ -376,6 +379,82 @@ export async function createApp ({
       json(response, 200, await projectMembers.acceptInvitation(pool, account, body))),
     route('GET', '/api/projects/:project/member-usage', { action: 'member' }, async ({ response, account, params }) =>
       json(response, 200, await projectMembers.memberUsage(pool, account, params.project))),
+    route('PATCH', '/api/projects/:project/default-workflow', {
+      action: 'member', json: true, body: { defaultWorkflowId: 'workflow' }
+    }, async ({ response, account, params, body }) =>
+      json(response, 200, await projects.changeDefaults(pool, account, params.project, body))),
+    route('GET', '/api/projects/:project/history', { action: 'member' }, async ({ response, account, params }) =>
+      json(response, 200, await projects.projectActivity(pool, account, params.project))),
+    route('GET', '/api/projects/:project/xray', { action: 'member' }, async ({ response, account, params }) =>
+      json(response, 200, await xray.getWorkspace(pool, githubApp, account, params.project))),
+    route('PUT', '/api/projects/:project/xray/preferences', {
+      action: 'analyze', json: true, body: { projectRepositoryId: 'repository', deviceId: 'device' },
+      fields: ['defaultView', 'revisionByRepo', 'filters']
+    }, async ({ response, account, params, body }) =>
+      json(response, 200, await xray.savePreferences(pool, account, params.project, body))),
+    route('GET', '/api/projects/:project/xray/grants', { action: 'member' }, async ({ response, account, params }) =>
+      json(response, 200, await xray.listGrants(pool, account, params.project))),
+    route('POST', '/api/projects/:project/xray/grants', {
+      action: 'member', json: true,
+      body: { deviceId: 'device', projectRepositoryId: 'repository', repositoryId: 'repository' },
+      fields: ['grantee', 'expiresAt']
+    }, async ({ response, account, params, body }) =>
+      json(response, 201, await xray.createGrant(pool, account, params.project, body))),
+    route('POST', '/api/xray/grants/:xrayGrant/revoke', { json: true, fields: ['reason'] }, async ({ response, account, params, body }) => {
+      const result = await xray.revokeGrant(pool, account, params.xrayGrant, body)
+      channel.tick()
+      return json(response, 200, result)
+    }),
+    route('POST', '/api/projects/:project/xray/prepare-requests', {
+      action: 'analyze', json: true, body: { projectRepositoryId: 'repository', deviceId: 'device' },
+      fields: ['selectorKind', 'selectorValue', 'resolvedSha', 'mode']
+    }, async ({ response, account, params, body }) =>
+      json(response, 201, await xray.requestPrepare(pool, account, params.project, body))),
+    route('POST', '/api/xray/prepare-requests/:xrayPrepare/answer', { json: true, fields: ['approve', 'reason'] }, async ({ response, account, params, body }) =>
+      json(response, 200, await xray.answerPrepareRequest(pool, account, params.xrayPrepare, body))),
+    route('POST', '/api/projects/:project/xray/resolve', {
+      action: 'analyze', json: true,
+      body: { projectRepositoryId: 'repository', deviceId: 'device', taskId: 'task', workItemId: 'item' },
+      fields: ['selectorKind', 'selectorValue', 'baseSha', 'headSha']
+    }, async ({ response, account, params, body }) =>
+      json(response, 200, await xray.resolveSelection(pool, githubApp, account, params.project, body))),
+    route('POST', '/api/projects/:project/xray/runs', {
+      action: 'analyze', json: EXCHANGE_BODY_LIMIT,
+      body: { projectRepositoryId: 'repository', deviceId: 'device', taskId: 'task', workItemId: 'item' },
+      fields: ['selection', 'kind', 'selectorKind', 'selectorValue', 'resolvedSha', 'baseSha', 'headSha', 'prNumber', 'prUrl', 'workflows', 'qaLinks', 'qaScenarios']
+    }, async ({ response, account, params, key, body }) => {
+      const result = await xray.createRun(pool, account, params.project, key, body)
+      channel.tick()
+      return json(response, result.existing ? 200 : 201, result)
+    }),
+    route('GET', '/api/xray/runs/:xrayRun', { action: 'analyze' }, async ({ response, account, params }) =>
+      json(response, 200, await xray.getRun(pool, account, params.xrayRun))),
+    route('POST', '/api/xray/runs/:xrayRun/share', { json: true, fields: ['shared'] }, async ({ response, account, params, body }) =>
+      json(response, 200, await xray.shareRun(pool, account, params.xrayRun, body))),
+    route('POST', '/api/xray/runs/:xrayRun/cancel', { action: 'cancel' }, async ({ response, account, params }) => {
+      const result = await xray.cancelRun(pool, account, params.xrayRun)
+      channel.tick()
+      return json(response, 200, result)
+    }),
+    route('GET', '/api/xray/runs/:xrayRun/evidence', { action: 'analyze', queryFields: ['path', 'line', 'endLine'] }, async ({ response, account, params, search }) =>
+      json(response, 200, await xray.readEvidence(pool, account, params.xrayRun, {
+        path: search.get('path'), line: search.get('line'), endLine: search.get('endLine')
+      }))),
+    route('POST', '/api/projects/:project/xray/findings', {
+      action: 'analyze', json: true,
+      body: { projectRepositoryId: 'repository', xrayRunId: 'xrayRun', workItemId: 'item', taskId: 'task' },
+      fields: ['headSha', 'kind', 'severity', 'rule', 'title', 'detail', 'filePath', 'blob', 'startLine', 'endLine', 'symbol', 'prNumber']
+    }, async ({ response, account, params, body }) =>
+      json(response, 201, await xray.createFinding(pool, account, params.project, body))),
+    route('PATCH', '/api/xray/findings/:xrayFinding', { action: 'member', json: true, fields: ['status'] }, async ({ response, account, params, body }) =>
+      json(response, 200, await xray.updateFinding(pool, account, params.xrayFinding, body))),
+    route('POST', '/api/projects/:project/xray/review-marks', {
+      action: 'analyze', json: true, body: { projectRepositoryId: 'repository', taskId: 'task', workItemId: 'item' },
+      fields: ['headSha', 'filePath', 'verdict', 'note']
+    }, async ({ response, account, params, body }) =>
+      json(response, 200, await xray.saveReviewMark(pool, account, params.project, body))),
+    route('GET', '/api/tasks/:task/xray-evidence', { action: 'member' }, async ({ response, account, params }) =>
+      json(response, 200, await xray.listTaskEvidence(pool, account, params.task))),
     route('GET', '/api/projects/:project/shared-tasks', { action: 'member' }, async ({ response, account, params }) =>
       json(response, 200, await projectMembers.sharedTasks(pool, account, params.project))),
     route('GET', '/api/projects/:project/members', { action: 'member' }, async ({ response, account, params }) =>
@@ -672,12 +751,12 @@ export async function createApp ({
     }),
     route('GET', '/api/runs/:run', { action: 'member' }, async ({ response, account, params }) =>
       json(response, 200, await workflows.runDetail(pool, account, params.run))),
-    route('POST', '/api/runs/:run/stop', {}, async ({ response, account, params }) => {
+    route('POST', '/api/runs/:run/stop', { action: 'member' }, async ({ response, account, params }) => {
       const result = await workflows.stopRun(pool, account, params.run)
       channel.tick()
       return json(response, 200, result)
     }),
-    route('POST', '/api/runs/:run/steps/:step', { json: true, values: { step: /^[\w-]+$/ }, fields: ['approve'] }, async ({ response, account, params, body }) => {
+    route('POST', '/api/runs/:run/steps/:step', { action: 'member', json: true, values: { step: /^[\w-]+$/ }, fields: ['approve'] }, async ({ response, account, params, body }) => {
       const result = await workflows.decide(pool, account, params.run, params.step, body)
       channel.tick()
       return json(response, 200, result)
@@ -739,8 +818,8 @@ export async function createApp ({
     }),
     route('GET', '/api/tasks/:task', {}, async ({ response, account, params }) =>
       json(response, 200, await tasks.taskDetail(pool, account, params.task))),
-    route('POST', '/api/tasks/:task/cancel', {}, async ({ response, account, params }) => {
-      const result = await tasks.cancelTask(pool, account, params.task, activity.person(account))
+    route('POST', '/api/tasks/:task/cancel', { action: 'cancel' }, async ({ response, account, params }) => {
+      const result = await tasks.cancelVisibleTask(pool, account, params.task)
       channel.tick()
       return json(response, 200, result)
     }),
@@ -797,7 +876,8 @@ export async function createApp ({
       // revocation during streaming never reaches a device handler (MCP and call-notice handlers also lock the device row).
       const deviceId = await auth.requireDevice(pool, request)
       const transcript = path.match(/^\/api\/executor\/recordings\/([\w-]+)\/transcript$/)
-      const body = await readBody(request, exchange || transcript || path === '/api/executor/agents' || /^\/api\/executor\/calls\/[\w-]+\/files$/.test(path) ? EXCHANGE_BODY_LIMIT : BODY_LIMIT)
+      const xrayFinish = path.match(/^\/api\/executor\/xray\/([\w-]+)\/finish$/)
+      const body = await readBody(request, exchange || transcript || xrayFinish || path === '/api/executor/agents' || /^\/api\/executor\/calls\/[\w-]+\/files$/.test(path) ? EXCHANGE_BODY_LIMIT : BODY_LIMIT)
       if (path.startsWith('/api/executor/tasks') || path === '/api/executor/workspace') {
         return computerRequest(request, response, path, deviceId, body)
       }
@@ -843,6 +923,16 @@ export async function createApp ({
       const reading = path.match(/^\/api\/executor\/analyses\/([\w-]+)$/)
       if (reading && method === 'POST') {
         return json(response, 200, await discovery.finishAnalysis(pool, deviceId, reading[1], body))
+      }
+      if (path === '/api/executor/xray/claim' && method === 'POST') {
+        return json(response, 200, await xray.claimRun(pool, deviceId, leaseSeconds))
+      }
+      const xrayRenew = path.match(/^\/api\/executor\/xray\/([\w-]+)\/renew$/)
+      if (xrayRenew && method === 'POST') {
+        return json(response, 200, await xray.renewRun(pool, deviceId, xrayRenew[1], body, leaseSeconds))
+      }
+      if (xrayFinish && method === 'POST') {
+        return json(response, 200, await xray.finishRun(pool, deviceId, xrayFinish[1], body))
       }
       if (path === '/api/executor/token' && method === 'POST') {
         return json(response, 200, { token: await auth.issueAccessToken(pool, deviceId) })

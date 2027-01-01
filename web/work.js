@@ -2,6 +2,7 @@
 import { icon } from './icons.js'
 import { agentInherited, workerAgents, workerFields } from './worker-settings.js'
 import { usageDashboard } from './usage.js'
+import * as xray from './xray.js'
 const $ = id => document.getElementById(id)
 let ui = null
 
@@ -450,7 +451,43 @@ export function changeSection (task) {
     identityRow,
     el('p', {}, 'Revision ', el('code', {}, short(change.head)), ' on base ', el('code', {}, short(change.base)), ' · ',
       el('span', { class: `badge ${change.risk.level === 'low' ? 'succeeded' : change.risk.level === 'high' ? 'failed' : 'waiting'}` },
-        `${change.risk.level} risk`)),
+        `${change.risk.level} risk`),
+      ' ',
+      task.project_id && el('button', {
+        type: 'button', class: 'plain',
+        onclick: () => {
+          xray.openForContext({
+            tab: 'pr_impact',
+            repoId: task.project_repository_id || '',
+            selectorKind: 'pr',
+            selectorValue: delivery?.number ? `#${delivery.number}` : '',
+            taskId: task.id,
+            workItemId: task.work_item_id || '',
+            baseSha: change.base,
+            headSha: change.head
+          })
+          ui.chooseProject(task.project_id, 'xray')
+        }
+      }, icon('compass', 12), ' Open PR Impact & Review')),
+    (() => {
+      const box = el('div', { class: 'xr-task-evidence' })
+      ui.api(`/api/tasks/${encodeURIComponent(task.id)}/xray-evidence`).then(({ findings = [], marks = [] }) => {
+        if (!findings.length && !marks.length) return
+        box.replaceChildren(
+          findings.length > 0 && el('div', { class: 'wb-block' },
+            el('strong', {}, `Cited Audit & Review findings (${findings.length})`),
+            el('ul', { class: 'ci-check-list' }, findings.map(f => el('li', {},
+              el('span', {}, `${f.title} · `, el('code', {}, `${f.filePath}:${f.startLine} @ ${short(f.headSha)}`)),
+              el('span', { class: `ws-chip ${f.severity === 'high' || f.severity === 'bug' ? 'bad' : 'wait'}` }, `${f.severity} · ${f.status}`))))),
+          marks.length > 0 && el('div', { class: 'wb-block' },
+            el('strong', {}, `File review marks (${marks.length})`),
+            el('ul', { class: 'ci-check-list' }, marks.map(m => el('li', {},
+              el('code', {}, `${m.filePath} @ ${short(m.headSha)}`),
+              el('span', { class: `ws-chip ${m.stale ? 'wait' : m.verdict === 'ok' ? 'ok' : m.verdict === 'bug' ? 'bad' : 'wait'}` },
+                `${m.verdict}${m.stale ? ' (stale)' : ''} · ${m.reviewerName}`))))))
+      }).catch(() => {})
+      return box
+    })(),
     el('ul', {}, change.risk.reasons.map(r => el('li', {}, r))),
     task.git_address?.startsWith('https://github.com/') && idle && el('div', { class: 'delivery-pr' },
       deliveryCard || (task.pull_request && el('p', {}, el('a', { href: task.pull_request.url, target: '_blank', rel: 'noopener noreferrer' },

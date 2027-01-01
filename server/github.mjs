@@ -222,6 +222,33 @@ export async function pullRequestReviews (db, config, account, repository, numbe
   return { ok: true, status: result.status, reviews: result.data, error: null }
 }
 
+/** Resolve a GitHub branch head commit SHA (adapted from MarkView GitHubClient+PullRequests.swift @1f99a29). */
+export async function branchHead (db, config, account, repository, branch) {
+  const encoded = encodeURIComponent(String(branch ?? '')).replace(/%2F/g, '/')
+  const result = await readEndpoint(db, config, account, `/repos/${repository}/commits/${encoded}`)
+  if (!result.ok || typeof result.data?.sha !== 'string' || !/^[0-9a-f]{40}$/i.test(result.data.sha)) return null
+  return result.data.sha.toLowerCase()
+}
+
+/** List open pull requests for a bound repository. */
+export async function listPullRequests (db, config, account, repository, { state = 'open' } = {}) {
+  const wanted = ['open', 'closed', 'all'].includes(state) ? state : 'open'
+  const result = await readEndpoint(db, config, account, `/repos/${repository}/pulls?state=${wanted}&per_page=30`)
+  if (!result.ok || !Array.isArray(result.data)) return []
+  return result.data.filter(pr => pr && Number.isSafeInteger(pr.number)).map(pr => ({
+    number: pr.number,
+    title: String(pr.title ?? ''),
+    state: pr.merged_at ? 'merged' : String(pr.state ?? 'open').toLowerCase(),
+    draft: Boolean(pr.draft),
+    url: String(pr.html_url || `https://github.com/${repository}/pull/${pr.number}`),
+    author: typeof pr.user?.login === 'string' ? pr.user.login : null,
+    headBranch: pr.head?.ref ?? null,
+    headSha: pr.head?.sha ?? null,
+    baseBranch: pr.base?.ref ?? null,
+    baseSha: pr.base?.sha ?? null
+  }))
+}
+
 /** Read commit check-runs and commit statuses from GitHub (adapted from MarkView GitHubClient+Actions.swift @1f99a29). */
 export async function commitChecks (db, config, account, repository, sha) {
   const [runs, status] = await Promise.all([

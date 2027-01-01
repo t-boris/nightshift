@@ -6,6 +6,7 @@ import { EXCHANGE_FRAMES_MAX, CHANNEL_PATH, CLOSE_REVOKED, PROTOCOL_VERSION, ass
 import { repositoryAddress } from '../shared/address.mjs'
 import { blockReason, workerBlock } from '../shared/agents.mjs'
 import { processAnalysis } from './analysis.mjs'
+import { processXRayRun } from './xray/worker.mjs'
 import { capabilities, computerLabels } from './capabilities.mjs'
 import { sandboxStatus } from './check.mjs'
 import { branchHead, git, gitAddress } from './git.mjs'
@@ -36,6 +37,7 @@ const BRANCH_MS = Number(process.env.NIGHTSHIFT_BRANCH_MS) || 15000
 const SAY_MS = 500
 const REQUEST_MS = Number(process.env.NIGHTSHIFT_REQUEST_MS) || 10000
 const VOICE_MS = Number(process.env.NIGHTSHIFT_VOICE_MS) || 2000
+const XRAY_MS = Number(process.env.NIGHTSHIFT_XRAY_MS) || 1500
 const RECORDING_MS = Number(process.env.NIGHTSHIFT_RECORDING_MS) || 3000
 
 /** The owner's pause switch: a file, so the menu app and the command line share it with a running executor. */
@@ -95,6 +97,8 @@ export class ExecutorClient {
   #transport = null
   #hearing = false
   #hearAgain = false
+  #analyzingXray = false
+  #analyzeXrayAgain = false
   #accepting = null
   #agents = []
   #transcribing = false
@@ -147,6 +151,31 @@ export class ExecutorClient {
     if (!this.#stopped && holdsSound(this.home) && !this.#voiceLater) {
       this.#voiceLater = setTimeout(() => { this.#voiceLater = null; if (!this.#stopped) this.#voice() }, VOICE_MS)
       this.#voiceLater.unref()
+    }
+  }
+
+  /** Run queued static Code X-Ray / PR Impact / Audit jobs (separate from agent runner, zero model spend). */
+  async #xray () {
+    if (!this.#welcomed || this.#stopped || this.#paused()) return
+    if (this.#analyzingXray) { this.#analyzeXrayAgain = true; return }
+    this.#analyzingXray = true
+    const call = (path, options) => callService(this.pairing.site, path, { credential: this.pairing.credential, method: 'POST', ...options })
+    try {
+      do {
+        this.#analyzeXrayAgain = false
+        while (!this.#stopped && this.#welcomed && !this.#paused()) {
+          const ran = await processXRayRun({
+            home: this.home,
+            pairing: this.pairing,
+            call,
+            log: message => this.log(message),
+            repositories: this.#repositories()
+          }).catch(error => { this.log(`X-Ray: ${error.message}`); return false })
+          if (!ran) break
+        }
+      } while (this.#analyzeXrayAgain && !this.#stopped && this.#welcomed && !this.#paused())
+    } finally {
+      this.#analyzingXray = false
     }
   }
 
@@ -221,6 +250,7 @@ export class ExecutorClient {
     this.#timers.push(setInterval(() => { if (this.#welcomed) this.#requests().catch(() => {}) }, REQUEST_MS))
     // Over WebSocket the service says when there is sound to take. Over plain requests it has to be asked.
     this.#timers.push(setInterval(() => { if (this.#welcomed && this.#transport === 'https') this.#voice() }, VOICE_MS))
+    this.#timers.push(setInterval(() => { if (this.#welcomed) this.#xray() }, XRAY_MS))
     // Recordings are expired and erased whether or not the service can be reached.
     this.#timers.push(setInterval(() => this.#recordings(), RECORDING_MS))
     while (!this.#stopped) {
@@ -568,6 +598,7 @@ export class ExecutorClient {
         this.#status()
         // What was kept before this connection (a restart, a recording given up while the socket was down) is looked at once.
         this.#voice()
+        this.#xray()
         for (const slot of this.#running.values()) this.#renew(slot)
         this.#next()
         break
@@ -595,6 +626,9 @@ export class ExecutorClient {
         break
       case 'voice':
         this.#voice()
+        break
+      case 'xray':
+        this.#xray()
         break
       case 'revoked':
         this.#revoked()

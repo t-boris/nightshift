@@ -11,6 +11,7 @@ import * as outage from './outage.js'
 import * as projects from './projects.js'
 import * as work from './work.js'
 import * as workspace from './workspace.js'
+import * as xray from './xray.js'
 import { agentInherited, workerAgents, workerFields, launchDetails } from './worker-settings.js'
 import { setupAppearance } from './appearance.js'
 import { icon } from './icons.js'
@@ -277,7 +278,7 @@ function show (signedIn) {
   }
 }
 
-const symbols = { task: 'list-checks', item: 'clipboard-list', run: 'workflow', workflow: 'workflow', call: 'calendar-days', conversation: 'messages-square' }
+const symbols = { task: 'list-checks', item: 'clipboard-list', run: 'workflow', workflow: 'workflow', call: 'calendar-days', conversation: 'messages-square', xrayRun: 'compass' }
 const viewTitles = { projects: 'Projects', work: 'Tasks', items: 'Work items', flows: 'Workflows', discovery: 'Discovery',
   computers: 'Computers', account: 'Profile', usage: 'AI usage', spending: 'Limits and costs', inbox: 'Waiting for you' }
 
@@ -301,7 +302,7 @@ function renderBreadcrumbs (page) {
     }
   }
   if (page.detail && page.kind !== 'notice') {
-    const name = { task: 'Task', conversation: 'Chat', item: 'Item', run: 'Run', workflow: 'Workflow', call: 'Call' }[page.kind]
+    const name = { task: 'Task', conversation: 'Chat', item: 'Item', run: 'Run', workflow: 'Workflow', call: 'Call', xrayRun: 'X-Ray' }[page.kind]
     add(page.detail.title || page.detail.name || (page.detail.number ? `${name} #${page.detail.number}` : name), page)
   }
   const from = origin && {
@@ -450,7 +451,7 @@ async function refresh ({ fresh = true } = {}) {
     if (entering && screen() === 'work') restoreDraft()
     const here = screen()
     if (here === 'computers') await computers.renderComputers(page.detail)
-    if (view === 'projects') await workspace.render()
+    if (view === 'projects') await workspace.render(page.kind === 'xrayRun' ? page.detail : null)
     if (view === 'account' && entering) await showAccount()
     if (here === 'items') await work.renderItems(page.detail)
     if (here === 'usage') await work.renderUsage()
@@ -1349,7 +1350,7 @@ const helpers = {
   openComputer
 }
 
-for (const module of [work, flow, spend, health, discovery, projects, workspace]) module.setup(helpers)
+for (const module of [work, flow, spend, health, discovery, projects, workspace, xray]) module.setup(helpers)
 computers.setup({ ...helpers, agentName })
 inbox.setup(helpers)
 

@@ -67,7 +67,7 @@ export async function ownedProject (pool, accountId, id) {
 export async function list (pool, accountId) {
   const [projects, requests] = await Promise.all([
     pool.query(
-      `SELECT p.id, p.name, p.color, p.account_id <> $1 AS joined,
+      `SELECT p.id, p.name, p.color, p.default_workflow_id, p.account_id <> $1 AS joined,
               CASE WHEN p.account_id = $1 THEN p.settings ELSE '{}'::jsonb END AS settings,
               CASE WHEN p.account_id = $1 THEN p.output_policy ELSE '{}'::jsonb END AS output_policy
        FROM project p WHERE p.account_id = $1 OR EXISTS
@@ -94,6 +94,36 @@ export async function insertProject (db, accountId, input) {
   await db.query('INSERT INTO project (id, account_id, name, color) VALUES ($1,$2,$3,$4)', [id, accountId, name, color])
   await record(db, { owner: accountId, by: person(accountId), subject: 'project', id, action: 'create', detail: { name, color } })
   return { id }
+}
+
+export async function changeDefaults (pool, accountId, id, input) {
+  const workflow = input?.defaultWorkflowId
+  if (workflow !== null && (typeof workflow !== 'string' || !workflow)) {
+    throw new HttpError(400, 'Choose a workflow or clear the default')
+  }
+  return transaction(pool, async db => {
+    await projectForMember(db, accountId, id, { exclusive: true })
+    if (workflow) {
+      const matching = await db.query('SELECT 1 FROM workflow WHERE id = $1 AND project_id = $2 AND removed_at IS NULL FOR SHARE', [workflow, id])
+      if (!matching.rowCount) throw new HttpError(404, 'Unknown workflow for this project')
+    }
+    const { rows: [project] } = await db.query(
+      'UPDATE project SET default_workflow_id = $2 WHERE id = $1 RETURNING account_id', [id, workflow])
+    await record(db, { owner: project.account_id, by: person(accountId), subject: 'project', id,
+      action: 'default_workflow', detail: { workflowId: workflow } })
+    return { id, defaultWorkflowId: workflow }
+  })
+}
+
+export async function projectActivity (pool, accountId, id) {
+  return transaction(pool, async db => {
+    await projectForMember(db, accountId, id)
+    const { rows } = await db.query(
+      `SELECT a.id, a.action, p.name AS author, a.detail, a.created_at
+       FROM activity a LEFT JOIN account p ON p.id = a.actor_account
+       WHERE a.subject = 'project' AND a.subject_id = $1 ORDER BY a.id DESC LIMIT 100`, [id])
+    return { changes: rows }
+  })
 }
 
 export async function change (pool, accountId, id, input) {
@@ -287,6 +317,23 @@ export async function finish (pool, deviceId, id, input) {
       [id, deviceId, error ? 'failed' : 'done', error, repositoryId])
     if (done?.project_id && repositoryId) {
       await db.query('UPDATE repository SET project_id = $2 WHERE id = $1', [repositoryId, done.project_id])
+      const { rows: [cloned] } = await db.query('SELECT project_repository_id FROM repository WHERE id = $1', [repositoryId])
+      if (cloned?.project_repository_id) {
+        await db.query(
+          `UPDATE code_analyzer_prepare_request SET status = 'done', repository_id = $2, error = NULL, updated_at = now()
+           WHERE repository_request_id = $1 AND status = 'queued'`,
+          [id, repositoryId])
+        await db.query(
+          `UPDATE code_analyzer_grant SET repository_id = $3, updated_at = now()
+           WHERE project_id = $1 AND project_repository_id = $2 AND device_id = $4
+             AND repository_id IS NULL AND revoked_at IS NULL`,
+          [done.project_id, cloned.project_repository_id, repositoryId, deviceId])
+      }
+    } else if (error) {
+      await db.query(
+        `UPDATE code_analyzer_prepare_request SET status = 'declined', error = $2, updated_at = now()
+         WHERE repository_request_id = $1 AND status = 'queued'`,
+        [id, error])
     }
   })
   return {}

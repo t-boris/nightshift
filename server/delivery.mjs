@@ -382,6 +382,12 @@ export async function syncPullRequest (pool, config, accountId, taskId) {
         JSON.stringify(snap.reviews), ciState, JSON.stringify(ciChecks), requiredChecks, prHeadSha, ciError,
         pr.merged_at ? new Date(pr.merged_at) : null, pr.merge_commit_sha ?? null, pr.merged_by?.login ?? null,
         snap.closesIssueNumber, snap.issueClosed, mismatch, headChanged || Boolean(mismatch)])
+    if (headChanged && prHeadSha) {
+      await db.query(
+        `UPDATE xray_review_mark SET stale = true, updated_at = now()
+         WHERE task_id = $1 AND head_sha <> $2 AND stale = false`,
+        [task.id, prHeadSha.toLowerCase()])
+    }
     if (!mismatch && pr.merged && pr.merge_commit_sha) {
       await reconcileGitHubMerge(db, accountId, task, pr.merge_commit_sha, pr.merged_at)
     }
