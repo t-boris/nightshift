@@ -125,8 +125,8 @@ async function outputsOf (task) {
   return known.bySeq
 }
 
-/** Messages stay in the conversation. A manager's technical activity can be expanded where it happened. */
-function transcript (task, outputs, isManager, openActivity) {
+/** Messages stay in the conversation. Technical activity can be expanded where it happened. */
+function transcript (task, outputs, openActivity) {
   const { el, agentName } = ui
   const lines = []
   const activity = []
@@ -141,7 +141,7 @@ function transcript (task, outputs, isManager, openActivity) {
     if (!text) return
     const row = el('div', { class: `step ${kind}` }, kind === 'message' ? markdown(el, text) : el('span', {}, text),
       output && el('pre', {}, output))
-    if (isManager && logSeq !== undefined) {
+    if (logSeq !== undefined) {
       if (!activity.length) activityStart = logSeq
       activity.push(row)
     } else {
@@ -893,9 +893,7 @@ export async function renderComputers (detail) {
     const sameLog = before?.dataset.of === String(detail.id)
     const from = sameLog && before.scrollHeight - before.scrollTop - before.clientHeight > 40 ? before.scrollTop : null
     const openActivity = new Set(sameLog ? [...before.querySelectorAll('details[open][data-activity]')].map(node => node.dataset.activity) : [])
-    const isManager = Boolean(current.manager_project)
-    const log = el('div', { class: isManager ? 'terminal chat-transcript' : 'terminal', 'data-of': String(detail.id) },
-      transcript(detail, outputs, isManager, openActivity))
+    const log = el('div', { class: 'terminal chat-transcript', 'data-of': String(detail.id) }, transcript(detail, outputs, openActivity))
     $('computer-talk').replaceChildren(
       el('div', { class: 'head' }, el('h2', {}, current.manager_project ? `${titleOf(current)} on ${computer.name}` : current.mode === 'concierge' ? `Concierge of ${computer.name}` : `Task #${current.number}`),
         tool('minimize-2', 'Back to all the agents (Esc)', () => ui.openComputer(device))),
