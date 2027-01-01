@@ -25,6 +25,22 @@ import { createDatabase, Executor, Service, until } from './helpers.mjs'
 import { encodePNG } from '../shared/visual-diff.mjs'
 import { siteApi, siteAuthPoll, siteAuthStart, siteSignOut, siteStatus } from '../executor/site-session.mjs'
 
+// BUG-020: an absent optional element must draw nothing. A browser turns null, undefined and false that are passed to
+// append/replaceChildren into text, and only el() skips them, so a stray word is the mark of a missed filter.
+const STRAY_TEXT = `
+  const stray = []
+  const walk = node => {
+    for (const child of node._children ?? []) {
+      if (child.nodeType === 3) {
+        if (['null', 'undefined', 'false', 'NaN'].includes(child.textContent.trim())) {
+          stray.push(child.textContent.trim() + ' in <' + child.parentElement.tagName.toLowerCase() + ' class="' + (child.parentElement.getAttribute('class') ?? '') + '">')
+        }
+      } else walk(child)
+    }
+  }
+  walk(document.body)
+  return stray`
+
 let service, alice, bob, outsider, projectId, otherProjectId
 let execA, execB, deviceA, deviceB, localRepoA, localRepoB, logicalRepoId
 let repoDirA, repoDirB, shaV1, tempDir
@@ -825,7 +841,12 @@ test('7. Real Web UI AND Mac Tauri Embedded Workspace: every Wave 1 surface open
         const sandboxAttr = await webWin.eval(`return document.querySelector('#projects iframe.proto-frame').getAttribute('sandbox')`)
         assert.equal(sandboxAttr, 'allow-scripts', 'prototype iframe must only have allow-scripts, never allow-same-origin')
       }
+      assert.deepEqual(await webWin.eval(STRAY_TEXT), [], `web surface ${facet} draws a stray null, undefined or false`)
     }
+    // The work item list holds the F38 GitHub import card: nothing is previewed and no issue is loaded yet.
+    await webWin.eval(`location.hash = '#/projects/${projectId}/items'`)
+    await webWin.waitFor(`return !document.getElementById('items').hidden && document.getElementById('items').textContent.includes('Import GitHub issue')`, 'web work items with the GitHub import card')
+    assert.deepEqual(await webWin.eval(STRAY_TEXT), [], 'the GitHub import card draws a stray null, undefined or false')
     const webErrors = await webWin.eval(`return __harness.errors`)
     assert.deepEqual(webErrors, [], `unexpected web console errors: ${webErrors}`)
     await webWin.close()
@@ -915,6 +936,7 @@ test('7. Real Web UI AND Mac Tauri Embedded Workspace: every Wave 1 surface open
         const sandboxAttr = await macWin.eval(`return document.querySelector('#projects iframe.proto-frame').getAttribute('sandbox')`)
         assert.equal(sandboxAttr, 'allow-scripts', 'Mac prototype iframe must stay strictly sandboxed')
       }
+      assert.deepEqual(await macWin.eval(STRAY_TEXT), [], `Mac workspace surface ${facet} draws a stray null, undefined or false`)
     }
 
     // Sign out from Mac workspace -> revokes server session and returns to sign-in gate

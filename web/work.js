@@ -101,17 +101,17 @@ export function githubImportPanel (projectId, { onImported, onClose, compact = f
         }, p.existing ? `Refresh & open Item #${p.existing.number}` : 'Confirm import'),
         el('button', { type: 'button', class: 'plain', onclick: () => { ghImport.preview = null; drawPanel() } }, 'Dismiss preview')))
 
+    // Native replaceChildren draws null and false as text, only el() skips them: the optional parts are filtered.
     container.replaceChildren(
       el('div', { class: 'ws-row' },
         el('h3', {}, icon('download', 14), ' Import GitHub issue'),
         el('span', { class: 'grow' }),
         onClose && el('button', { type: 'button', class: 'ib', title: 'Close import', 'aria-label': 'Close GitHub issue import', onclick: onClose }, icon('x', 14))),
-      ghImport.error && el('p', { class: 'error', role: 'alert' }, ghImport.error),
-      ghImport.lastMessage && el('p', { class: 'note', role: 'status' }, ghImport.lastMessage),
+      ...[ghImport.error && el('p', { class: 'error', role: 'alert' }, ghImport.error),
+        ghImport.lastMessage && el('p', { class: 'note', role: 'status' }, ghImport.lastMessage)].filter(Boolean),
       searchForm,
       urlForm,
-      previewCard,
-      issueList)
+      ...[previewCard, issueList].filter(Boolean))
   }
 
   const loadIssues = async () => {
@@ -391,7 +391,7 @@ export async function renderItems (item) {
         el('button', { class: 'plain', onclick: () => ui.openObject('item', i.id) },
           `${i.github_issue ? `#${i.github_issue.number} · ` : ''}${i.kind} ${i.number}: ${i.title}`),
         el('span', { class: 'badge' }, i.state)))),
-      overview.project && githubImportPanel(overview.project, { onImported: res => ui.openObject('item', res.id) }),
+      ...[overview.project && githubImportPanel(overview.project, { onImported: res => ui.openObject('item', res.id) })].filter(Boolean),
       el('h3', {}, 'New item'),
       form('new-item', 'Create', [
         field('Repository', el('select', { name: 'repositoryId', required: true }, repositories.map(r =>
@@ -488,7 +488,7 @@ export function changeSection (task) {
       const box = el('div', { class: 'xr-task-evidence' })
       ui.api(`/api/tasks/${encodeURIComponent(task.id)}/xray-evidence`).then(({ findings = [], marks = [] }) => {
         if (!findings.length && !marks.length) return
-        box.replaceChildren(
+        box.replaceChildren(...[
           findings.length > 0 && el('div', { class: 'wb-block' },
             el('strong', {}, `Cited Audit & Review findings (${findings.length})`),
             el('ul', { class: 'ci-check-list' }, findings.map(f => el('li', {},
@@ -499,7 +499,7 @@ export function changeSection (task) {
             el('ul', { class: 'ci-check-list' }, marks.map(m => el('li', {},
               el('code', {}, `${m.filePath} @ ${short(m.headSha)}`),
               el('span', { class: `ws-chip ${m.stale ? 'wait' : m.verdict === 'ok' ? 'ok' : m.verdict === 'bug' ? 'bad' : 'wait'}` },
-                `${m.verdict}${m.stale ? ' (stale)' : ''} · ${m.reviewerName}`))))))
+                `${m.verdict}${m.stale ? ' (stale)' : ''} · ${m.reviewerName}`)))))].filter(Boolean))
       }).catch(() => {})
       return box
     })(),

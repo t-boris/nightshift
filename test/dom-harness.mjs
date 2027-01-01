@@ -346,22 +346,22 @@ if (!isMainThread) {
       return t
     }
     append (...nodes) {
-      for (const n of nodes) if (n !== null && n !== undefined) this._children.push(this._toNode(n))
+      for (const n of nodes) this._children.push(this._toNode(n))
     }
     prepend (...nodes) {
-      const built = nodes.filter(n => n !== null && n !== undefined).map(n => this._toNode(n))
+      const built = nodes.map(n => this._toNode(n))
       this._children.unshift(...built)
     }
     after (...nodes) {
       if (!this.parentElement) return
       const idx = this.parentElement._children.indexOf(this)
-      const built = nodes.filter(n => n !== null && n !== undefined).map(n => this.parentElement._toNode(n))
+      const built = nodes.map(n => this.parentElement._toNode(n))
       this.parentElement._children.splice(idx + 1, 0, ...built)
     }
     before (...nodes) {
       if (!this.parentElement) return
       const idx = this.parentElement._children.indexOf(this)
-      const built = nodes.filter(n => n !== null && n !== undefined).map(n => this.parentElement._toNode(n))
+      const built = nodes.map(n => this.parentElement._toNode(n))
       this.parentElement._children.splice(idx, 0, ...built)
     }
     _removeChild (node) {
