@@ -29,8 +29,7 @@ let ruleFilter = ''
 let clearing = false
 // The first press on "remove this computer" asks to be pressed again.
 let removing = false
-// The code that pairs one more computer, while its panel is open.
-let pairing = null
+let setupDialog = null
 // What the site says about its own version (the commit an installer fetches), and whether the new computer starts at login.
 let siteVersion = null
 let startAtLogin = false
@@ -46,13 +45,14 @@ export function setup (helpers) {
   voice.setup(helpers)
   // Escape leaves the full-screen terminal, unless something else is being closed first.
   document.addEventListener('keydown', event => {
-    if (event.key !== 'Escape' || event.defaultPrevented || !chosen || $('computers').hidden) return
+    if (event.key !== 'Escape' || event.defaultPrevented || setupDialog?.open || !chosen || $('computers').hidden) return
     ui.openComputer(device)
   })
 }
 
 /** Show one computer. */
 export function choose (id, conversation) {
+  closeComputerSetup()
   if (device !== id) ruleFilter = ''
   device = id
   chosen = conversation
@@ -486,29 +486,161 @@ function removeRow (computer) {
 const installLine = (origin, code, service) =>
   `curl -fsSL ${origin}/install.sh | sh -s -- --site ${origin} --code ${code}${service ? ' --service' : ''}`
 
-/** Pairing one more computer: one line for an empty computer, or a code for one that already has NightShift. */
-function pairingPanel () {
+export function closeComputerSetup () {
+  setupDialog?.close()
+}
+
+function addComputerButton (primary = false) {
+  return ui.el('button', {
+    type: 'button', class: primary ? 'setup-action' : 'plain setup-action',
+    'data-focus': 'add-computer', onclick: openComputerSetup
+  }, icon('plus', 16), 'Add a computer')
+}
+
+/** The dialog belongs to the screen, so polling and changes to the computer list leave its controls in place. */
+function openComputerSetup () {
+  if (setupDialog?.open) return
   const { el } = ui
-  const line = installLine(location.origin, pairing.code, startAtLogin)
-  const copy = text => navigator.clipboard?.writeText(text).catch(() => {})
-  const login = el('input', { type: 'checkbox', checked: startAtLogin, 'aria-label': 'Start at login' })
-  login.addEventListener('change', () => { startAtLogin = login.checked; ui.refresh() })
-  return el('div', { class: 'panel install' },
-    el('div', { class: 'row' }, el('b', {}, 'Add a computer'), tool('x', 'Close', () => { pairing = null; ui.refresh() })),
-    el('p', { class: 'hint' }, `The code works once, until ${new Date(pairing.expiresAt).toLocaleTimeString()}.`),
-    el('h3', {}, 'A computer without NightShift'),
-    siteVersion?.commit
-      ? [el('p', {}, 'Run the line in a terminal on the computer. It installs the version this site runs, pairs new computers, and updates computers already paired here without changing their pairing.'),
-        el('pre', { class: 'install-line' }, line),
-        el('div', { class: 'row' }, el('button', { type: 'button', class: 'plain', onclick: () => copy(line) }, icon('copy', 14), ' Copy'),
-          el('label', { class: 'check' }, login, ' Start at login')),
-        el('p', { class: 'hint' }, 'If Git or Node.js 22 or later is missing, the installer can offer Homebrew or show the commands to install the tools yourself. ',
-        el('a', { href: '/install.sh', target: '_blank', rel: 'noopener' }, 'Read the script first'), '.')]
-      : el('p', { class: 'hint' }, 'This site was released without saying which version it runs, so the one line is off. Use the commands below.'),
-    el('h3', {}, 'A computer that has NightShift'),
-    el('p', {}, 'Code: ', el('strong', { class: 'code' }, pairing.code)),
-    el('p', {}, `Enter it in the NightShift menu under Settings with the site ${location.origin}, or run:`),
-    el('pre', {}, `npm run executor -- pair ${location.origin} ${pairing.code}\nnpm run executor -- start`))
+  let pairing = null
+  let expiryTimer
+  let method = siteVersion?.commit ? 'install' : 'code'
+  let phase = 'loading'
+
+  const feedback = el('output', { class: 'setup-feedback', role: 'status' })
+  const pane = el('div', { class: 'setup-pane', id: 'computer-setup-method' })
+  const expiry = el('span', { class: 'setup-expiry' })
+  const renew = el('button', { type: 'button', class: 'plain setup-action', onclick: generate }, 'New code')
+  const options = [['install', 'Install on a computer'], ['code', 'Use a pairing code']].map(([id, label]) => el('button', {
+    type: 'button', 'data-method': id, 'aria-pressed': String(method === id), 'aria-controls': 'computer-setup-method',
+    onclick: () => {
+      if (method === id) return
+      method = id
+      feedback.textContent = ''
+      render()
+    }
+  }, label))
+
+  const dialog = setupDialog = el('dialog', { id: 'computer-setup-dialog', class: 'computer-setup', 'aria-labelledby': 'computer-setup-title' },
+    el('div', { class: 'setup-heading' },
+      el('span', { class: 'setup-emblem' }, icon('monitor', 22)),
+      el('h2', { id: 'computer-setup-title' }, 'Add a computer'),
+      el('button', { type: 'button', class: 'ib setup-close', 'aria-label': 'Close', autofocus: true, onclick: closeComputerSetup }, icon('x', 18))),
+    el('div', { class: 'setup-methods', role: 'group', 'aria-label': 'Setup method' }, options),
+    pane,
+    el('footer', { class: 'setup-footer' }, expiry, renew),
+    feedback)
+  dialog.addEventListener('keydown', event => {
+    if (event.key !== 'Escape') return
+    event.preventDefault()
+    dialog.close()
+  })
+  dialog.addEventListener('close', () => {
+    clearTimeout(expiryTimer)
+    dialog.remove()
+    if (setupDialog !== dialog) return
+    setupDialog = null
+    if (!$('computers').hidden) document.querySelector('[data-focus="add-computer"]')?.focus({ preventScroll: true })
+  })
+  document.body.append(dialog)
+  dialog.showModal()
+  void generate()
+
+  function copyButton (label, read, valueNode) {
+    return el('button', {
+      type: 'button', class: 'setup-action', onclick: async () => {
+        if (phase !== 'ready') return
+        try {
+          await navigator.clipboard.writeText(read())
+          feedback.textContent = 'Copied to clipboard'
+        } catch {
+          const range = document.createRange()
+          range.selectNodeContents(valueNode)
+          const selection = window.getSelection()
+          selection.removeAllRanges()
+          selection.addRange(range)
+          feedback.textContent = 'Text selected. Copy it using your keyboard.'
+        }
+      }
+    }, icon('copy', 15), label)
+  }
+
+  function commandBlock (label, text, copy, className = '') {
+    const command = el('pre', { class: className }, text)
+    return el('div', { class: 'setup-command' },
+      el('div', { class: 'setup-command-head' }, el('span', {}, label), copyButton(copy, () => command.textContent, command)),
+      command)
+  }
+
+  function installOptions () {
+    const login = el('input', { type: 'checkbox', checked: startAtLogin })
+    const command = commandBlock('Terminal command', installLine(location.origin, pairing.code, startAtLogin), 'Copy command', 'install-line')
+    login.addEventListener('change', () => {
+      startAtLogin = login.checked
+      command.querySelector('pre').textContent = installLine(location.origin, pairing.code, startAtLogin)
+      feedback.textContent = ''
+    })
+    return [
+      el('p', {}, 'Run this command in Terminal on the computer you want to connect. It pairs new computers and updates computers already paired here without changing their pairing.'),
+      command,
+      el('label', { class: 'setup-login' }, login, 'Start NightShift automatically at login'),
+      el('p', { class: 'setup-help' }, 'Requires Git and Node.js 22 or later. ',
+        el('a', { href: '/install.sh', target: '_blank', rel: 'noopener' }, 'View install script'))
+    ]
+  }
+
+  function codeOptions () {
+    const code = el('strong', { class: 'setup-code' }, pairing.code)
+    return [
+      el('p', {}, 'Open NightShift → Settings on the other computer. Enter this site address and pairing code.'),
+      el('div', { class: 'setup-command setup-pairing-code' },
+        el('div', {}, el('span', {}, 'Pairing code'), code), copyButton('Copy code', () => pairing.code, code)),
+      el('p', { class: 'setup-site' }, 'Site address ', el('code', {}, location.origin)),
+      el('details', { class: 'setup-terminal' }, el('summary', {}, 'Pair from Terminal'),
+        el('p', { class: 'setup-help' }, 'Run these commands from the NightShift checkout.'),
+        commandBlock('Terminal commands', `npm run executor -- pair ${location.origin} ${pairing.code}\nnpm run executor -- start`, 'Copy commands'))
+    ]
+  }
+
+  function render () {
+    for (const option of options) option.setAttribute('aria-pressed', String(option.dataset.method === method))
+    renew.disabled = phase === 'loading'
+    expiry.textContent = phase === 'ready'
+      ? `One-time code · expires at ${new Date(pairing.expiresAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
+      : ''
+    if (phase === 'loading') {
+      pane.replaceChildren(el('p', { role: 'status' }, 'Generating a pairing code…'))
+    } else if (phase === 'expired') {
+      pane.replaceChildren(el('p', { role: 'status' }, 'This pairing code expired. Select New code to continue.'))
+    } else if (phase === 'error') {
+      pane.replaceChildren(el('p', { role: 'status' }, 'Could not generate a pairing code. Select New code to try again.'))
+    } else if (method === 'install' && !siteVersion?.commit) {
+      pane.replaceChildren(el('p', {}, 'This site has no installable revision. Use the pairing code with an existing installation.'))
+    } else {
+      pane.replaceChildren(...(method === 'install' ? installOptions() : codeOptions()))
+    }
+  }
+
+  async function generate () {
+    clearTimeout(expiryTimer)
+    phase = 'loading'
+    feedback.textContent = ''
+    render()
+    try {
+      pairing = await post('/api/pairing-codes')
+      if (!dialog.open) return
+      phase = 'ready'
+      expiryTimer = setTimeout(() => {
+        phase = 'expired'
+        pairing = null
+        feedback.textContent = ''
+        render()
+      }, Math.max(0, Date.parse(pairing.expiresAt) - Date.now()))
+    } catch {
+      if (!dialog.open) return
+      phase = 'error'
+    }
+    render()
+  }
 }
 
 const FEATURE_NAMES = { 'call-capture': 'Call capture', 'call-notice': 'Noticing calls', dictation: 'Dictation' }
@@ -664,21 +796,19 @@ export async function renderComputers (detail) {
   const current = here.find(t => t.id === chosen) ?? detail
   $('computers').classList.toggle('terminal-open', Boolean(current))
 
-  draw('computer-list', [paired.map(d => [d.id, d.name, d.online]), device, pairing?.code, startAtLogin, siteVersion?.commit,
+  $('computers').classList.toggle('no-computers', !computer)
+  draw('computer-list', [paired.map(d => [d.id, d.name, d.online]), device,
     conversations.map(c => [c.device_id, c.status, c.note])], () => {
     $('computer-list').replaceChildren(...[el('h2', {}, 'Computers'),
-      ...(paired.length
-        ? paired.map(d => {
-          const agents = conversations.filter(c => c.device_id === d.id && !c.note)
-          const working = agents.filter(c => c.status === 'running').length
-          return el('button', { class: `rail ${d.id === device ? 'selected' : ''}`.trim(), 'data-focus': `computer-${d.id}`, onclick: () => ui.openComputer(d.id) },
-            el('b', {}, el('i', { class: `dot ${d.online ? 'ok' : 'off'}` }), d.name),
-            el('div', { class: 'chips' }, el('span', { class: 'chip' }, `${agents.filter(isLive).length} agents`),
-              el('span', { class: 'chip' }, !d.online ? 'offline' : working ? `${working} working` : 'idle')))
-        })
-        : [el('p', { class: 'hint' }, 'No computer is paired. Use "Add a computer" below.')]),
-      el('button', { type: 'button', class: 'plain', onclick: () => act(async () => { pairing = await post('/api/pairing-codes') }) }, icon('plus', 14), ' Add a computer'),
-      pairing && pairingPanel()].filter(Boolean))
+      ...paired.map(d => {
+        const agents = conversations.filter(c => c.device_id === d.id && !c.note)
+        const working = agents.filter(c => c.status === 'running').length
+        return el('button', { class: `rail ${d.id === device ? 'selected' : ''}`.trim(), 'data-focus': `computer-${d.id}`, onclick: () => ui.openComputer(d.id) },
+          el('b', {}, el('i', { class: `dot ${d.online ? 'ok' : 'off'}` }), d.name),
+          el('div', { class: 'chips' }, el('span', { class: 'chip' }, `${agents.filter(isLive).length} agents`),
+            el('span', { class: 'chip' }, !d.online ? 'offline' : working ? `${working} working` : 'idle')))
+      }),
+      paired.length && addComputerButton()].filter(Boolean))
   })
 
   // What is stuck on the service and what this computer has been doing for it, at the bottom of its page.
@@ -686,7 +816,12 @@ export async function renderComputers (detail) {
   const minute = Math.floor(Date.now() / 30000)
   draw('computer-agents', [health && { ...health, checkedAt: null }, device, chosen, launching, configuring, clearing, removing, asking, minute, voice.voiceState(), skillLists.get(device)?.at, computer && [computer.online, computer.paused, computer.concierge,
     computer.name, siteVersion?.commit, computer.concierge_settings, computer.allow_rules, computer.agents, computer.stats, computer.note, computer.workspace_settings], shown.map(t => [t.id, t.status, t.steps, t.tail, t.pending_approvals, t.with_manager, t.model, t.works_as, t.result, t.manager_project_name, t.role?.id, t.role?.version]), projects.map(p => [p.id, p.name])], () => {
-    if (!computer) return $('computer-agents').replaceChildren()
+    if (!computer) return $('computer-agents').replaceChildren(
+      el('div', { class: 'computer-empty' },
+        el('span', { class: 'setup-emblem' }, icon('monitor', 24)),
+        el('h2', {}, 'Connect your first computer'),
+        el('p', {}, 'Connect a computer to run NightShift tasks on it.'),
+        addComputerButton(true)))
     const active = here.filter(c => ACTIVE.includes(c.status) && c.status !== 'cancelling')
     const stopped = here.filter(c => !ACTIVE.includes(c.status) && c.status !== 'succeeded')
     const note = computer.note

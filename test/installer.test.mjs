@@ -81,16 +81,32 @@ test('the site says which commit it runs, and serves the script as plain text', 
   assert.equal(await answer.text(), readFileSync(join(root, 'web/install.sh'), 'utf8'))
 })
 
-test('the install panel explains pairing and updating before the copy control', async () => {
+test('computer setup opens outside the list and keeps the same code across both methods', async () => {
   const browser = createBrowser({ baseUrl: service.url })
   try {
     const win = await browser.openWindow({ url: '/#/computers', cookie: service.cookie })
-    const add = "Array.from(document.querySelectorAll('button')).find(button => button.textContent.trim() === 'Add a computer')"
-    await win.waitFor(`return !!(${add})`, 'Add a computer')
-    await win.eval(`(${add}).click()`)
-    await win.waitFor("return !!document.querySelector('.install-line')", 'the installation command')
-    const description = await win.eval(`return document.querySelector('.panel.install').textContent`)
-    assert.match(description, /pairs new computers.*updates computers already paired here without changing their pairing.*Copy/)
+    await win.waitFor("return !!document.querySelector('[data-focus=add-computer]')", 'Add a computer')
+    await win.eval("document.querySelector('[data-focus=add-computer]').click()")
+    await win.waitFor("return !!document.querySelector('dialog[open] .install-line')", 'the installation command')
+    const opened = await win.eval(`const dialog = document.querySelector('dialog[open]')
+      return {outside: !document.querySelector('#computer-list dialog'), first: dialog.querySelector('.install-line').textContent,
+        explanation: dialog.querySelector('.setup-pane p').textContent}`)
+    assert.ok(opened.outside)
+    assert.match(opened.explanation, /pairs new computers.*updates computers already paired here without changing their pairing/)
+    assert.match(opened.first, /--code [A-Z0-9]+$/)
+    await win.eval("const option = document.querySelector('.setup-login input'); option.checked = true; option.dispatchEvent(new Event('change'))")
+    assert.equal(await win.eval("return document.querySelector('.install-line').textContent"), opened.first + ' --service')
+
+    await win.eval("document.querySelector('[data-method=code]').click()")
+    const code = await win.eval("return document.querySelector('.setup-code').textContent")
+    assert.ok(opened.first.endsWith(' ' + code))
+    assert.ok(await win.eval("return !document.querySelector('.install-line') && document.querySelector('.setup-terminal pre').textContent.includes(document.querySelector('.setup-code').textContent)"))
+    await win.eval("document.querySelector('[data-method=install]').click()")
+    assert.equal(await win.eval("return document.querySelector('.install-line').textContent"), opened.first + ' --service')
+    await win.eval(`const event = new Event('keydown', { bubbles: true, cancelable: true })
+      Object.defineProperty(event, 'key', { value: 'Escape' })
+      document.activeElement.dispatchEvent(event)`)
+    assert.ok(await win.eval("return !document.querySelector('dialog') && document.activeElement.dataset.focus === 'add-computer'"))
   } finally {
     await browser.close()
   }
