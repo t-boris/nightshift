@@ -4,7 +4,8 @@ import { fixedRules } from '../shared/roles.mjs'
 import { CALL_PROMPT, fullAccessAllowed, MANAGER_PROMPT, PROMPT } from './concierge.mjs'
 import { chosen as chosenSkills, claudePlugin, lendToCodex } from './skills.mjs'
 import { record } from './live.mjs'
-import { projectDirectory } from './workspace.mjs'
+import { projectDirectory, projectReadiness } from './workspace.mjs'
+import { projectCodexLaunch } from './project-scope.mjs'
 import { lstatSync, readlinkSync, realpathSync } from 'node:fs'
 import { dirname, isAbsolute, join, parse, resolve, sep } from 'node:path'
 import { AGENTS } from './agents/index.mjs'
@@ -350,6 +351,9 @@ export class Runner {
       ? (command.call ? callDirectory(this.home, command.call, this.repository.path) : command.manager?.folder ? projectDirectory(this.home, command.manager.folder) : this.repository.path)
       : this.#worktree.directory
     this.#redactor.open(cwd)
+    if (command.manager && this.invocation.generation === 1) this.#progress({ type: 'message', text: projectReadiness(cwd) })
+    if (command.manager?.projectOnly && this.#agent !== 'codex') throw new Error('Project-only access requires Codex')
+    const scope = command.manager?.projectOnly ? projectCodexLaunch(cwd, { readOnly: this.invocation.generation === 1 }) : null
     const { skills, missing } = command.skills?.length ? await chosenSkills(this.#agent, command.skills) : { skills: [], missing: [] }
     if ((!concierge || command.workerSettings?.skills?.length) && missing.length) throw new Error(`Skills no longer available: ${missing.join(', ')}`)
     this.#assertContinuing()
@@ -364,6 +368,7 @@ export class Runner {
         : concierge ? 'concierge'
           : command.agentRole?.purpose === 'reviewer' ? 'reviewer' : 'worker'
     this.#session = AGENTS[this.#agent].session({
+      scope,
       systemPrompt: command.agentRole
         ? [typeof command.agentRole.prompt === 'string' ? command.agentRole.prompt : '', fixedRules(rolePurpose)].filter(Boolean).join('\n\n')
         : null,
@@ -371,8 +376,8 @@ export class Runner {
       permission,
       billingMethod: command.billingMethod,
       // Claude Code is given a folder with the chosen skills; Codex finds them in its working folder and is told their names.
-      ...(this.#agent === 'codex' ? { skills: concierge ? lendToCodex(cwd, skills) : skills } : {}),
-      skillNames: skills.map(s => s.name),
+      ...(this.#agent === 'codex' ? { skills: scope ? [] : concierge ? lendToCodex(cwd, skills) : skills } : {}),
+      skillNames: scope ? [] : skills.map(s => s.name),
       ...(skills.length && this.#agent === 'claude' ? { plugin: claudePlugin(this.home, skills) } : {}),
       cwd,
       resume: command.continueFrom?.agent === this.#agent ? command.continueFrom.session : null,

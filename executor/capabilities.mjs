@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os'
 import { delimiter, isAbsolute, join } from 'node:path'
 import { ADAPTER_VERSION, AGENTS } from './agents/index.mjs'
 import { described, skillsOf } from './skills.mjs'
+import { projectCodexAvailable } from './project-scope.mjs'
 import { readJson, writeJson } from './state.mjs'
 
 const PROBE_TIMEOUT_MS = 180000
@@ -77,6 +78,7 @@ export async function capability (home, id, options = {}) {
     skills: reason ? [] : described(await skillsOf(id, options)),
     fullAccess: fullAccessAllowed(home, id),
     agentRoles: true, workerSettings: true,
+    projectScope: id === 'codex' && projectCodexAvailable(),
     controls,
     checkedAt: current ? record.checkedAt : null,
     // Missing token counters limit an agent but do not make it unusable: usage then shows as unknown.

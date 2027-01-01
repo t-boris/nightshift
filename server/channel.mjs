@@ -46,8 +46,8 @@ async function dispatchOne (pool, deviceId, leaseSeconds) {
     const next = await continuation(db, task, task.clone_id)
     // A manager works in the folder its project has now, which follows a rename of the project.
     if (next.manager) {
-      const { rows: [project] } = await db.query('SELECT id, name FROM project WHERE id = $1', [next.manager.project])
-      if (project) next.manager = { ...next.manager, folder: folderOfProject(project) }
+      const { rows: [project] } = await db.query('SELECT id, name, settings FROM project WHERE id = $1', [next.manager.project])
+      if (project) next.manager = { ...next.manager, folder: folderOfProject(project), projectOnly: project.settings?.projectOnly === true }
       next.instruction = `${next.instruction}\n\n${MANAGER_REPLY_STYLE}`
     }
     // An assistant of a call works in a folder of the call, inside the folder of the call's project when it has one.

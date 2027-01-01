@@ -235,7 +235,7 @@ function managerForm (project, summary, overview) {
   if (preferred) computer.value = preferred.id
   const fill = () => {
     const device = online.find(d => d.id === computer.value)
-    const agents = readyAgents(device)
+    const agents = readyAgents(device).filter(a => !settings.projectOnly || a.projectScope)
     // What was chosen here comes first, then what the project is set to, then what the computer's own concierge uses.
     const own = device?.concierge_settings ?? {}
     agent.replaceChildren(...agents.map(a => el('option', { value: a.id }, ui.agentName(a.id))))
@@ -278,6 +278,7 @@ function managerForm (project, summary, overview) {
     el('p', { class: 'hint' }, `It works in the folder "${project.folder}" of that computer and uses the permissions allowed on that computer.`),
     profile.node, el('label', {}, 'Skills', skills),
     !online.length && el('p', { class: 'note' }, 'No computer of yours is online. Start the NightShift app on one.'),
+    online.length > 0 && settings.projectOnly && !agent.value && el('p', { class: 'note' }, 'Project-only access requires an updated macOS executor with Codex.'),
     el('div', { class: 'ws-fields' }, el('label', {}, 'Computer', computer), el('label', {}, 'Agent', agent), el('label', {}, 'Model', model), el('label', {}, 'Mode', mode)),
     el('div', { class: 'ws-row' }, el('label', { class: 'check' }, remember, ' Remember these for the project'), el('span', { class: 'grow' }),
       el('button', { class: 'ib go', title: 'Start the project manager', 'aria-label': 'Start the project manager', disabled: !ready }, icon('play', 16))))
@@ -525,16 +526,17 @@ function defaultsCard (project, overview) {
   const computers = overview.devices.filter(d => !d.revoked_at)
   // What is typed here and not saved yet comes first; then what the project has saved.
   const saved = edit.projectId === project.id
-    ? { deviceId: edit.deviceId, agent: edit.agent, model: edit.model, permission: edit.permission }
+    ? { deviceId: edit.deviceId, agent: edit.agent, model: edit.model, permission: edit.permission, projectOnly: edit.projectOnly }
     : project.settings ?? {}
   const computer = el('select', { 'aria-label': 'Computer' }, el('option', { value: '' }, 'The computer with most of the project'),
     computers.map(d => el('option', { value: d.id }, d.name)))
   const agent = el('select', { 'aria-label': 'Agent' })
   const model = el('select', { 'aria-label': 'Model' })
   const mode = el('select', { 'aria-label': 'Mode' }, MODES.map(([id, text]) => el('option', { value: id }, text)))
+  const projectOnly = el('input', { type: 'checkbox', checked: Boolean(saved.projectOnly ?? project.settings?.projectOnly) })
   computer.value = computers.some(d => d.id === saved.deviceId) ? saved.deviceId : ''
   mode.value = saved.permission ?? 'full'
-  const remember = () => Object.assign(edit, { projectId: project.id, deviceId: computer.value, agent: agent.value, model: model.value, permission: mode.value })
+  const remember = () => Object.assign(edit, { projectId: project.id, deviceId: computer.value, agent: agent.value, model: model.value, permission: mode.value, projectOnly: projectOnly.checked })
   // Options are built from the computer chosen; what was chosen before stays when it is still offered.
   const fill = (keep = agent.value, wanted = model.value) => {
     const pool = computer.value ? readyAgents(computers.find(d => d.id === computer.value)) : computers.flatMap(readyAgents)
@@ -550,15 +552,17 @@ function defaultsCard (project, overview) {
   agent.addEventListener('change', () => { model.value = ''; fill(); remember() })
   model.addEventListener('change', remember)
   mode.addEventListener('change', remember)
+  projectOnly.addEventListener('change', remember)
   fill(saved.agent ?? '', saved.model ?? '')
   const form = el('form', { class: 'ws-form' },
     el('div', { class: 'ws-fields' }, el('label', {}, 'Computer', computer), el('label', {}, 'Agent', agent), el('label', {}, 'Model', model), el('label', {}, 'Mode', mode)),
+    el('label', { class: 'check' }, projectOnly, ' Restrict the manager to this project folder (Codex on macOS)'),
     el('p', { class: 'hint' }, 'The project manager uses these preferences. Configure task and workflow defaults separately.'),
     el('div', { class: 'actions' }, el('button', {}, 'Save manager defaults')))
   form.addEventListener('submit', event => {
     event.preventDefault()
     act(async () => {
-      await patch(project.id, { settings: { deviceId: computer.value, agent: agent.value, model: model.value, permission: mode.value } })
+      await patch(project.id, { settings: { deviceId: computer.value, agent: agent.value, model: model.value, permission: mode.value, projectOnly: projectOnly.checked } })
       edit.projectId = null
     })
   })

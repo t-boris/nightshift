@@ -56,6 +56,10 @@ export function agentReason (device, agent, destinations, settings, role) {
  * launch, when its conversation continues (also with another agent), and again when the command is handed out.
  */
 export async function managerBlock (db, projectId, deviceId, agent, device) {
+  const { rows: [project] } = await db.query('SELECT settings FROM project WHERE id = $1 FOR SHARE', [projectId])
+  if (project?.settings?.projectOnly && (agent !== 'codex' || !device.agents?.find(a => a.id === agent)?.projectScope)) {
+    return `Project-only access on ${device.computer ?? device.name} needs an updated macOS executor with Codex`
+  }
   const { rows } = await db.query(
     'SELECT name, destinations FROM repository WHERE project_id = $1 AND device_id = $2 AND removed_at IS NULL ORDER BY name, id',
     [projectId, deviceId])

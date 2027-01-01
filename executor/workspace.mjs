@@ -2,7 +2,7 @@
 // (`<working folder>/<project>/<repository>`), is offered to the site, and new ones are cloned or created there.
 // Repositories permitted one by one outside it are left alone.
 import { execFile } from 'node:child_process'
-import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { isFolderName, isRepositoryAddress } from '../shared/address.mjs'
@@ -58,10 +58,29 @@ export function projectDirectory (home, folder) {
   if (!path) throw new Error('No working folder is set on this computer. Choose one in the NightShift app')
   if (!isFolderName(folder)) throw new Error('That folder name is not allowed')
   const directory = join(path, folder)
+  if (lstatSync(directory, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error('The project folder points to another folder. Choose a real folder inside the working folder')
   // A repository that happens to be named like the project is not its folder.
   if (existsSync(join(directory, '.git'))) throw new Error(`${folder} is a repository itself, so it cannot be the folder of a project`)
   mkdirSync(directory, { recursive: true })
   return directory
+}
+
+/** Readiness evidence comes from the manager’s own folder, without following links or running project code. */
+export function projectReadiness (directory) {
+  const repositories = folders(directory).flatMap(entry => {
+    const path = join(directory, entry.name)
+    const files = readdirSync(path, { withFileTypes: true })
+    if (!files.some(file => file.name === '.git' && (file.isDirectory() || file.isFile()))) return []
+    const names = files.filter(file => file.isFile()).map(file => file.name)
+    const docs = names.some(name => /^readme(?:\.|$)/i.test(name))
+    const build = names.filter(name => /^(package\.json|Makefile|pyproject\.toml|Cargo\.toml|go\.mod|Package\.swift|pom\.xml|build\.gradle(?:\.kts)?)$/.test(name))
+    const github = files.some(file => file.name === '.github' && file.isDirectory())
+    const actions = github && lstatSync(join(path, '.github', 'workflows'), { throwIfNoEntry: false })?.isDirectory()
+    return [`${entry.name}: ${docs ? 'README found' : 'README missing'}, ${build.join(', ') || 'no usual build file found'}, ${actions ? 'GitHub Actions files found' : 'no GitHub Actions folder found'}`]
+  })
+  return ['### Project readiness', '', `- Working folder: ${directory}`, ...(repositories.length ? repositories.slice(0, 8).map(info => `- ${info}`)
+    : ['- No Git repository in this folder. Add one in the project’s Repositories settings.']),
+  ...(repositories.length > 8 ? [`- ${repositories.length - 8} more repositories`] : []), '- Local tests and CI were not run.'].join('\n')
 }
 
 /** Bring the permitted repositories in line with the folder. Returns those that are no longer there. */

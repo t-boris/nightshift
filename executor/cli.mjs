@@ -24,7 +24,8 @@ import { measure } from './stats.mjs'
 import { featureAvailable, unavailableWords } from './system.mjs'
 import { appDirectory, commitOf, installedDirectory, installService, lingerNote, lingering, removeService, restartService, serviceInstalled, servicePlan, serviceRunning, siteVersion, update } from './install.mjs'
 import { acquireLock, ensureHome, readJson, runningPid, writeJson } from './state.mjs'
-import { destinationsOf, exclude, reconcile, setWorkspace, workspaceOf } from './workspace.mjs'
+import { destinationsOf, exclude, projectDirectory, reconcile, setWorkspace, workspaceOf } from './workspace.mjs'
+import { projectCodexLaunch } from './project-scope.mjs'
 
 const USAGE = `Usage: npm run executor -- <command>
 
@@ -37,6 +38,7 @@ const USAGE = `Usage: npm run executor -- <command>
   repo ci <path> <check,...> | off            Require these CI checks before a merge, read with your gh sign-in
       [--repo owner/name] [--allow-rerun]     The repository on GitHub, and leave to start failed runs again
   workspace set <folder> | off | show         The working folder: every Git repository in it is offered
+  manager login <project-folder>             Sign in to Codex for this isolated project on macOS
   concierge on | off | status                 Allow or forbid the agent that looks after this computer
   concierge full-access <agent> on | off      Full access is on everywhere; turn it off to make an agent ask here
   concierge settings [json]                   Show or change the concierge's agent, models, modes and rules
@@ -544,6 +546,17 @@ const commands = {
     }
     if (action !== 'list') throw new Error(USAGE)
     console.log(JSON.stringify(runningPid(home) ? readJson(files.status, {}).running ?? [] : []))
+  },
+
+  async manager ([action, folder]) {
+    if (action !== 'login' || !folder) throw new Error('Use nightshift manager login <project-folder>')
+    const cwd = projectDirectory(home, folder)
+    const scope = projectCodexLaunch(cwd, { readOnly: true })
+    await new Promise((resolve, reject) => {
+      const child = spawn(scope.binary, [...scope.prefix, 'login', '--device-auth'], { cwd, env: scope.env, stdio: 'inherit' })
+      child.on('error', reject)
+      child.on('exit', code => code === 0 ? resolve() : reject(new Error('The isolated Codex sign-in did not finish')))
+    })
   },
 
   async workspace ([action, path]) {

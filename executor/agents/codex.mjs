@@ -31,7 +31,7 @@ function permissionFromCodex (approvalPolicy, sandbox) {
   return null
 }
 
-export function createSession ({ cwd, resume, systemPrompt, model: chosen, permission = 'ask', skills = [], billingMethod, hooks }) {
+export function createSession ({ cwd, resume, systemPrompt, model: chosen, permission = 'ask', skills = [], billingMethod, scope, hooks }) {
   let codex
   let threadId
   let turnId
@@ -141,6 +141,7 @@ export function createSession ({ cwd, resume, systemPrompt, model: chosen, permi
       const completed = new Promise(resolve => { resolveTurn = resolve })
       codex = new CodexAppServer({
         cwd,
+        scope,
         args: billingMethod === 'plan' ? ['-c', 'model_provider="openai"'] : [],
         env: billingMethod === 'plan' ? Object.fromEntries(Object.entries(process.env).filter(([name]) =>
           !['OPENAI_API_KEY', 'OPENAI_BASE_URL', 'CODEX_API_KEY'].includes(name))) : process.env,
@@ -149,6 +150,9 @@ export function createSession ({ cwd, resume, systemPrompt, model: chosen, permi
         onExit: reason => settle({ status: 'interrupted', reason })
       })
       await codex.initialize()
+      if (scope && !(await codex.request('account/read', { refreshToken: false })).account) {
+        return { status: 'failed', reason: 'The isolated Codex workspace has no sign-in. On this Mac, run nightshift manager login with the project folder name.' }
+      }
       if (billingMethod === 'plan' || billingMethod === 'api') {
         const { account } = await codex.request('account/read', { refreshToken: false })
         const expected = billingMethod === 'plan' ? 'chatgpt' : 'apiKey'

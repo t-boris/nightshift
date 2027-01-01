@@ -100,17 +100,30 @@ export async function change (pool, accountId, id, input) {
   if (input?.color !== undefined && !COLORS.includes(input.color)) throw new HttpError(400, 'Unknown colour')
   const settings = input?.settings === undefined ? null : await settingsOf(pool, accountId, id, input.settings)
   const worker = input?.settings?.worker === undefined ? null : workerSettings(input.settings.worker, { project: true })
-  const manager = worker && Object.keys(input.settings).every(key => key === 'worker') ? null : settings
+  const projectOnly = input?.settings?.projectOnly ?? null
+  if (projectOnly !== null && typeof projectOnly !== 'boolean') throw new HttpError(400, 'Project-only access must be on or off')
+  const manager = Object.keys(input.settings ?? {}).every(key => key === 'worker' || key === 'projectOnly') ? null : settings
   // The history keeps what was set, as it was kept.
-  const detail = Object.fromEntries(Object.entries({ name, color: input?.color ?? null, settings: worker ? { ...settings, worker } : settings }).filter(([, value]) => value !== null))
+  const detail = Object.fromEntries(Object.entries({ name, color: input?.color ?? null, settings: worker || projectOnly !== null
+    ? { ...settings, ...(worker && { worker }), ...(projectOnly !== null && { projectOnly }) } : settings }).filter(([, value]) => value !== null))
   return transaction(pool, async db => {
+    if (projectOnly === true) {
+      const { rows: [project] } = await db.query('SELECT settings FROM project WHERE id = $1 AND account_id = $2 FOR UPDATE', [id, accountId])
+      if (project && !project.settings?.projectOnly) {
+        const { rowCount: active } = await db.query(`SELECT 1 FROM task WHERE account_id = $1 AND data->'manager'->>'project' = $2
+          AND status IN ('assigned','running','cancelling') LIMIT 1`, [accountId, id])
+        if (active) throw new HttpError(409, 'Stop the active project manager before restricting its folder')
+      }
+    }
     const done = await db.query(
       `UPDATE project SET name = coalesce($3, name), color = coalesce($4, color),
          settings = coalesce($5::jsonb, settings - 'worker') ||
            CASE WHEN $6::jsonb IS NOT NULL THEN jsonb_build_object('worker', $6::jsonb)
-                WHEN settings ? 'worker' THEN jsonb_build_object('worker', settings->'worker') ELSE '{}' END
+                WHEN settings ? 'worker' THEN jsonb_build_object('worker', settings->'worker') ELSE '{}' END ||
+           CASE WHEN $7::boolean IS NOT NULL THEN jsonb_build_object('projectOnly', $7::boolean)
+                WHEN settings ? 'projectOnly' THEN jsonb_build_object('projectOnly', settings->'projectOnly') ELSE '{}' END
        WHERE id = $1 AND account_id = $2`,
-      [id, accountId, name, input?.color ?? null, manager, worker])
+      [id, accountId, name, input?.color ?? null, manager, worker, projectOnly])
     if (!done.rowCount) throw new HttpError(404, 'Unknown project')
     await record(db, { owner: accountId, by: person(accountId), subject: 'project', id, action: 'change', detail })
     return { id }

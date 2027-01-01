@@ -782,6 +782,33 @@ function card (computer, task) {
 
 
 /** The terminal of the chosen agent, with the field to speak to it. */
+const PROMPT_ACTIONS = {
+  manager: [
+    ['Check project', 'Check this project’s local readiness. Inspect the repositories, setup instructions, and configured tests and CI within the project folder. Say what is ready, what is missing, and what needs a decision. Keep it brief.'],
+    ['Find blockers', 'List the current blockers for this project. For each one, give its impact and the next decision or action.']
+  ],
+  concierge: [['Check computer', 'Check whether this computer is ready for NightShift work. Report only a short summary and anything that needs attention.']],
+  call: [['Summarize call', 'Summarize the decisions, open questions, and agreed follow-up actions from this call.']],
+  coder: [['Review changes', 'Summarize your changes and check them for regressions. List the checks you ran and any outstanding issues.']],
+  tester: [['Check criteria', 'Check each acceptance criterion and report the evidence, failures, and anything you could not verify.']],
+  reviewer: [['Find risks', 'Review the change for correctness and regressions. Give the most important findings first with file references.']],
+  supervisor: [['Check progress', 'Compare the current work with the goal. Report what is done, what is blocked, and the next decision.']],
+  'staff engineer': [['Compare options', 'Compare the practical implementation options and their trade-offs. Recommend the simplest option that meets the goal.']],
+  'ui designer': [['Review interface', 'Review this interface for confusing interactions, accessibility, and behavior on narrow screens. Report the most important findings.']],
+  worker: [['Summarize progress', 'Give a short update on what is complete, what you verified, and what remains blocked.']]
+}
+
+function promptActions (task, input) {
+  const role = task.manager_project ? 'manager' : task.call_title ? 'call' : task.mode === 'concierge' ? 'concierge' : task.role?.name?.toLowerCase()
+  const actions = Object.hasOwn(PROMPT_ACTIONS, role) ? PROMPT_ACTIONS[role] : PROMPT_ACTIONS.worker
+  return ui.el('div', { class: 'prompt-actions', 'aria-label': 'Suggested prompts' }, actions.map(([label, prompt]) =>
+    ui.el('button', { type: 'button', class: 'plain', onclick: () => {
+      const existing = input.value.trim()
+      if (!existing.endsWith(prompt)) input.value = existing ? `${existing}\n\n${prompt}` : prompt
+      input.focus()
+    } }, label)))
+}
+
 function composer (computer, task) {
   const { el, act } = ui
   const send = sender(computer, task)
@@ -790,7 +817,7 @@ function composer (computer, task) {
     rows: 3, maxlength: 20000, required: true, 'data-keep': `talk.${task.id}`, 'aria-label': 'Message',
     placeholder: task.status === 'running' ? 'Tell it something while it works' : 'Ask for the next thing'
   })
-  const form = el('form', { class: 'composer' }, input,
+  const form = el('form', { class: 'composer' }, promptActions(task, input), input,
     el('div', { class: 'actions' }, submit('send', 'Send'), voice.microphone(computer, `talk.${task.id}`),
       ACTIVE.includes(task.status) && tool('square', 'Stop', () => act(() => stop(task)), 'stop')))
   form.addEventListener('submit', event => {

@@ -60,7 +60,7 @@ function choices (input) {
  */
 export async function talk (pool, accountId, deviceId, requestKey, input) {
   const manager = input?.manager
-  // A manager starts with nothing to do: the requests of its workers are its work.
+  // The first turn checks the project before the manager waits for its workers.
   const text = manager && !input?.text ? MANAGER_START : words(input?.text)
   const chosen = choices(input)
   if (manager && !input?.fresh) throw new HttpError(400, 'A manager is launched, not continued from here: name the conversation to continue')
@@ -154,7 +154,10 @@ async function callLaunch (db, accountId, input) {
   return { id: call.id, title: call.title, ...(call.project_id ? { project: call.project_id } : {}) }
 }
 
-const MANAGER_START = 'You are now the manager of this project. Wait for requests from its workers.'
+export const MANAGER_START = 'You are now the manager of this project. Check readiness using only this project folder. ' +
+  'Review the local repositories, setup instructions, tests and CI configuration that are present. ' +
+  'If the repository is missing, report that without looking elsewhere. Report what is ready and what is blocked. ' +
+  'Ask the owner before installing anything or changing settings. Then wait for requests from the project’s workers.'
 
 /** The project a manager is launched for: the owner's own, without a manager already, and the folder it works in. */
 async function managerLaunch (db, accountId, requestKey, input, { desk, agent }) {

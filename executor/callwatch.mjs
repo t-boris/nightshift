@@ -19,7 +19,7 @@ const CALL_APPS = [
   ['org.mozilla.firefox', 'Firefox', ''], ['com.microsoft.edgemac', 'Edge', ''], ['com.brave.Browser', 'Brave', '']
 ]
 /** What is never a call: NightShift itself, and tools that hold the microphone for a moment to type what is said. */
-const IGNORED = /nightshift|^capture$|wispr|superwhisper|dictation|siri|corespeech|speechrecognition/i
+const IGNORED = /nightshift|markview|^capture$|com\.openai\.(?:chat|codex)|\bchatgpt\b|\bcodex\b|wispr|superwhisper|dictation|siri|corespeech|speechrecognition/i
 /** What the owner added with `record watch ignore <name>`: part of a program's name or bundle identifier. */
 const ignoredBy = (list, p) => list.some(word => `${p.name ?? ''} ${p.bundle ?? ''}`.toLowerCase().includes(String(word).toLowerCase()))
 
@@ -159,13 +159,6 @@ export class CallWatcher {
     else rmSync(stateFile(this.home), { force: true })
   }
 
-  /** A note on the computer itself, for a call that was just noticed. The menu bar changes too: this is the surer sign. */
-  #tell (apps) {
-    if (process.platform !== 'darwin' || process.env.NIGHTSHIFT_NO_LOCAL_NOTICE) return
-    const text = `${apps.join(', ')} uses the microphone. Open the NightShift menu to record it or not.`.replaceAll('"', '')
-    execFile('osascript', ['-e', `display notification "${text}" with title "A call is on" sound name "Glass"`], () => {})
-  }
-
   /** One look at the microphone: ask about a call, start what the owner agreed to, stop what has ended. */
   async tick () {
     if (this.#busy) return
@@ -198,7 +191,6 @@ export class CallWatcher {
             if (made.state === 'asking') {
               this.#question = { id: made.id, apps, since: new Date().toISOString() }
               this.log(`A call was noticed (${apps.join(', ')}). The owner is asked on the site and in the menu`)
-              if (!made.existing) this.#tell(apps)
             }
           }
         }

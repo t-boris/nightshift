@@ -40,7 +40,7 @@ export async function reportAgents (pool, deviceId, input) {
     checkedAt: short(a.checkedAt, 40),
     models: Array.isArray(a.models) ? a.models.slice(0, 40).map(m => short(m, 80)).filter(Boolean) : [],
     fullAccess: a.fullAccess === true,
-    agentRoles: a.agentRoles === true, workerSettings: a.workerSettings === true,
+    agentRoles: a.agentRoles === true, workerSettings: a.workerSettings === true, projectScope: a.projectScope === true,
     // What can be given to an agent at launch: a name, what it is for and where it comes from.
     skills: Array.isArray(a.skills)
       ? a.skills.slice(0, 100).filter(s => /^[\w:.-]{1,80}$/.test(s?.name))
