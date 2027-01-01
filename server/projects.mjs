@@ -103,7 +103,8 @@ export async function change (pool, accountId, id, input) {
   const worker = input?.settings?.worker === undefined ? null : workerSettings(input.settings.worker, { project: true })
   const projectOnly = input?.settings?.projectOnly ?? null
   if (projectOnly !== null && typeof projectOnly !== 'boolean') throw new HttpError(400, 'Project-only access must be on or off')
-  const manager = Object.keys(input.settings ?? {}).every(key => key === 'worker' || key === 'projectOnly') ? null : settings
+  const settingKeys = Object.keys(input.settings ?? {})
+  const manager = settingKeys.length && settingKeys.every(key => key === 'worker' || key === 'projectOnly') ? null : settings
   // The history keeps what was set, as it was kept.
   const detail = Object.fromEntries(Object.entries({ name, color: input?.color ?? null, settings: worker || projectOnly !== null
     ? { ...settings, ...(worker && { worker }), ...(projectOnly !== null && { projectOnly }) } : settings }).filter(([, value]) => value !== null))

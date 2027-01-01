@@ -265,7 +265,7 @@ test('a deleted call leaves every list and loses its words, and a work item made
   const left = (await pool.query('SELECT body, citations FROM candidate WHERE discovery_id = $1', [id])).rows
   assert.deepEqual(left.map(c => [c.body, c.citations]), [['A refund needs a receipt', []]])
   const { originOf } = await import('../server/discovery.mjs')
-  assert.deepEqual((await originOf(pool, 'item_delete_call')).map(o => [o.body, o.space]), [['A refund needs a receipt', 'Call to delete']])
+  assert.deepEqual((await originOf(pool, 'item_delete_call', account.id)).map(o => [o.body, o.space]), [['A refund needs a receipt', 'Call to delete']])
   assert.equal((await pool.query('SELECT count(*)::int AS n FROM source WHERE discovery_id = $1 AND revoked_at IS NULL', [id])).rows[0].n, 0)
 })
 

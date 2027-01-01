@@ -2,7 +2,7 @@
 // (`<working folder>/<project>/<repository>`), is offered to the site, and new ones are cloned or created there.
 // Repositories permitted one by one outside it are left alone.
 import { execFile } from 'node:child_process'
-import { existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { githubCloneAddress, isFolderName, isRepositoryAddress } from '../shared/address.mjs'
@@ -54,15 +54,18 @@ function folders (path) {
 
 /** The folder a project's manager works in: the folder of the project in the working folder, created when needed. */
 export function projectDirectory (home, folder) {
-  const { path } = workspaceOf(home)
+  return ensureProjectDirectory(workspaceOf(home).path, folder).directory
+}
+
+function ensureProjectDirectory (path, folder) {
   if (!path) throw new Error('No working folder is set on this computer. Choose one in the NightShift app')
   if (!isFolderName(folder)) throw new Error('That folder name is not allowed')
   const directory = join(path, folder)
   if (lstatSync(directory, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error('The project folder points to another folder. Choose a real folder inside the working folder')
   // A repository that happens to be named like the project is not its folder.
   if (existsSync(join(directory, '.git'))) throw new Error(`${folder} is a repository itself, so it cannot be the folder of a project`)
-  mkdirSync(directory, { recursive: true })
-  return directory
+  const created = Boolean(mkdirSync(directory, { recursive: true }))
+  return { directory, created }
 }
 
 /** Readiness evidence comes from the manager’s own folder, without following links or running project code. */
@@ -145,13 +148,13 @@ export async function addToWorkspace (home, { kind, url, name, folder }, github 
   const { path: workspace } = workspaceOf(home)
   if (!workspace) throw new Error('No working folder is set on this computer. Choose one in the NightShift app')
   if (!isFolderName(name) || (folder !== undefined && !isFolderName(folder))) throw new Error('That folder name is not allowed')
-  // A project's repositories live together in the folder of the project.
-  const parent = folder ? projectDirectory(home, folder) : workspace
-  const target = join(parent, name)
-  if (dirname(target) !== parent || dirname(parent) !== workspace && parent !== workspace) throw new Error('That folder name is not allowed')
   if (kind === 'clone' && !isRepositoryAddress(url)) throw new Error('That is not an https or ssh Git address')
   const gitHubUrl = github && githubCloneAddress(url)
   if (github && (!gitHubUrl || gitHubUrl !== github.url)) throw new Error('GitHub did not authorize this repository address.')
+  // A project's repositories live together in the folder of the project.
+  const { directory: parent, created } = folder ? ensureProjectDirectory(workspace, folder) : { directory: workspace }
+  const target = join(parent, name)
+  if (dirname(target) !== parent || dirname(parent) !== workspace && parent !== workspace) throw new Error('That folder name is not allowed')
 
   const existing = lstatSync(target, { throwIfNoEntry: false })
   if (existing) {
@@ -175,6 +178,10 @@ export async function addToWorkspace (home, { kind, url, name, folder }, github 
     } catch (error) {
       // The folder did not exist before, so what is there now is only the unfinished attempt.
       rmSync(target, { recursive: true, force: true })
+      if (created) {
+        // Only remove the directory we created, and only if nothing else was added there.
+        try { rmdirSync(parent) } catch {}
+      }
       if (madeParent) rmSync(parent, { recursive: true, force: true })
       throw new Error((error.stderr || error.message).trim().split('\n').slice(-3).join(' '))
     }
