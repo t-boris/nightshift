@@ -311,8 +311,8 @@ function renderBreadcrumbs (page) {
   draw('breadcrumbs', [trail, from], () => $('breadcrumbs').replaceChildren(
     el('ol', {}, trail.map(({ name, href }, index) => el('li', {}, index > 0 && icon('chevron-right', 12),
       index === trail.length - 1 ? el('span', { 'aria-current': 'page', title: name }, name) : el('a', { href, title: name }, name)))),
-    from && el('a', { class: 'breadcrumb-return', href: from.href, title: `Return to ${from.label}` },
-      icon('chevron-left', 14), el('span', {}, `Back to ${from.label}`))))
+    ...[from && el('a', { class: 'breadcrumb-return', href: from.href, title: `Return to ${from.label}` },
+      icon('chevron-left', 14), el('span', {}, `Back to ${from.label}`))].filter(Boolean)))
 }
 
 function renderTabs () {

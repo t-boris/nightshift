@@ -88,7 +88,9 @@ test('a failed manager stays visible on the project with its full error and a li
     await win.waitFor("return !!document.querySelector('.ws-manager .failure')", 'the failed manager remains visible')
     assert.equal(await win.eval("return document.querySelector('.ws-manager .failure').textContent"), task.status_reason)
     await win.eval("[...document.querySelectorAll('.ws-manager button')].find(b => b.textContent.trim() === 'Open log').click()")
-    await win.waitFor(`return location.hash === '#/computers/${deviceId}/${task.id}' && document.querySelector('#computer-talk .terminal')?.textContent.includes('is a repository itself')`, 'the log opens on the failed run')
+    await win.waitFor(`return location.hash === '#/computers/${deviceId}/${task.id}/from-project/${project}/overview'
+       && document.querySelector('#computer-talk .terminal')?.textContent.includes('is a repository itself')`, 'the log opens on the failed run')
+    assert.equal(await win.eval("return document.querySelector('.breadcrumb-return').getAttribute('href')"), `#/projects/${project}/overview`)
   } finally {
     await browser.close()
   }
