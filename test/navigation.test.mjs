@@ -513,7 +513,7 @@ test('F33 Z7 & Z8: sw.js handles question, gate and call notifications, focuses 
   const origin = service.url
   const swSource = await (await fetch(service.url + '/sw.js')).text()
   const runSw = async (payload, openClients) => {
-    const handlers = {}, opened = [], shown = [], focused = []
+    const handlers = {}, opened = [], shown = [], focused = [], closed = [], timers = []
     const self = {
       location: { origin },
       addEventListener: (name, cb) => { handlers[name] = cb },
@@ -521,16 +521,21 @@ test('F33 Z7 & Z8: sw.js handles question, gate and call notifications, focuses 
         openWindow: async url => { opened.push(url); return null },
         matchAll: async () => openClients.map(u => ({ url: u, focus: async () => { focused.push(u) } }))
       },
-      registration: { showNotification: async (title, options) => shown.push({ title, options }) }
+      registration: {
+        showNotification: async (title, options) => shown.push({ title, options }),
+        getNotifications: async ({ tag }) => shown.filter(n => n.options.tag === tag).map(n => ({
+          data: n.options.data, close: () => closed.push(tag)
+        }))
+      }
     }
-    runInNewContext(swSource, { self, URL, fetch: async () => Response.json(payload) })
+    runInNewContext(swSource, { self, URL, fetch: async () => Response.json(payload), setTimeout: (fn, ms) => { timers.push(ms); fn() } })
     const fire = async (name, notif) => {
       let pending
       handlers[name]({ waitUntil: p => { pending = p }, notification: notif ? { ...notif, close () {} } : undefined })
       await pending
     }
     await fire('push')
-    return { shown, opened, focused, click: notif => fire('notificationclick', notif) }
+    return { shown, opened, focused, closed, timers, click: notif => fire('notificationclick', notif) }
   }
 
   // Real pending question, gate, and call notice from server.
@@ -562,6 +567,8 @@ test('F33 Z7 & Z8: sw.js handles question, gate and call notifications, focuses 
     assert.ok(byAddr(taskAddr), 'question notification carries address')
     assert.ok(byAddr(gateAddr), 'gate notification carries address')
     assert.ok(byAddr(callAddr), 'call notice notification carries address')
+    assert.deepEqual(swDiff.closed, [cn.id], 'only the call notification is removed automatically')
+    assert.ok(swDiff.timers[0] > 0 && swDiff.timers[0] <= 30000, 'the call notification waits no more than 30 seconds')
 
     await swDiff.click(byAddr(taskAddr).options)
     await swDiff.click(byAddr(gateAddr).options)

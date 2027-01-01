@@ -363,7 +363,7 @@ export async function createApp ({
       json(response, 201, await projects.create(pool, account, body))),
     route('PATCH', '/api/projects/:project', {
       json: true, body: { 'settings.deviceId': 'device', 'settings.roleId': 'role' },
-      fields: ['name', 'color', 'settings.agent', 'settings.model', 'settings.permission', 'settings.skills', 'settings.worker.model', 'settings.worker.permission', 'settings.worker.skills', 'settings.worker.agents']
+      fields: ['name', 'color', 'settings.agent', 'settings.model', 'settings.permission', 'settings.skills', 'settings.projectOnly', 'settings.worker.model', 'settings.worker.permission', 'settings.worker.skills', 'settings.worker.agents']
     }, async ({ response, account, params, body }) =>
       json(response, 200, await projects.change(pool, account, params.project, body))),
     route('PATCH', '/api/projects/:project/output-policy', { json: true, fields: ['days', 'secretFiles'] }, async ({ response, account, params, body }) =>

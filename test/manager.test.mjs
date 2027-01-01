@@ -103,10 +103,10 @@ test('the manager chat renders Markdown and makes command output expandable', as
   const browser = createBrowser({ baseUrl: service.url })
   try {
     const win = await browser.openWindow({ url: `/#/computers/${deviceId}/${task.id}`, cookie: service.cookie })
-    await win.waitFor("return !!document.querySelector('.chat-transcript .message h2')", 'the formatted response')
+    await win.waitFor("return !!document.querySelector('.chat-transcript .message strong')", 'the formatted response')
     await win.eval("[...document.querySelectorAll('.prompt-actions button')].find(b => b.textContent === 'Check project').click()")
     assert.match(await win.eval("return document.querySelector('.composer textarea').value"), /Check this project’s local readiness/)
-    const view = await win.eval(`const msg = document.querySelector('.chat-transcript .message');
+    const view = await win.eval(`const msg = [...document.querySelectorAll('.chat-transcript .message')].find(node => node.querySelector('strong'));
       const activity = document.querySelector('.chat-activity');
       return { title: msg.querySelector('h2')?.textContent, strong: msg.querySelector('strong')?.textContent,
         items: msg.querySelectorAll('li').length, code: msg.querySelector('code')?.textContent,
