@@ -186,29 +186,34 @@ function taskList (summary, overview, limit = 6) {
 // The project manager --------------------------------------------------------------------------------------------
 
 /** The live manager of the project, with what can be done to it, or the way to start one. */
-function managerCard (project, summary, overview) {
+function managerCard (summary, overview) {
   const { el, act } = ui
-  const { manager } = summary
+  const manager = summary.manager ?? summary.failedManager
+  const failed = Boolean(summary.failedManager)
+  const start = () => { state.manager = true; render() }
   if (!manager) {
     return el('section', { class: 'ws-card ws-manager none' }, icon('bot', 22),
       el('div', { class: 'who' }, el('b', {}, 'No project manager'),
         el('p', {}, "A manager answers the questions and plain requests of this project's agents, and passes on what it cannot decide.")),
-      el('button', { class: 'plain', onclick: () => { state.manager = true; render() } }, icon('play', 13), ' Start one'))
+      el('button', { class: 'plain', onclick: start }, icon('play', 13), ' Start one'))
   }
   const computer = overview.devices.find(d => d.id === manager.device_id)
   const live = ['assigned', 'running', 'waiting'].includes(manager.status)
   const last = (manager.tail ?? []).at(-1)
   return el('section', { class: 'ws-card ws-manager' }, icon('bot', 22),
     el('div', { class: 'who' },
-      el('div', {}, el('b', {}, 'Project manager'), ' ', chip(projects.managerState(manager), manager.status === 'running' ? 'run' : 'ok')),
+      el('div', {}, el('b', {}, 'Project manager'), ' ', chip(projects.managerState(manager), failed ? 'bad' : manager.status === 'running' ? 'run' : 'ok')),
       el('p', {}, `${ui.agentName(manager.agent)} on ${computer?.name ?? 'a computer'} · ${manager.works_as ?? 'ask'}${manager.role ? ` · ${manager.role.name}, v${manager.role.version}` : ''}${manager.started_at ? ` · started ${agoOf(manager.started_at)}` : ''}`),
-      last && el('p', { class: 'last' }, last.replace(/\s+/g, ' ').slice(0, 200))),
-    el('button', { class: 'ib', title: 'Open it on the computer', 'aria-label': 'Open it on the computer', onclick: () => ui.openComputer(manager.device_id, manager.id) }, icon('maximize-2', 15)),
-    el('button', { class: 'ib stop', title: 'Stop the project manager', 'aria-label': 'Stop the project manager',
-      // A working manager is stopped; an idle one is taken off the list.
-      onclick: () => act(() => live
-        ? ui.api(`/api/tasks/${manager.id}/cancel`, { method: 'POST' })
-        : ui.api(`/api/computers/${manager.device_id}/agents/${manager.id}`, { method: 'DELETE' })) }, icon('square', 14)))
+      failed && manager.status_reason && el('p', { class: 'failure' }, manager.status_reason),
+      last && el('p', { class: 'last' }, last.replace(/\s+/g, ' ').slice(0, 200)),
+      el('div', { class: 'ws-row wrap' },
+        el('button', { class: 'plain', onclick: () => ui.openComputer(manager.device_id, manager.id) }, icon('maximize-2', 14), ' Open log'),
+        failed ? el('button', { class: 'plain', onclick: start }, icon('play', 13), ' Start again')
+          : el('button', { class: 'ib stop', title: 'Stop the project manager', 'aria-label': 'Stop the project manager',
+            // A working manager is stopped; an idle one is taken off the list.
+            onclick: () => act(() => live
+              ? ui.api(`/api/tasks/${manager.id}/cancel`, { method: 'POST' })
+              : ui.api(`/api/computers/${manager.device_id}/agents/${manager.id}`, { method: 'DELETE' })) }, icon('square', 14)))))
 }
 
 /** The agents of a computer that are ready, with the models each offers. */
@@ -348,7 +353,7 @@ function overviewPage (project, summary, overview, { sharedTasks }) {
   return [
     state.manager && !summary.manager && managerForm(project, summary, overview),
     tiles(project, summary, overview),
-    managerCard(project, summary, overview),
+    managerCard(summary, overview),
     sharedTaskCard(sharedTasks),
     el('div', { class: 'ws-cols' },
       el('section', { class: 'ws-card' }, el('h3', {}, 'Agents and tasks', el('span', { class: 'grow' }),
@@ -416,7 +421,7 @@ function agentsPage (project, summary, overview) {
   const finished = overview.tasks.filter(t => !running.has(t.id) && ['succeeded', 'failed', 'cancelled', 'interrupted'].includes(t.status)).slice(0, 8)
   return [
     state.manager && !summary.manager && managerForm(project, summary, overview),
-    managerCard(project, summary, overview),
+    managerCard(summary, overview),
     el('section', {}, el('h2', {}, 'Working now'),
       ...(summary.active.length ? summary.active.map(ui.activityCard) : [el('p', { class: 'hint' }, 'No agent of this project is working.')])),
     finished.length > 0 && el('section', {}, el('h2', {}, 'Finished lately'),
@@ -704,9 +709,11 @@ export async function render () {
   // While a form is open the page is not redrawn for the output lines of working agents, so a menu stays open.
   const quiet = state.manager
   const lively = quiet ? summary.active.map(a => [a.id, a.status, a.approvals.map(p => p.id)]) : summary.active
+  const manager = summary.manager ?? summary.failedManager
+  const managerDisplay = quiet ? [manager?.id, manager?.status, manager?.status_reason] : manager
   const shape = {
-    overview: [lively, quiet ? summary.manager?.status : summary.manager, overview.tasks.slice(0, 8).map(t => [t.id, t.status, t.pending_approvals]), summary.repositories, summary.projectRepositories, spend.get(project.id)],
-    agents: [lively, quiet ? summary.manager?.status : summary.manager, overview.tasks.slice(0, 12).map(t => [t.id, t.status])],
+    overview: [lively, managerDisplay, overview.tasks.slice(0, 8).map(t => [t.id, t.status, t.pending_approvals]), summary.repositories, summary.projectRepositories, spend.get(project.id)],
+    agents: [lively, managerDisplay, overview.tasks.slice(0, 12).map(t => [t.id, t.status])],
     settings: [state.section, project.settings, overview.devices.map(d => [d.id, d.name, d.online, d.revoked_at, d.labels, (d.agents ?? []).map(a => [a.id, a.available, a.models, a.fullAccess, a.skillNames, a.workerSettings])]),
       summary.repositories, summary.projectRepositories, overview.everything.filter(r => !r.project_id).map(r => r.id), overview.requests, summary.manager?.device_id,
       budgets.list.filter(b => b.scope === 'project_total').map(b => [b.id, b.scope_key, b.amount, b.per_step, b.buckets.map(x => [x.bucket, x.used, x.held])]),
