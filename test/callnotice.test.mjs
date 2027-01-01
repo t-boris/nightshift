@@ -184,6 +184,7 @@ test('a no at the computer records nothing, and a program the owner ignores is n
   await executor.cli('record', 'watch', 'ignore', '--clear')
   const [asked] = await until(async () => { const f = await asking(); return f.length === 1 && f }, 'the question about the program that is no longer ignored')
   assert.deepEqual(asked.apps, ['Loom'])
+  await until(async () => (await status()).call?.asking?.id === asked.id, 'the computer can answer the question')
   assert.match((await executor.cli('record', 'answer', 'decline')).output, /Not recording/)
   assert.equal((await service.app.pool.query('SELECT state FROM call_notice WHERE id = $1', [asked.id])).rows[0].state, 'declined')
   await until(async () => !(await status()).call?.asking, 'the menu stops asking after a no')

@@ -6,6 +6,7 @@
 // Without DATABASE_URL the local Compose database is used. With it, the database at that address.
 import { spawnSync } from 'node:child_process'
 import { closeSync, openSync, statSync } from 'node:fs'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createPool, loadMigrations, migrate } from '../server/db.mjs'
 import { reconcile } from '../server/recovery.mjs'
@@ -16,6 +17,18 @@ const url = process.env.DATABASE_URL
 
 /** Run a PostgreSQL 18 tool: next to the Compose database, or in a container of its own for any other. */
 function postgres (tool, args, stdio) {
+  const tools = process.env.NIGHTSHIFT_POSTGRES_TOOLS
+  if (url && tools) {
+    const target = new URL(url)
+    const password = target.searchParams.get('password') ?? decodeURIComponent(target.password)
+    target.password = ''
+    target.searchParams.delete('password')
+    const native = spawnSync(join(tools, tool), [...args.split(' '), '--dbname', target.href], {
+      stdio, env: { ...process.env, ...(password && { PGPASSWORD: password }) }
+    })
+    if (native.error || native.status !== 0) throw new Error(`${tool} failed${native.error?.code ? ` (${native.error.code})` : ''}`)
+    return
+  }
   const result = url
     ? spawnSync('docker', ['run', '--rm', '-i', '--add-host=host.docker.internal:host-gateway', '-e', 'TARGET',
       'postgres:18-alpine', 'sh', '-c', `exec ${tool} ${args} --dbname="$TARGET"`],
