@@ -42,8 +42,21 @@ label.check { display: inline-flex; width: auto; margin: 0; gap: 2px; }
 .terminal .who { color: #777; }
 
 /* Working now is a control centre: wider than the settings pages, with the terminal taking all of it when opened. */
+#shell main:has([data-page="live"]:not([hidden])) { background: var(--bg); }
 .page.wide { max-width: none; }
 #live-centre .tiles { margin-bottom: 12px; }
+#live-tiles .tile { min-width: 0; }
+#live-tiles .tile strong { white-space: normal; overflow-wrap: anywhere; }
+#live-tool-status { margin-bottom: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-side); }
+#live-tool-status h2 { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; }
+.tool-status-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.tool-status-pill { display: inline-flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; max-width: 100%; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; font-size: 12px; overflow-wrap: anywhere; }
+.tool-status-pill b { min-width: 0; font-weight: 600; }
+.tool-state { font-size: 11px; }
+.tool-state.ready { color: var(--green); }
+.tool-state.limited { color: var(--yellow); }
+.tool-state.unavailable { color: var(--dim); }
+#live-empty { padding: 9px 0; color: var(--text); }
 #live-talk { display: flex; flex-direction: column; gap: 8px; }
 #live-talk[hidden] { display: none; }
 #live-talk .head { display: flex; align-items: center; gap: 8px; }

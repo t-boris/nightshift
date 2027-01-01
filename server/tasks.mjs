@@ -709,6 +709,15 @@ export async function removeRepository (pool, deviceId, repositoryId) {
   })
 }
 
+/** The person responsible for this launch, including a named follow-up or its workflow. */
+export const starterAccount = generation => `coalesce(
+    (SELECT m.author_account FROM task_message m WHERE m.task_id = t.id AND m.after_generation < (${generation})
+       AND m.author_account IS NOT NULL ORDER BY m.after_generation DESC, m.created_at DESC, m.id DESC LIMIT 1),
+    t.author_account,
+    (SELECT run.author_account FROM run WHERE run.id = t.run_id)
+  )`
+export const starterName = generation => `(SELECT account.name FROM account WHERE id = ${starterAccount(generation)})`
+
 export async function overview (pool, accountId) {
   const [devices, repositories, tasks, active, concierges, conversations, projectRepositories] = await Promise.all([
     // Presence comes from the database, so the answer is the same whichever instance holds the connection.
@@ -722,6 +731,7 @@ export async function overview (pool, accountId) {
                 WHERE d.account_id = $1 AND r.removed_at IS NULL AND d.revoked_at IS NULL AND r.kind = 'git'
                 ORDER BY r.name, d.name`, [accountId]),
     pool.query(`SELECT t.id, t.number, t.instruction, t.status, t.status_reason, t.priority, t.created_at, t.plan_retry_subscription_id,
+                  ${starterName("t.generation + (t.status = 'waiting')::int")} AS started_by,
                   t.agent_role - 'prompt' - 'settings' - 'builtin' AS role, t.routing, t.project_repository_id, t.required_labels, t.required_commit, t.agent, t.fallback_agents, t.mode, t.worker_settings,
                   r.name AS repository, CASE WHEN p.id IS NULL THEN r.project_id ELSE p.project_id END AS project_id, t.repository_id,
                   d.name AS device_name, (d.revoked_at IS NULL AND coalesce(d.connected_until > now(), false)) AS device_online,
@@ -733,6 +743,7 @@ export async function overview (pool, accountId) {
                 WHERE t.account_id = $1 AND t.mode NOT IN ('decision','concierge') ORDER BY t.number DESC LIMIT 100`, [accountId]),
     // What each agent is doing now: its latest confirmed step, last output and open questions.
     pool.query(`SELECT t.id, t.number, t.instruction, t.status, a.agent, r.name AS repository, t.repository_id, d.name AS device,
+                  ${starterName('a.generation')} AS started_by,
                   a.created_at AS started_at, a.branch, rp.id AS rule_project_id, rp.name AS rule_project_name,
                   (SELECT e.kind FROM event e WHERE e.device_id = a.device_id AND e.attempt_id = a.id
                      AND e.seq <= d.events_through AND e.kind <> 'progress' ORDER BY e.seq DESC LIMIT 1) AS step,
@@ -752,6 +763,7 @@ export async function overview (pool, accountId) {
     pool.query(`SELECT r.device_id FROM repository r JOIN device d ON d.id = r.device_id
                 WHERE d.account_id = $1 AND r.kind = 'concierge' AND r.removed_at IS NULL AND d.revoked_at IS NULL`, [accountId]),
     pool.query(`SELECT t.id, t.number, t.instruction, t.status, t.status_reason, t.mode, t.agent, t.worker_settings,
+                  ${starterName("t.generation + (t.status = 'waiting')::int")} AS started_by,
                   t.agent_role - 'prompt' - 'settings' - 'builtin' AS role, r.name AS repository,
                   t.repository_id, r.device_id, t.created_at, t.updated_at,
                   t.data->>'model' AS model, t.data->>'permission' AS permission, coalesce(t.data->'skills', '[]'::jsonb) AS skills, (t.data @> '{"note": true}') AS note,
@@ -879,6 +891,7 @@ export async function moveTask (pool, accountId, taskId, deviceId) {
 export async function taskDetailOn (db, accountId, taskId) {
   const { rows: [task] } = await db.query(
     `SELECT t.id, t.number, t.request_key, t.instruction, t.test_command, t.base_ref, t.status, t.status_reason,
+            ${starterName("t.generation + (t.status = 'waiting')::int")} AS started_by,
             t.created_at, t.updated_at, t.cancel_requested_at, t.repository_id, t.agent, t.mode, t.work_item_id, t.output_purged_at,
             t.criteria, t.priority, t.fallback_agents, t.account_id, t.routing, t.required_labels, t.required_commit,
             t.project_repository_id, t.routing_request, t.worker_settings, t.agent_role - 'prompt' - 'settings' - 'builtin' AS role, t.integrated_commit, t.integrated_at, r.name AS repository, r.path, r.default_branch,
@@ -888,8 +901,10 @@ export async function taskDetailOn (db, accountId, taskId) {
      LEFT JOIN project_repository p ON p.id = t.project_repository_id WHERE t.id = $1 AND t.account_id = $2`,
     [taskId, accountId])
   if (!task) throw new HttpError(404, 'Unknown task')
-  const attempts = await db.query(`SELECT id, generation, state, mode, agent, reason, cost, invocation_id, thread_id, turn_id, branch, base_commit, worktree, device_id, launch_granted_at,
-                  result, launch, agent_role - 'prompt' - 'settings' - 'builtin' AS role, created_at, finished_at FROM attempt WHERE task_id = $1 ORDER BY generation`, [taskId])
+  const attempts = await db.query(`SELECT a.id, a.generation, a.state, a.mode, a.agent, a.reason, a.cost, a.invocation_id, a.thread_id, a.turn_id, a.branch, a.base_commit, a.worktree, a.device_id, a.launch_granted_at,
+                  a.result, a.launch, a.agent_role - 'prompt' - 'settings' - 'builtin' AS role, a.created_at, a.finished_at,
+                  ${starterName('a.generation')} AS started_by
+                  FROM attempt a JOIN task t ON t.id = a.task_id WHERE a.task_id = $1 ORDER BY a.generation`, [taskId])
   const approvals = await db.query(`SELECT a.id, a.question, a.revision, a.kind, a.detail, a.status, a.decision, a.answers, a.applied, a.created_at,
                   a.answered_by, a.answered_account, a.routed_to, a.manager_note, rp.id AS rule_project_id, rp.name AS rule_project_name
                 FROM approval a JOIN attempt p ON p.id = a.attempt_id

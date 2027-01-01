@@ -1,7 +1,7 @@
 // Calls and notes: what was said, when, and what the owner makes of it. Inside a project they are its Calls on a
 // calendar; outside any project this is Discovery, the door for ideas that have no project yet. The service keeps one
 // kind of thing for both, a discovery space, and the page shows it as a call or a note.
-import { field, form } from './work.js'
+import { field, form, starterLabel } from './work.js'
 import * as calendar from './calendar.js'
 import { icon } from './icons.js'
 import { swatch } from './projects.js'
@@ -109,6 +109,7 @@ function sourceView (space, source) {
     el('ol', { class: 'passages' }, source.passages.map(p => passageView(source, p))),
     current.map(a => el('p', {}, el('small', {},
       `Revision ${a.revision} with ${a.agent} on ${a.computer}: ${a.state}${a.note ? ` — ${a.note}` : ''}` +
+      ` · ${starterLabel(a.started_by)}` +
       (a.usage?.totalTokens ? ` · ${a.usage.totalTokens.toLocaleString()} tokens` : '') +
       (typeof a.cost?.usd === 'number' ? ` · $${a.cost.usd.toFixed(4)} API equivalent` : ''),
       a.state === 'queued' && devices.find(d => d.name === a.computer && !d.online) && ' · waits for the computer. Nothing has been sent'))),

@@ -17,6 +17,13 @@ const ORIGINS = ['microphone', 'file', 'call']
 /** A reading that has not answered for this long was cut off. */
 const ANALYSIS_MINUTES = 20
 
+// The same reading can be retried. Its latest request records the person who asked.
+export const analysisStarter = `LEFT JOIN LATERAL (
+    SELECT l.actor_account AS starter_id, p.name AS started_by FROM activity l JOIN account p ON p.id = l.actor_account
+    WHERE l.subject = 'source' AND l.subject_id = a.source_id AND l.action = 'analysis_request' AND l.detail->>'analysisId' = a.id
+    ORDER BY l.id DESC LIMIT 1
+  ) starter ON true`
+
 const required = (value, name, max) => {
   if (typeof value !== 'string' || !value.trim()) throw new HttpError(400, `${name} is required`)
   if (value.length > max) throw new HttpError(400, `${name} is too long`)
@@ -223,8 +230,8 @@ export async function detail (pool, accountId, spaceId) {
                   w.number AS item_number, w.title AS item_title
                 FROM candidate c LEFT JOIN work_item w ON w.id = c.work_item_id
                 WHERE c.discovery_id = $1 ORDER BY c.seq`, [spaceId]),
-    pool.query(`SELECT a.id, a.source_id, a.revision, a.agent, a.state, a.note, a.usage, a.cost, a.created_at, d.name AS computer
-                FROM analysis a JOIN source s ON s.id = a.source_id LEFT JOIN device d ON d.id = a.device_id
+    pool.query(`SELECT a.id, a.source_id, a.revision, a.agent, a.state, a.note, a.usage, a.cost, a.created_at, d.name AS computer, starter.started_by
+                FROM analysis a JOIN source s ON s.id = a.source_id LEFT JOIN device d ON d.id = a.device_id ${analysisStarter}
                 WHERE s.discovery_id = $1 ORDER BY a.created_at`, [spaceId]),
     pool.query(`SELECT l.id, l.recording_id, l.speaker, l.start_ms::float AS start_ms, l.end_ms::float AS end_ms, l.body
                 FROM live_segment l JOIN recording r ON r.id = l.recording_id

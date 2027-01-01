@@ -671,7 +671,7 @@ export class ExecutorClient {
       .map(({ invocation: { attempt, command }, startedAt }) => ({
         attempt, task: command.number, agent: command.agent ?? 'codex', concierge: command.mode === 'concierge',
         // What the menu app shows on the card of an agent.
-        model: command.model ?? null, permission: command.permission ?? null, skills: command.skills ?? [], startedAt
+        model: command.model ?? null, permission: command.permission ?? null, skills: command.skills ?? [], startedAt, startedBy: command.startedBy ?? null
       }))
   }
 
