@@ -112,6 +112,15 @@ createInterface({ input: process.stdin }).on('line', line => {
       say(`Managing in ${process.cwd()}`)
       return result('success', 'ok')
     }
+    if (text.startsWith('Show the formatted project status')) {
+      if (!text.includes('Keep replies to the owner concise')) return result('error_during_execution', 'Missing reply guidance')
+      send({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'check', name: 'Bash', input: { command: 'git status --short' } }] } })
+      send({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'check', content: 'Clean checkout' }] } })
+      const reply = '## Project status\n\n**Ready** to work.\n\n- Run `npm test`.\n- Read the [guide](https://example.test/).\n' +
+        '\n[Local file](file:///example.md) and <b>literal HTML</b>.'
+      say(reply)
+      return result('success', reply)
+    }
     // A request that reaches a manager that is not listening yet: it decides and ends its turn.
     if (text.startsWith('A worker asks for your')) {
       const decided = manage(text)
