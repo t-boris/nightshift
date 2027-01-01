@@ -5,7 +5,7 @@ import { execFile } from 'node:child_process'
 import { existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { promisify } from 'node:util'
-import { isFolderName, isRepositoryAddress } from '../shared/address.mjs'
+import { githubCloneAddress, isFolderName, isRepositoryAddress } from '../shared/address.mjs'
 import { DEFAULT_DESTINATIONS } from '../shared/agents.mjs'
 import { git, inspectRepository } from './git.mjs'
 import { readJson, writeJson } from './state.mjs'
@@ -120,33 +120,53 @@ const environment = () => ({
   GIT_ALLOW_PROTOCOL: process.env.NIGHTSHIFT_GIT_PROTOCOLS ?? 'https:ssh'
 })
 
+async function cloneGitHub (url, target, { token }) {
+  if (token != null && !/^ghu_[\w]+$/.test(token)) throw new Error('NightShift received invalid GitHub authorization. Reconnect GitHub in your profile.')
+  const origin = 'https://github.com/'
+  const rules = [
+    ['credential.helper', ''], ['http.followRedirects', 'false'], ['core.hooksPath', '/dev/null'],
+    ...(token ? [[`http.${origin}.extraheader`, `Authorization: Basic ${Buffer.from('x-access-token:' + token).toString('base64')}`]] : [])
+  ]
+  const env = {
+    PATH: process.env.PATH, LANG: process.env.LANG, GIT_TERMINAL_PROMPT: '0', GIT_ALLOW_PROTOCOL: 'https',
+    GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_COUNT: String(rules.length),
+    ...Object.fromEntries(rules.flatMap(([key, value], n) => [[`GIT_CONFIG_KEY_${n}`, key], [`GIT_CONFIG_VALUE_${n}`, value]]))
+  }
+  try {
+    await run('git', ['clone', '--no-recurse-submodules', '--', url, target], { env, timeout: CLONE_MS, maxBuffer: 8 * 1024 * 1024 })
+  } catch {
+    throw new Error(token ? 'GitHub could not clone this repository. Check that the NightShift GitHub App can read it and that your connected GitHub account has access.'
+      : 'GitHub could not clone this repository anonymously. For a private repository, connect GitHub in your NightShift profile and grant repository access.')
+  }
+}
+
 /** Clone or create one repository inside the working folder. Returns its path. */
-export async function addToWorkspace (home, { kind, url, name, folder }) {
+export async function addToWorkspace (home, { kind, url, name, folder }, github = null) {
   const { path: workspace } = workspaceOf(home)
   if (!workspace) throw new Error('No working folder is set on this computer. Choose one in the NightShift app')
   if (!isFolderName(name) || (folder !== undefined && !isFolderName(folder))) throw new Error('That folder name is not allowed')
   // A project's repositories live together in the folder of the project.
-  const parent = folder ? join(workspace, folder) : workspace
+  const parent = folder ? projectDirectory(home, folder) : workspace
   const target = join(parent, name)
   if (dirname(target) !== parent || dirname(parent) !== workspace && parent !== workspace) throw new Error('That folder name is not allowed')
-  if (folder && existsSync(join(parent, '.git'))) {
-    throw new Error(`${folder} in the working folder is a repository itself, so it cannot also hold the project. Rename one of them`)
-  }
-  const madeParent = Boolean(folder) && !existsSync(parent)
   if (kind === 'clone' && !isRepositoryAddress(url)) throw new Error('That is not an https or ssh Git address')
+  const gitHubUrl = github && githubCloneAddress(url)
+  if (github && (!gitHubUrl || gitHubUrl !== github.url)) throw new Error('GitHub did not authorize this repository address.')
 
-  if (existsSync(target)) {
+  const existing = lstatSync(target, { throwIfNoEntry: false })
+  if (existing) {
+    if (!existing.isDirectory()) throw new Error(`${name} exists and is not an ordinary folder in this project`)
     // A request answered twice, for example after a restart, finds its own earlier clone.
     const origin = kind === 'clone' && await git(target, ['config', '--get', 'remote.origin.url']).catch(() => null)
-    if (origin !== url) throw new Error(`${name} already exists in the working folder. Nothing was changed`)
+    if (origin !== url && (!gitHubUrl || githubCloneAddress(origin) !== gitHubUrl)) throw new Error(`${name} already exists in the working folder. Nothing was changed`)
   } else {
+    mkdirSync(target)
     try {
-      if (madeParent) mkdirSync(parent)
       if (kind === 'clone') {
-        await run('git', ['-c', 'core.hooksPath=/dev/null', 'clone', '--no-recurse-submodules', '--', url, target],
+        if (gitHubUrl) await cloneGitHub(gitHubUrl, target, github)
+        else await run('git', ['-c', 'core.hooksPath=/dev/null', 'clone', '--no-recurse-submodules', '--', url, target],
           { env: environment(), timeout: CLONE_MS, maxBuffer: 8 * 1024 * 1024 })
       } else {
-        mkdirSync(target)
         writeFileSync(join(target, 'README.md'), `# ${name}\n`)
         await git(target, ['init', '-b', 'main'])
         await git(target, ['add', 'README.md'])

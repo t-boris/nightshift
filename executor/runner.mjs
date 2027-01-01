@@ -353,7 +353,7 @@ export class Runner {
     this.#redactor.open(cwd)
     if (command.manager && this.invocation.generation === 1) this.#progress({ type: 'message', text: projectReadiness(cwd) })
     if (command.manager?.projectOnly && this.#agent !== 'codex') throw new Error('Project-only access requires Codex')
-    const scope = command.manager?.projectOnly ? projectCodexLaunch(cwd, { readOnly: this.invocation.generation === 1 }) : null
+    const scope = command.manager?.projectOnly ? projectCodexLaunch(cwd, { executorHome: this.home, readOnly: this.invocation.generation === 1 }) : null
     const { skills, missing } = command.skills?.length ? await chosenSkills(this.#agent, command.skills) : { skills: [], missing: [] }
     if ((!concierge || command.workerSettings?.skills?.length) && missing.length) throw new Error(`Skills no longer available: ${missing.join(', ')}`)
     this.#assertContinuing()
@@ -380,7 +380,7 @@ export class Runner {
       skillNames: scope ? [] : skills.map(s => s.name),
       ...(skills.length && this.#agent === 'claude' ? { plugin: claudePlugin(this.home, skills) } : {}),
       cwd,
-      resume: command.continueFrom?.agent === this.#agent ? command.continueFrom.session : null,
+      resume: !scope && command.continueFrom?.agent === this.#agent ? command.continueFrom.session : null,
       hooks: {
         started: (session, turn, launch) => {
           this.#update({ threadId: session, turnId: turn })
@@ -402,7 +402,7 @@ export class Runner {
     const prompt = !concierge ? task + given : command.agentRole ? command.instruction + (resumed ? '' : given) : resumed ? command.instruction : `${command.call ? CALL_PROMPT : command.manager ? MANAGER_PROMPT : PROMPT}${given}\n\n${command.instruction}`
     const stopCheckpoints = concierge ? async () => {} : this.#startCheckpoints()
     try {
-      return await this.#session.run(prompt)
+      return await this.#session.run(scope && command.managerContext ? `${command.managerContext}\n\nCurrent request:\n${prompt}` : prompt)
     } finally {
       await stopCheckpoints()
     }

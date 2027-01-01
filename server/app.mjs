@@ -26,6 +26,7 @@ import { HttpError } from './errors.mjs'
 import { COMPUTER_KINDS } from './access.mjs'
 import { checkBody, checkPath, describe, find, pickBody, pickSearch, route, table } from './router.mjs'
 import * as oauth from './oauth.mjs'
+import * as github from './github.mjs'
 import * as outage from './outage.mjs'
 import { scopeLabels } from './rules.mjs'
 import { changeOutputPolicy, eraseOutput } from './output-privacy.mjs'
@@ -84,7 +85,7 @@ function defaultPublicUrl () {
 
 export async function createApp ({
   databaseUrl, leaseSeconds = 60, tickMs = 1000, log = console.log, webSocket = true,
-  publicUrl = defaultPublicUrl(), providers = oauth.providersFromEnvironment(),
+  publicUrl = defaultPublicUrl(), providers = oauth.providersFromEnvironment(), githubApp = github.configuration(),
   // Where an instance lives only as long as its requests, it cannot migrate, print secrets or rely on its timer.
   serverless = Boolean(process.env.VERCEL), revision = process.env.NIGHTSHIFT_REVISION || null,
   // The full Git commit being served: a computer installs exactly this one, and Git's own hashes prove that it did.
@@ -314,6 +315,27 @@ export async function createApp ({
     }),
     route('GET', '/api/account', { own: "the caller's own profile" }, async ({ response, session }) =>
       json(response, 200, await accounts.profile(pool, session))),
+    route('GET', '/api/account/github', { own: "the caller's GitHub repository authorization" }, async ({ response, account }) =>
+      json(response, 200, await github.status(pool, githubApp, account))),
+    route('POST', '/api/account/github/start', { own: "starts GitHub authorization for this session" }, async ({ request, response, session }) =>
+      json(response, 200, await github.start(pool, githubApp, originOf(request), session))),
+    route('GET', '/api/account/github/callback', { own: "finishes GitHub authorization for this session", queryFields: ['state', 'code'] },
+      async ({ request, response, session, search }) => {
+        let location = '/#/account'
+        try { await github.finish(pool, githubApp, originOf(request), session, search) } catch (error) {
+          if (!(error instanceof HttpError)) throw error
+          location = `/?error=${encodeURIComponent(error.message)}#/account`
+        }
+        response.writeHead(303, { Location: location, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' }).end()
+      }),
+    route('POST', '/api/account/github/check', { own: "checks the caller's GitHub repository authorization" }, async ({ response, account }) => {
+      await github.check(pool, githubApp, account)
+      return json(response, 200, {})
+    }),
+    route('DELETE', '/api/account/github', { own: "disconnects the caller's GitHub repository authorization" }, async ({ response, session }) => {
+      await github.disconnect(pool, session)
+      return json(response, 200, {})
+    }),
     route('PATCH', '/api/account', {
       own: "the caller's own profile", json: true, fields: ['name', 'email', 'password', 'currentPassword']
     }, async ({ response, session, body }) => {
@@ -757,8 +779,9 @@ export async function createApp ({
       if (workingFolder && method === 'POST') {
         return json(response, 200, await projects.finishWorkingFolder(pool, deviceId, workingFolder[1], body))
       }
-      const asked = path.match(/^\/api\/executor\/repository-requests\/([\w-]+)$/)
-      if (asked && method === 'POST') return json(response, 200, await projects.finish(pool, deviceId, asked[1], body))
+      const asked = path.match(/^\/api\/executor\/repository-requests\/([\w-]+)(\/github)?$/)
+      if (asked && method === 'POST') return json(response, 200, asked[2]
+        ? await github.cloneAccess(pool, githubApp, deviceId, asked[1]) : await projects.finish(pool, deviceId, asked[1], body))
       if (path === '/api/executor/discoveries' && method === 'GET') {
         return json(response, 200, await discovery.deviceSpaces(pool, deviceId))
       }

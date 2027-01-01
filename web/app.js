@@ -1086,7 +1086,7 @@ async function showPairing (id) {
 }
 
 async function showAccount () {
-  const [account, config] = await Promise.all([api('/api/account'), api('/api/auth/config')])
+  const [account, config, github] = await Promise.all([api('/api/account'), api('/api/auth/config'), api('/api/account/github')])
   const field = (label, id, attributes) => el('label', {}, label, el('input', { id, ...attributes }))
   const value = id => $(id).value
   const save = async (run, done) => {
@@ -1099,6 +1099,13 @@ async function showAccount () {
       pageError(error.message)
     }
   }
+  const connectGitHub = async () => {
+    pageError(null)
+    try {
+      const { url } = await api('/api/account/github/start', { method: 'POST' })
+      location.assign(url)
+    } catch (error) { pageError(error.message) }
+  }
   $('account').replaceChildren(
     el('section', {},
       el('h2', {}, 'Profile'),
@@ -1110,6 +1117,19 @@ async function showAccount () {
         account.hasPassword && field('Current password, needed to change email or password', 'profile-current',
           { type: 'password', autocomplete: 'current-password' }),
         el('button', {}, 'Save'))),
+    el('section', {},
+      el('h2', {}, 'GitHub for projects'),
+      el('p', { class: 'hint' }, !github.configured ? 'GitHub repository access is unavailable on this NightShift site.'
+        : github.connection?.expired ? `Reconnect @${github.connection.login} to use private repositories.`
+          : github.connection ? `Connected as @${github.connection.login}. Only repositories granted to the NightShift GitHub App are available.`
+            : 'Connect the GitHub account NightShift should use to access your project repositories.'),
+      el('div', { class: 'actions' },
+        github.configured && el('button', { type: 'button', onclick: connectGitHub }, github.connection ? 'Reconnect GitHub' : 'Connect GitHub'),
+        github.configured && github.connection && el('button', { type: 'button', class: 'plain',
+          onclick: () => save(() => api('/api/account/github/check', { method: 'POST' }), 'GitHub connection verified') }, 'Check connection'),
+        github.configured && el('a', { href: github.install, target: '_blank', rel: 'noopener noreferrer' }, 'Grant repository access'),
+        github.connection && el('button', { type: 'button', class: 'plain danger',
+          onclick: () => save(() => api('/api/account/github', { method: 'DELETE' }), 'GitHub disconnected') }, 'Disconnect GitHub'))),
     rolesPage({ el, api }, null, overview.projects),
     el('section', {},
       el('h2', {}, 'Sign-in methods'),

@@ -468,6 +468,34 @@ function renderTools () {
 
 let limitsFor = null
 
+async function refreshManagerLogin (recheck = false) {
+  if (recheck) $('manager-signin-state').textContent = 'Checking your local Codex sign-in…'
+  const result = await cli('manager', 'status', ...(recheck ? ['--refresh'] : []))
+  if (result.code) {
+    $('manager-signin-state').textContent = 'Codex sign-in could not be checked. Try again.'
+    return
+  }
+  const { supported, signedIn } = JSON.parse(result.stdout)
+  $('manager-signin').hidden = !supported
+  $('manager-signin-state').textContent = signedIn ? 'Signed in on this Mac. Project managers can use this ChatGPT account.'
+    : 'Sign in once on this Mac to let project managers use your ChatGPT account.'
+  $('manager-login').textContent = signedIn ? 'Sign in again' : 'Sign in to Codex'
+}
+
+$('manager-login').addEventListener('click', async () => {
+  if ($('manager-login').disabled) return
+  $('manager-login').disabled = true
+  $('manager-signin-state').textContent = 'Finish signing in to ChatGPT in your browser.'
+  try {
+    const result = await cli('manager', 'open-login')
+    if (result.code) say(result.stderr.trim() || 'Codex sign-in could not be completed.')
+    else say('', false)
+    await refreshManagerLogin()
+  } finally { $('manager-login').disabled = false }
+})
+$('manager-login-check').addEventListener('click', () => refreshManagerLogin(true))
+document.querySelector('[data-show=agents]').addEventListener('click', () => refreshManagerLogin())
+
 /** Read once per pairing and after saving, so that what is being typed is not replaced. */
 async function loadLimits () {
   const result = await cli('limits', '--json')

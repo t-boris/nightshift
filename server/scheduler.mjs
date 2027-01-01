@@ -140,6 +140,14 @@ export async function nextEligible (db, device, attemptId) {
       if (AGENT_MODES.includes(mode)) {
         agent = null
         const managed = task.data?.manager?.project
+        if (managed && task.generation === 0) {
+          const { rowCount } = await db.query(`SELECT 1 FROM repository_request
+            WHERE project_id = $1 AND device_id = $2 AND status = 'pending' LIMIT 1`, [managed, device.id])
+          if (rowCount) {
+            await waiting(db, task, 'Waiting for this computer to prepare the project repositories')
+            continue
+          }
+        }
         const retryLimit = limitReason({
           method: 'plan', name: task.retry_plan, plan_limit_at: task.retry_limit_at, plan_reset_at: task.retry_reset_at
         })

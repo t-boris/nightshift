@@ -142,7 +142,9 @@ fn cli(runtime: State<Runtime>, args: Vec<String>) -> CliResult {
         "status", "stop", "pause", "resume", "pair", "unpair", "repo", "worktree", "agent", "limits", "record", "workspace",
         "concierge", "live", "dictate",
     ];
-    if !args.first().is_some_and(|name| ALLOWED.contains(&name.as_str())) {
+    let manager = matches!(args.as_slice(), [name, operation] if name == "manager" && matches!(operation.as_str(), "status" | "open-login"))
+        || matches!(args.as_slice(), [name, operation, flag] if name == "manager" && operation == "status" && flag == "--refresh");
+    if !manager && !args.first().is_some_and(|name| ALLOWED.contains(&name.as_str())) {
         return CliResult { code: 1, stdout: String::new(), stderr: "This command is not available here".into() };
     }
     run_cli(&runtime, &args)

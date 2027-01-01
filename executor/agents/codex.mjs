@@ -1,6 +1,7 @@
 // Codex through its app-server (F25).
 import { CodexAppServer } from '../codex.mjs'
 import { codexPlanLimit } from './plan-limits.mjs'
+import { managerAccess } from '../project-scope.mjs'
 
 const APPROVALS = {
   'item/commandExecution/requestApproval': 'command',
@@ -111,6 +112,17 @@ export function createSession ({ cwd, resume, systemPrompt, model: chosen, permi
   }
 
   async function request (id, method, params) {
+    if (scope && method === 'account/chatgptAuthTokens/refresh') {
+      const refresh = new CodexAppServer({ cwd: scope.profile.directory, scope: scope.profile })
+      try {
+        await refresh.initialize()
+        const { account } = await refresh.request('account/read', { refreshToken: true }, 8000)
+        const login = account?.type === 'chatgpt' && managerAccess(scope.profile)
+        if (!login) throw new Error('Sign in again')
+        return codex.respond(id, login)
+      } catch { return codex.refuse(id, 'Use Sign in to Codex again in the NightShift Mac app.') }
+      finally { refresh.close() }
+    }
     const kind = APPROVALS[method]
     if (!kind) {
       codex.refuse(id, 'NightShift does not support this request')
@@ -149,9 +161,12 @@ export function createSession ({ cwd, resume, systemPrompt, model: chosen, permi
         onRequest: request,
         onExit: reason => settle({ status: 'interrupted', reason })
       })
-      await codex.initialize()
-      if (scope && !(await codex.request('account/read', { refreshToken: false })).account) {
-        return { status: 'failed', reason: 'The isolated Codex workspace has no sign-in. On this Mac, run nightshift manager login with the project folder name.' }
+      await codex.initialize({ experimental: Boolean(scope) })
+      if (scope) {
+        const login = managerAccess(scope.profile)
+        if (!login) return { status: 'failed', reason: 'Codex needs to be signed in on this Mac. In the NightShift menu bar app, open Agents and choose Sign in to Codex.' }
+        try { await codex.request('account/login/start', { type: 'chatgptAuthTokens', ...login }) }
+        catch { return { status: 'failed', reason: 'Codex could not use the local sign-in. In NightShift, open Agents and choose Check sign-in or Sign in to Codex.' } }
       }
       if (billingMethod === 'plan' || billingMethod === 'api') {
         const { account } = await codex.request('account/read', { refreshToken: false })
@@ -162,10 +177,12 @@ export function createSession ({ cwd, resume, systemPrompt, model: chosen, permi
       }
       const requested = chosen || process.env.NIGHTSHIFT_CODEX_MODEL
       const policy = { cwd, ...PERMISSIONS[permission] ?? PERMISSIONS.ask, approvalsReviewer: 'user' }
+      // The project process already lives in a macOS sandbox, which cannot be nested. Keep the chosen approval policy.
+      if (scope) policy.sandbox = 'danger-full-access'
       if (requested) policy.model = requested
       let thread
       let threadInfo = null
-      if (resume) {
+      if (resume && !scope) {
         const resumed = await codex.request('thread/resume',
           systemPrompt ? { threadId: resume, ...policy, developerInstructions: systemPrompt } : { threadId: resume, ...policy }).catch(() => null)
         thread = resumed?.thread
@@ -174,7 +191,8 @@ export function createSession ({ cwd, resume, systemPrompt, model: chosen, permi
         if (!thread) hooks.progress({ type: 'blocked', text: 'The earlier Codex session could not be resumed. Starting a new one' })
       }
       if (!thread) {
-        const started = await codex.request('thread/start', systemPrompt ? { ...policy, developerInstructions: systemPrompt } : policy)
+        const started = await codex.request('thread/start', { ...policy, ...(systemPrompt && { developerInstructions: systemPrompt }), ...(scope && { ephemeral: true }) })
+        if (scope && started.thread?.ephemeral !== true) throw new Error('Update Codex on this Mac to run a project-only manager')
         thread = started.thread
         threadInfo = started
         model = started.model
