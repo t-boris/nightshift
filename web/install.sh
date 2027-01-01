@@ -115,7 +115,7 @@ main() {
     console.log(url.origin)
   ' "$site" 2>/dev/null)" || fail "The site must be an HTTPS address (or localhost)."
 
-  paired=0
+  state=unpaired
   if [ -f "$home/pairing.json" ]; then
     state="$(node -e '
       const { site, revoked } = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"))
@@ -123,7 +123,6 @@ main() {
     ' "$home/pairing.json" "$site" 2>/dev/null)" || fail "Cannot read the existing pairing. Nothing was changed."
     case "$state" in
       different) fail "This computer is paired with a different site. Nothing was changed." ;;
-      paired) paired=1 ;;
     esac
   fi
 
@@ -155,36 +154,42 @@ main() {
   launcher="$home/bin/nightshift"
   nodepath="$(command -v node)"
   temporary_launcher="$(mktemp "$home/bin/.nightshift-XXXXXX")"
-  node -e '
-    const [target, home, node, cli] = process.argv.slice(1)
+  command_line="$(node -e '
+    const [target, home, node, cli, path] = process.argv.slice(1)
     const singleQuote = String.fromCharCode(39)
     const shellQuote = value => singleQuote + value.split(singleQuote).join(singleQuote + "\\" + singleQuote + singleQuote) + singleQuote
     const launcher = "#!/bin/sh\nexport NIGHTSHIFT_HOME=" + shellQuote(home) +
       "\nexec " + shellQuote(node) + " " + shellQuote(cli) + " \"$@\"\n"
     require("node:fs").writeFileSync(target, launcher)
-  ' "$temporary_launcher" "$home" "$nodepath" "$app/executor/cli.mjs"
+    console.log(shellQuote(path))
+  ' "$temporary_launcher" "$home" "$nodepath" "$app/executor/cli.mjs" "$launcher")"
   chmod 755 "$temporary_launcher"
   mv -f "$temporary_launcher" "$launcher"
 
-  if [ "$paired" = 1 ]; then
+  kept_pairing=0
+  if [ "$state" = paired ]; then
+    kept_pairing=1
     say "Kept the existing pairing with $site"
   elif [ -n "$code" ]; then
     say "Pairing this computer with $site"
+    set -- pair "$site" "$code"
     if [ -n "$name" ]; then
-      "$launcher" pair "$site" "$code" --name "$name" || fail "Pairing failed. The code works once and for a few minutes: make a new one on the site."
-    else
-      "$launcher" pair "$site" "$code" || fail "Pairing failed. The code works once and for a few minutes: make a new one on the site."
+      set -- "$@" --name "$name"
     fi
+    "$launcher" "$@" || fail "Pairing failed. Run $command_line pair $site and approve in your browser, or get a fresh code at $site/#/computers and run the installer again."
+    state=paired
   fi
 
-  if [ "$service" = 1 ]; then
-    [ -n "$code" ] || [ -f "$home/pairing.json" ] || fail "Pair this computer first (--code), then start it at login."
-    say "Starting NightShift at login"
-    if [ "$paired" = 1 ]; then
-      "$launcher" service install --if-missing || fail "Could not set up starting at login."
+  service_ready=0
+  if [ "$service" = 1 ] && [ "$state" = paired ]; then
+    say "Setting up background start at login"
+    if [ "$kept_pairing" = 1 ]; then
+      set -- service install --if-missing
     else
-      "$launcher" service install || fail "Could not set up starting at login."
+      set -- service install
     fi
+    "$launcher" "$@" || fail "Could not set up starting at login. To try again: $command_line service install"
+    service_ready=1
   fi
 
   echo
@@ -194,18 +199,58 @@ main() {
     echo "Install it (for example: sudo apt install bubblewrap) before the first task. This script installs nothing itself."
     echo
   fi
-  if [ "$paired" = 1 ] && [ -n "$previous" ] && [ "$previous" != "$commit" ]; then
-    "$launcher" service restart --if-installed || fail "The copy was updated. Run service restart to restart it."
+  if [ "$kept_pairing" = 1 ] && [ -n "$previous" ] && [ "$previous" != "$commit" ]; then
+    "$launcher" service restart --if-installed || fail "The copy was updated. To restart it: $command_line service restart"
   fi
-  echo "Done. The command is $launcher"
-  case ":$PATH:" in *":$home/bin:"*) ;; *) echo "To type just 'nightshift', add $home/bin to your PATH (this script does not edit your profile)." ;; esac
-  if [ "$service" = 1 ]; then
-    echo "NightShift starts at login and now. Log: $home/executor.log"
-  elif [ "$paired" = 1 ] || [ -n "$code" ]; then
-    echo "Start it with: $launcher start"
+
+  connection=unchecked
+  if [ "$service_ready" = 1 ]; then
+    # Give the background process a moment to connect or learn that the site revoked this computer.
+    for attempt in 1 2 3 4 5; do
+      status="$("$launcher" status --json 2>/dev/null)" || break
+      connection="$(printf '%s' "$status" | node -e '
+        const { connected, paired } = JSON.parse(require("node:fs").readFileSync(0, "utf8"))
+        console.log(paired?.revoked ? "revoked" : connected ? "connected" : "offline")
+      ' 2>/dev/null)" || break
+      [ "$connection" = offline ] && [ "$attempt" != 5 ] || break
+      sleep 1
+    done
+    if [ "$connection" = revoked ]; then state=revoked; fi
+  fi
+
+  echo "NightShift installed."
+  if [ "$system" = Darwin ]; then
+    echo 'If you have the NightShift Mac app, open it from Applications or run: open -a NightShift'
+  fi
+  if [ "$state" != paired ]; then
+    if [ "$state" = revoked ]; then
+      echo "The site revoked this computer's previous pairing. Pair it again:"
+    else
+      echo "Connect this computer to the site:"
+    fi
+    echo "  $command_line pair $site"
+    echo "  Approve the connection in your browser."
+  fi
+  if [ "$service_ready" = 1 ]; then
+    echo "Background start at login is configured."
+    if [ "$connection" = connected ]; then
+      echo "NightShift is running and connected."
+    elif [ "$state" = paired ]; then
+      echo "NightShift has not confirmed a connection yet. Check its status below."
+    fi
+    echo "Start or restart the background service: $command_line service restart"
+    echo "Background log: $home/executor.log"
+  elif [ "$service" = 1 ]; then
+    echo "After pairing, enable background start at login: $command_line service install"
+  elif [ "$state" = paired ]; then
+    echo "Start in this terminal: $command_line start"
   else
-    echo "Pair it with: $launcher pair $site <code from the site>"
+    echo "After pairing, start in this terminal: $command_line start"
   fi
+  echo "Check status: $command_line status"
+  echo "Computers on the site: $site/#/computers"
+  case ":$PATH:" in *":$home/bin:"*) ;; *) echo "To type just 'nightshift', add $home/bin to your PATH (this script does not edit your profile)." ;; esac
+  [ "$service" = 0 ] || [ "$state" = paired ]
 }
 
 main "$@"

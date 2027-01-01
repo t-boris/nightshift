@@ -117,6 +117,9 @@ test('an empty computer is set up with one line: the exact commit, the launcher,
   const { body: { code } } = await service.call('/api/pairing-codes', { method: 'POST' })
   const done = await install(service.url, ['--code', code, '--name', 'Fresh box'], { home })
   assert.equal(done.code, 0, done.output)
+  assert.ok(done.output.includes(`Start in this terminal: '${home}/bin/nightshift' start`))
+  assert.ok(done.output.includes(`Check status: '${home}/bin/nightshift' status`))
+  assert.ok(done.output.includes(`${service.url}/#/computers`))
 
   assert.equal(git(join(home, 'app'), 'rev-parse', 'HEAD'), first, 'the checkout is the commit the site runs')
   assert.ok(statSync(join(home, 'bin/nightshift')).mode & 0o100, 'the launcher can be run')
@@ -133,6 +136,41 @@ test('an empty computer is set up with one line: the exact commit, the launcher,
   assert.notEqual(again.code, 0)
   assert.match(again.output, /Pairing failed/)
   assert.ok(!(await service.overview()).devices.some(c => c.name === 'Second use'))
+})
+
+test('the installer reports a revocation discovered on startup and shows how to reconnect', async t => {
+  const home = join(scratch, 'service-revoked')
+  const bin = mkdtempSync(join(scratch, 'service-manager-'))
+  const env = { PATH: `${bin}:${process.env.PATH}` }
+  const manager = `#!/bin/sh
+case "$1:$2" in
+  bootstrap:*|--user:enable) "$NIGHTSHIFT_HOME/bin/nightshift" start </dev/null >>"$NIGHTSHIFT_HOME/executor.log" 2>&1 & ;;
+esac
+exit 0
+`
+  for (const name of ['launchctl', 'systemctl']) writeFileSync(join(bin, name), manager, { mode: 0o755 })
+  writeFileSync(join(bin, 'loginctl'), '#!/bin/sh\necho yes\n', { mode: 0o755 })
+  t.after(() => launcher(home, 'stop'))
+
+  const { body: { code } } = await service.call('/api/pairing-codes', { method: 'POST' })
+  const firstRun = await install(service.url, ['--code', code, '--name', 'Service box'], { home })
+  assert.equal(firstRun.code, 0, firstRun.output)
+  const computer = (await service.overview()).devices.find(row => row.name === 'Service box')
+  assert.equal((await service.call(`/api/devices/${computer.id}/revoke`, { method: 'POST' })).status, 200)
+
+  const revoked = await install(service.url, ['--service'], { home, env })
+  assert.equal(revoked.code, 1, revoked.output)
+  assert.match(revoked.output, /The site revoked this computer's previous pairing/)
+  assert.ok(revoked.output.includes(`'${home}/bin/nightshift' pair ${service.url}`))
+  assert.ok(revoked.output.includes(`'${home}/bin/nightshift' service restart`))
+  assert.doesNotMatch(revoked.output, /running and connected/)
+
+  const { body: { code: fresh } } = await service.call('/api/pairing-codes', { method: 'POST' })
+  const reconnected = await install(service.url, ['--code', fresh, '--service'], { home, env })
+  assert.equal(reconnected.code, 0, reconnected.output)
+  assert.match(reconnected.output, /NightShift is running and connected/)
+  assert.ok(reconnected.output.includes(`'${home}/bin/nightshift' service restart`))
+  if (process.platform === 'darwin') assert.match(reconnected.output, /open -a NightShift/)
 })
 
 test('running it again on a computer that has it changes nothing, and it never touches changes of its own', async () => {
