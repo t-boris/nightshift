@@ -38,7 +38,7 @@ jobs:
         run: |
           brew list --versions postgresql@18 >/dev/null || brew install postgresql@18
           pg_bin="$(brew --prefix postgresql@18)/bin"
-          echo "$pg_bin" >> "$GITHUB_PATH"
+          echo "NIGHTSHIFT_POSTGRES_TOOLS=$pg_bin" >> "$GITHUB_ENV"
           pg_data="$RUNNER_TEMP/nightshift-pg"
           "$pg_bin/initdb" -D "$pg_data" --no-locale -E UTF8 -A trust -U postgres
           "$pg_bin/pg_ctl" -D "$pg_data" -l "$RUNNER_TEMP/nightshift-pg.log" -o '-h 127.0.0.1 -p 55432' -w start
