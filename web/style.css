@@ -1166,3 +1166,18 @@ strong.code { font: 600 1.3rem var(--mono); letter-spacing: .15em; color: var(--
   .xr-control-grid { grid-template-columns: minmax(0, 1fr); }
   .xr-layout { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Wave 1 Step 5 engineering surfaces: Cockpit, QA, Discussions, Files/Docs, Prototype & UI Preview, Deployments */
+.proto-frame { width: 100%; min-height: 24rem; border: 1px solid var(--line); border-radius: 8px; background: #fff; margin-top: 8px; }
+.qa-shot { display: block; max-width: 100%; max-height: 18rem; border: 1px solid var(--line); border-radius: 6px; margin-top: 6px; background: var(--bg); }
+.diff-shots { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: 10px; margin-top: 8px; }
+.diff-shots figure, .md-fig { margin: 0; padding: 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+.diff-shots figcaption, .md-fig figcaption { font-size: 11px; color: var(--dim); margin-top: 4px; overflow-wrap: anywhere; }
+.md-doc { line-height: 1.55; overflow-wrap: anywhere; }
+.md-doc pre { overflow: auto; padding: 8px 10px; border-radius: 6px; background: var(--bg); border: 1px solid var(--line); }
+.md-doc table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 12.5px; }
+.md-doc th, .md-doc td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; }
+.ck-preview { border-color: color-mix(in srgb, var(--blue) 45%, var(--line)); }
+.ck-ready-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.disc-md p { margin: 4px 0; }
+.files-viewer { min-width: 0; overflow: auto; }

@@ -3,17 +3,18 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::fs::OpenOptions;
+use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Manager, State, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
 
 const POLL: Duration = Duration::from_secs(3);
@@ -109,6 +110,86 @@ fn run_cli(runtime: &Runtime, args: &[String]) -> CliResult {
         },
         Err(error) => CliResult { code: 1, stdout: String::new(), stderr: error },
     }
+}
+
+fn run_cli_with_stdin(runtime: &Runtime, args: &[String], input: &[u8]) -> CliResult {
+    let mut cmd = match command(runtime, args) {
+        Ok(c) => c,
+        Err(error) => return CliResult { code: 1, stdout: String::new(), stderr: error },
+    };
+    cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(error) => return CliResult { code: 1, stdout: String::new(), stderr: error.to_string() },
+    };
+    if let Some(mut stdin) = child.stdin.take() {
+        let _ = stdin.write_all(input);
+    }
+    match child.wait_with_output() {
+        Ok(output) => CliResult {
+            code: output.status.code().unwrap_or(1),
+            stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+        },
+        Err(error) => CliResult { code: 1, stdout: String::new(), stderr: error.to_string() },
+    }
+}
+
+fn parse_site_json(result: CliResult) -> Result<Value, String> {
+    if result.code != 0 {
+        let msg = result.stderr.trim();
+        return Err(if msg.is_empty() { "Site session helper failed".into() } else { msg.to_string() });
+    }
+    serde_json::from_str(&result.stdout).map_err(|e| format!("Invalid JSON from site helper: {e}"))
+}
+
+#[derive(Deserialize, Serialize)]
+struct SiteApiRequest {
+    method: String,
+    path: String,
+    #[serde(default)]
+    body: Option<Value>,
+    #[serde(default, rename = "idempotencyKey")]
+    idempotency_key: Option<String>,
+}
+
+#[tauri::command(async)]
+fn site_auth_status(runtime: State<Runtime>) -> Result<Value, String> {
+    parse_site_json(run_cli(&runtime, &["site".into(), "status".into()]))
+}
+
+#[tauri::command(async)]
+fn site_auth_start(runtime: State<Runtime>, site: Option<String>) -> Result<Value, String> {
+    let mut args = vec!["site".into(), "auth-start".into()];
+    if let Some(s) = site {
+        if !s.trim().is_empty() {
+            args.push(s);
+        }
+    }
+    parse_site_json(run_cli(&runtime, &args))
+}
+
+#[tauri::command(async)]
+fn site_auth_poll(runtime: State<Runtime>) -> Result<Value, String> {
+    parse_site_json(run_cli(&runtime, &["site".into(), "auth-poll".into()]))
+}
+
+#[tauri::command(async)]
+fn site_sign_out(runtime: State<Runtime>) -> Result<Value, String> {
+    parse_site_json(run_cli(&runtime, &["site".into(), "sign-out".into()]))
+}
+
+#[tauri::command(async)]
+fn site_api(runtime: State<Runtime>, request: SiteApiRequest) -> Result<Value, String> {
+    let method = request.method.to_uppercase();
+    if !matches!(method.as_str(), "GET" | "POST" | "PUT" | "PATCH" | "DELETE") {
+        return Err("Unsupported HTTP method".into());
+    }
+    if !request.path.starts_with("/api/") || request.path.starts_with("/api/executor/") {
+        return Err("Only NightShift member /api/ paths are allowed".into());
+    }
+    let payload = serde_json::to_vec(&request).map_err(|e| e.to_string())?;
+    parse_site_json(run_cli_with_stdin(&runtime, &["site".into(), "api".into()], &payload))
 }
 
 /// Start the executor as its own process. It keeps running if this app quits, like the headless mode.
@@ -286,12 +367,12 @@ fn menu_action(app: &AppHandle, id: &str) {
         "call_no" => {
             run_cli(&runtime, &["record".to_string(), "answer".to_string(), "decline".to_string()]);
         }
-        "cockpit" => match last["paired"]["site"].as_str() {
-            Some(site) => {
-                let _ = open_site(site.to_string());
+        "cockpit" => {
+            show_settings(app);
+            if let Some(window) = app.get_webview_window("settings") {
+                let _ = window.emit("open-project-workspace", ());
             }
-            None => show_settings(app),
-        },
+        }
         "settings" => show_settings(app),
         "quit" => app.exit(0),
         _ => {}
@@ -303,7 +384,10 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(Last::default())
-        .invoke_handler(tauri::generate_handler![cli, start_executor, pick_folder, pick_file, open_site])
+        .invoke_handler(tauri::generate_handler![
+            cli, start_executor, pick_folder, pick_file, open_site,
+            site_auth_status, site_auth_start, site_auth_poll, site_sign_out, site_api
+        ])
         .setup(|app| {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);

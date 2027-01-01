@@ -9,6 +9,7 @@ import { covered, ruleFor } from './rules.mjs'
 import { price } from './pricing.mjs'
 import { lockDevice, nextEligible } from './scheduler.mjs'
 import { advanceRuns } from './workflow.mjs'
+import { advanceCockpitBatches } from './cockpit.mjs'
 import { tickCalls } from './callassistant.mjs'
 import { finish as manager_finish, resolve as manager_resolve, route, safely, tickManagers } from './manager.mjs'
 import { folderOfProject } from '../shared/address.mjs'
@@ -437,7 +438,7 @@ export function createChannel ({ pool, leaseSeconds, tickMs = 1000, isReady, web
   let again = false
   let outputSweepAt = 0
 
-  const newSession = (send, close) => ({ send, close, ready: false, sentThrough: 0, alive: true, queue: Promise.resolve(), voiceSeen: '', xraySeen: '' })
+  const newSession = (send, close) => ({ send, close, ready: false, sentThrough: 0, alive: true, queue: Promise.resolve(), voiceSeen: '', xraySeen: '', toolsSeen: '' })
   const welcome = device => ({ type: 'welcome', eventsAckedThrough: Number(device.events_through), leaseSeconds })
 
   /** Send commands after the session cursor. Returns how many were sent. */
@@ -479,6 +480,18 @@ export function createChannel ({ pool, leaseSeconds, tickMs = 1000, isReady, web
     if (seen) session.send({ type: 'xray' })
   }
 
+  async function nudgeTools (deviceId, session) {
+    const { rows } = await pool.query(
+      `SELECT id FROM qa_run WHERE device_id = $1 AND status = 'queued'
+       UNION ALL SELECT id FROM repo_read_job WHERE device_id = $1 AND status = 'queued'
+       UNION ALL SELECT id FROM environment_observation WHERE device_id = $1 AND status = 'queued'
+       ORDER BY 1 LIMIT 20`, [deviceId])
+    const seen = rows.map(r => r.id).join(',')
+    if (seen === session.toolsSeen) return
+    session.toolsSeen = seen
+    if (seen) session.send({ type: 'tools' })
+  }
+
   /** Close connections of devices that were revoked through another instance. */
   async function dropRevoked () {
     const held = [...new Set([...sessions.keys(), ...pollers.keys()])]
@@ -505,6 +518,7 @@ export function createChannel ({ pool, leaseSeconds, tickMs = 1000, isReady, web
         await tickManagers(pool)
         await tickCalls(pool)
         await advanceRuns(pool).catch(error => console.error(`Workflow runs: ${error.message}`))
+        await advanceCockpitBatches(pool).catch(error => console.error(`Cockpit batches: ${error.message}`))
         // A gate that a run has just reached waits for the owner without any agent having asked.
         await announce(pool).catch(error => console.error(error.message))
         for (const [deviceId, session] of sessions) {
@@ -513,6 +527,7 @@ export function createChannel ({ pool, leaseSeconds, tickMs = 1000, isReady, web
           await flush(deviceId, session)
           await nudgeVoice(deviceId, session)
           await nudgeXray(deviceId, session)
+          await nudgeTools(deviceId, session)
         }
         for (const [deviceId, poller] of pollers) {
           await dispatch(pool, deviceId, leaseSeconds)

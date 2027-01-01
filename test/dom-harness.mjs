@@ -11,7 +11,8 @@ const ROOT = new URL('../', import.meta.url)
 // ─── Worker side: minimal faithful DOM + browser globals ─────────────────────
 
 if (!isMainThread) {
-  const { baseUrl, initialUrl, cookie: initialCookie, localPath, sessionData, historyStack, historyIndex, hidden, notificationPermission, rootDir } = workerData
+  const { baseUrl, initialUrl, cookie: initialCookie, localPath, sessionData, historyStack, historyIndex, hidden, notificationPermission, rootDir, mode } = workerData
+  const isDesktop = mode === 'desktop'
   let currentCookie = initialCookie ?? ''
   const delays = new Map()
   const harness = {
@@ -141,6 +142,12 @@ if (!isMainThread) {
       while (n) { path.push(n); n = n.parentElement }
       path.push(document, windowObj)
       return path
+    }
+  }
+  class MiniCustomEvent extends MiniEvent {
+    constructor (type, init = {}) {
+      super(type, init)
+      this.detail = init.detail ?? null
     }
   }
 
@@ -513,7 +520,7 @@ if (!isMainThread) {
     return root
   }
 
-  const indexHtml = readFileSync(join(rootDir, 'web/index.html'), 'utf8')
+  const indexHtml = readFileSync(join(rootDir, isDesktop ? 'desktop/ui/index.html' : 'web/index.html'), 'utf8')
   const docRoot = parseHtml(indexHtml)
   const docBody = docRoot.querySelector('body')
   const docHead = docRoot.querySelector('head')
@@ -539,6 +546,10 @@ if (!isMainThread) {
     removeEventListener (type, fn) {
       const list = this._listeners.get(type)
       if (list) this._listeners.set(type, list.filter(f => f !== fn))
+    },
+    dispatchEvent (ev) {
+      for (const fn of [...(this._listeners.get(ev.type) ?? [])]) fn.call(document, ev)
+      return !ev.defaultPrevented
     }
   }
 
@@ -619,11 +630,15 @@ if (!isMainThread) {
   Object.defineProperty(globalThis, 'document', { value: document, configurable: true })
   Object.defineProperty(globalThis, 'Element', { value: MiniElement, configurable: true })
   Object.defineProperty(globalThis, 'Event', { value: MiniEvent, configurable: true })
+  Object.defineProperty(globalThis, 'CustomEvent', { value: MiniCustomEvent, configurable: true })
   Object.defineProperty(globalThis, 'location', { value: locationObj, configurable: true })
   Object.defineProperty(globalThis, 'history', { value: historyObj, configurable: true })
   Object.defineProperty(globalThis, 'localStorage', { value: localStore, configurable: true })
   Object.defineProperty(globalThis, 'sessionStorage', { value: sessionStore, configurable: true })
-  Object.defineProperty(globalThis, 'fetch', { value: wrappedFetch, configurable: true })
+  Object.defineProperty(globalThis, 'fetch', {
+    value: isDesktop ? async () => { throw new Error('Direct WebView fetch blocked by IPC-only CSP') } : wrappedFetch,
+    configurable: true
+  })
   const RealFormData = globalThis.FormData
   Object.defineProperty(globalThis, 'FormData', {
     value: class extends RealFormData {
@@ -692,11 +707,44 @@ if (!isMainThread) {
   const origConsoleError = console.error
   console.error = (...args) => { harness.errors.push(args.map(String).join(' ')); origConsoleError(...args) }
 
-  // Load the real web/app.js module.
-  await import(pathToFileURL(join(rootDir, 'web/app.js')).href)
-  parentPort.postMessage({ ready: true })
+  // Load either the real web/app.js or the real Mac Tauri workspace-host + shell (over native IPC).
+  const tauriPending = new Map()
+  let tauriCallId = 0
+  const tauriEventListeners = new Map()
+  if (isDesktop) {
+    globalThis.__TAURI__ = {
+      core: {
+        invoke (cmd, args = {}) {
+          const id = ++tauriCallId
+          return new Promise((resolve, reject) => {
+            tauriPending.set(id, { resolve, reject })
+            parentPort.postMessage({ tauriInvoke: { id, cmd, args } })
+          })
+        }
+      },
+      event: {
+        listen (name, cb) {
+          const list = tauriEventListeners.get(name) ?? []
+          list.push(cb)
+          tauriEventListeners.set(name, list)
+          return Promise.resolve(() => {})
+        }
+      }
+    }
+    globalThis.__emitTauriEvent = (name, payload) => {
+      for (const fn of tauriEventListeners.get(name) ?? []) fn({ event: name, payload })
+    }
+  }
 
   parentPort.on('message', async msg => {
+    if (msg.tauriReply) {
+      const p = tauriPending.get(msg.tauriReply.id)
+      if (!p) return
+      tauriPending.delete(msg.tauriReply.id)
+      if (msg.tauriReply.ok) p.resolve(msg.tauriReply.result)
+      else p.reject(new Error(msg.tauriReply.error))
+      return
+    }
     try {
       let result
       if (msg.op === 'eval') {
@@ -737,6 +785,14 @@ if (!isMainThread) {
       parentPort.postMessage({ id: msg.id, ok: false, error: `${error.name}: ${error.message}\n${error.stack}` })
     }
   })
+
+  if (isDesktop) {
+    await import(pathToFileURL(join(rootDir, 'desktop/ui/workspace-host.js')).href)
+    await import(pathToFileURL(join(rootDir, 'desktop/ui/shell.js')).href)
+  } else {
+    await import(pathToFileURL(join(rootDir, 'web/app.js')).href)
+  }
+  parentPort.postMessage({ ready: true })
 }
 
 // ─── Main thread API ─────────────────────────────────────────────────────────
@@ -747,11 +803,11 @@ export function createBrowser ({ baseUrl, initialLocalStorage = {} }) {
   writeFileSync(localPath, JSON.stringify(initialLocalStorage))
   const workers = new Set()
 
-  function spawnWindow ({ url = '/', cookie = '', sessionData = {}, historyStack = null, historyIndex = null, hidden = false, notificationPermission = 'default' }) {
+  function spawnWindow ({ url = '/', cookie = '', sessionData = {}, historyStack = null, historyIndex = null, hidden = false, notificationPermission = 'default', mode = 'web', tauriHandler = null }) {
     const worker = new Worker(new URL(import.meta.url), {
       workerData: {
         baseUrl, initialUrl: url, cookie, localPath, sessionData, historyStack, historyIndex,
-        hidden, notificationPermission, rootDir: new URL('.', ROOT).pathname
+        hidden, notificationPermission, mode, rootDir: new URL('.', ROOT).pathname
       }
     })
     workers.add(worker)
@@ -759,7 +815,17 @@ export function createBrowser ({ baseUrl, initialLocalStorage = {} }) {
     const pending = new Map()
     let readyResolve, readyReject
     const ready = new Promise((res, rej) => { readyResolve = res; readyReject = rej })
-    worker.on('message', msg => {
+    worker.on('message', async msg => {
+      if (msg.tauriInvoke) {
+        const { id, cmd, args } = msg.tauriInvoke
+        try {
+          const result = await tauriHandler(cmd, args)
+          worker.postMessage({ tauriReply: { id, ok: true, result } })
+        } catch (err) {
+          worker.postMessage({ tauriReply: { id, ok: false, error: err?.message || String(err) } })
+        }
+        return
+      }
       if (msg.ready) return readyResolve()
       const p = pending.get(msg.id)
       if (!p) return
@@ -803,10 +869,15 @@ export function createBrowser ({ baseUrl, initialLocalStorage = {} }) {
         }
         const diag = await win.eval(`return {
           hash: location.hash,
-          stageHidden: document.getElementById('stage').hidden,
-          destHidden: document.getElementById('destination').hidden,
-          destText: document.getElementById('destination').textContent,
-          loginHidden: document.getElementById('login').hidden,
+          stageHidden: document.getElementById('stage')?.hidden,
+          destHidden: document.getElementById('destination')?.hidden,
+          destText: document.getElementById('destination')?.textContent,
+          loginHidden: document.getElementById('login')?.hidden,
+          wsShellHidden: document.getElementById('ws-shell')?.hidden,
+          wsError: document.getElementById('ws-error')?.textContent,
+          projectsHidden: document.getElementById('projects')?.hidden,
+          projectsText: document.getElementById('projects')?.textContent?.slice(0, 200),
+          projectContext: document.getElementById('project-context')?.textContent,
           errors: __harness.errors
         }`)
         throw new Error(`Timed out waiting for ${what}: ${JSON.stringify(diag)}`)

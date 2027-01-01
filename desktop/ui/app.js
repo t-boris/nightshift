@@ -74,6 +74,7 @@ function render () {
   $('toggle').disabled = !usable && !s.running
   $('pause').textContent = s.paused ? 'Resume new work' : 'Pause new work'
   $('cockpit').disabled = !s.paired
+  if ($('open-browser')) $('open-browser').disabled = !s.paired
 
   $('paired').hidden = !s.paired
   $('pair-form').hidden = Boolean(usable)
@@ -140,7 +141,7 @@ function renderReadiness (s, usable) {
         : 'No coding agent installed (static tools separate)'
   $('ready-agents').textContent = [agentLine, managerNote].filter(Boolean).join(' · ')
 
-  let next = { label: 'Open Cockpit', reason: 'Connected repository, working folder and executor are ready.', act: () => invoke('open_site', { url: s.paired.site }).catch(e => say(String(e))) }
+  let next = { label: 'Open Project Workspace', reason: 'Connected repository, working folder and executor are ready.', act: () => document.querySelector('[data-show="workspace"]')?.click() }
   if (!usable) {
     next = { label: 'Sign in and pair', reason: 'Pair this Mac with your NightShift site first.', act: () => $('pair-site')?.focus() }
   } else if (!s.workspace) {
@@ -643,7 +644,8 @@ $('ready-log-toggle').addEventListener('click', async () => {
 })
 $('ready-log-refresh').addEventListener('click', refreshReadinessLog)
 $('pause').addEventListener('click', () => run([status?.paused ? 'resume' : 'pause'], { quiet: true }))
-$('cockpit').addEventListener('click', () => invoke('open_site', { url: status.paired.site }).catch(e => say(String(e))))
+$('cockpit').addEventListener('click', () => document.querySelector('[data-show="workspace"]')?.click())
+$('open-browser')?.addEventListener('click', () => status?.paired?.site && invoke('open_site', { url: status.paired.site }).catch(e => say(String(e))))
 $('unpair').addEventListener('click', () => run(['unpair']))
 // Sign in through the browser: show the code, open the approval page and wait for the answer.
 let waiting = null

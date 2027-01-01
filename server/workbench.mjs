@@ -1,5 +1,6 @@
 // Unified project readiness and compact workbench projection (Wave 1 REQ-001, F38, F92).
 import { posix, win32 } from 'node:path'
+import { qualifiesDeploymentGate } from '../shared/deployment-verification.mjs'
 import { folderOfProject, isFolderName } from '../shared/address.mjs'
 import { projectMembership } from './access.mjs'
 import { formatDelivery } from './delivery.mjs'
@@ -120,7 +121,9 @@ export async function projectWorkbench (pool, githubApp, accountId, projectId) {
     { rows: ownClones },
     { rows: requests },
     { rows: items },
-    { rows: projectTasks }
+    { rows: projectTasks },
+    { rows: environments },
+    { rows: surfaceCounts }
   ] = await Promise.all([
     pool.query('SELECT id, name, email FROM account WHERE id = $1', [accountId]),
     github.status(pool, githubApp, accountId),
@@ -178,6 +181,9 @@ export async function projectWorkbench (pool, githubApp, accountId, projectId) {
          (SELECT count(*)::int FROM approval ap JOIN attempt p ON p.id = ap.attempt_id
           WHERE p.task_id = t.id AND ap.status = 'pending' AND ap.routed_to IS NULL) AS pending_approvals,
          att.id AS attempt_id, att.branch, att.base_commit, att.result->>'headCommit' AS head_commit,
+         att.result->'usage' AS attempt_usage, att.cost AS attempt_cost, att.launch->>'model' AS attempt_model,
+         CASE WHEN att.finished_at IS NOT NULL
+           THEN extract(epoch FROM (att.finished_at - coalesce(att.launch_granted_at, att.created_at)))::float END AS duration_seconds,
          CASE WHEN t.account_id = $2 OR att.output_redacted THEN att.result->>'summary' END AS summary,
          (SELECT coalesce(jsonb_agg(jsonb_build_object('mode', a2.mode, 'result', a2.result) ORDER BY a2.generation), '[]'::jsonb)
           FROM attempt a2 WHERE a2.task_id = t.id AND a2.mode = 'ci') AS ci_attempts,
@@ -194,7 +200,27 @@ export async function projectWorkbench (pool, githubApp, accountId, projectId) {
            OR (t.shared_project_id = $1 AND ${projectMembership('$1', '$2')})
            OR (t.work_item_id IS NOT NULL AND CASE WHEN pr.id IS NULL THEN r.project_id ELSE pr.project_id END = $1 AND ${projectMembership('$1', '$2')})
          )
-       ORDER BY t.updated_at DESC, t.number DESC LIMIT 120`, [projectId, accountId])
+       ORDER BY t.updated_at DESC, t.number DESC LIMIT 120`, [projectId, accountId]),
+    pool.query(
+      `SELECT e.id, e.name, e.kind, e.base_url, e.expected_sha,
+              o.id AS obs_id, o.observed_sha, o.served_revision, o.comparison, o.health_ready,
+              o.smoke_outcome, o.smoke_summary, o.status AS obs_status, o.reason AS obs_reason,
+              o.logs AS obs_logs, o.observed_at
+       FROM project_environment e
+       LEFT JOIN LATERAL (
+         SELECT * FROM environment_observation
+         WHERE environment_id = e.id ORDER BY created_at DESC LIMIT 1
+       ) o ON true
+       WHERE e.project_id = $1 ORDER BY e.name`, [projectId]),
+    pool.query(
+      `SELECT
+         (SELECT count(*)::int FROM cockpit_batch WHERE project_id = $1) AS cockpit_batches,
+         (SELECT count(*)::int FROM cockpit_batch WHERE project_id = $1 AND status = 'running') AS active_batches,
+         (SELECT count(*)::int FROM discussion_thread WHERE project_id = $1) AS discussions,
+         (SELECT count(*)::int FROM qa_scenario WHERE project_id = $1) AS qa_scenarios,
+         (SELECT count(*)::int FROM project_prototype WHERE project_id = $1) AS prototypes,
+         (SELECT count(*)::int FROM xray_run WHERE project_id = $1 AND (initiator_account_id = $2 OR shared_with_project = true)) AS xray_runs`,
+      [projectId, accountId])
   ])
 
   const repositories = projectRepos.map(repo => ({
@@ -278,6 +304,10 @@ export async function projectWorkbench (pool, githubApp, accountId, projectId) {
       integratedAt: t.integrated_at,
       pendingApprovals: t.pending_approvals,
       summary: t.summary ?? null,
+      model: t.attempt_model ?? null,
+      durationSeconds: t.duration_seconds != null ? Number(t.duration_seconds) : null,
+      usage: t.attempt_usage ?? null,
+      cost: t.attempt_cost ?? null,
       pullRequest: t.pull_request ?? null,
       delivery,
       executorCi,
@@ -421,6 +451,19 @@ export async function projectWorkbench (pool, githubApp, accountId, projectId) {
       recommendedDeviceId: recommended?.id ?? null,
       nextAction
     },
+    environments: environments.map(e => {
+      const latest = e.obs_id ? {
+        id: e.obs_id, expectedSha: e.expected_sha, observedSha: e.observed_sha, servedRevision: e.served_revision,
+        comparison: e.comparison, healthReady: e.health_ready, smokeOutcome: e.smoke_outcome,
+        smokeSummary: e.smoke_summary, status: e.obs_status, reason: e.obs_reason,
+        logs: e.obs_logs, observedAt: e.observed_at
+      } : null
+      return {
+        id: e.id, name: e.name, kind: e.kind, baseUrl: e.base_url, expectedSha: e.expected_sha,
+        latest: latest ? { ...latest, qualifiesGate: qualifiesDeploymentGate(latest) } : null
+      }
+    }),
+    surfaces: surfaceCounts[0] ?? { cockpit_batches: 0, active_batches: 0, discussions: 0, qa_scenarios: 0, prototypes: 0, xray_runs: 0 },
     rows
   }
 }

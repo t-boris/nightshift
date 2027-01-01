@@ -1,11 +1,26 @@
 // Fragments keep object IDs out of HTTP logs. There is no implicit project, even
 // when a different window last visited one. Only explicit top-level pages are global.
 const pages = ['projects', 'tasks', 'items', 'flows', 'discovery', 'computers', 'account', 'usage', 'spending', 'inbox']
-const facets = ['overview', 'agents', 'tasks', 'items', 'flows', 'discovery', 'xray', 'settings']
+const facets = ['overview', 'cockpit', 'xray', 'qa', 'discussions', 'files', 'deployments', 'usage', 'agents', 'tasks', 'items', 'flows', 'discovery', 'settings']
 const settings = ['general', 'repositories', 'computers', 'costs', 'roles', 'activity']
-const endpoints = { task: 'tasks', item: 'items', run: 'runs', workflow: 'workflows', call: 'discoveries', conversation: 'tasks', notice: 'call-notices', xrayRun: 'xray/runs' }
-const kinds = { tasks: 'task', items: 'item', discovery: 'call', computers: 'conversation', inbox: 'notice', xray: 'xrayRun' }
-const tools = { xray: { facet: 'xray', kind: 'xrayRun' } }
+const endpoints = {
+  task: 'tasks', item: 'items', run: 'runs', workflow: 'workflows', call: 'discoveries', conversation: 'tasks',
+  notice: 'call-notices', xrayRun: 'xray/runs', cockpitBatch: 'cockpit/batches',
+  discussionThread: 'discussions', qaRun: 'qa/runs', prototype: 'prototypes', environmentObservation: 'environment-observations'
+}
+const kinds = {
+  tasks: 'task', items: 'item', discovery: 'call', computers: 'conversation', inbox: 'notice',
+  xray: 'xrayRun', cockpit: 'cockpitBatch', discussions: 'discussionThread', qa: 'qaRun',
+  files: 'prototype', deployments: 'environmentObservation'
+}
+const tools = {
+  xray: { facet: 'xray', kind: 'xrayRun' },
+  cockpit: { facet: 'cockpit', kind: 'cockpitBatch' },
+  discussions: { facet: 'discussions', kind: 'discussionThread' },
+  qa: { facet: 'qa', kind: 'qaRun' },
+  files: { facet: 'files', kind: 'prototype' },
+  deployments: { facet: 'deployments', kind: 'environmentObservation' }
+}
 const missing = () => { throw Object.assign(new Error('Not found'), { status: 404 }) }
 
 export function parse (hash) {
@@ -85,7 +100,7 @@ export async function resolve (route, overview, api) {
     const parent = detail.projectId !== undefined ? detail.projectId
       : detail.project_id !== undefined ? detail.project_id
         : overview.repositories.find(r => r.id === detail.repository_id)?.project_id
-    if ((project || ['workflow', 'call', 'run', 'xrayRun'].includes(kind)) && (parent || '') !== project) return missing()
+    if ((project || ['workflow', 'call', 'run', 'xrayRun', 'cockpitBatch', 'discussionThread', 'qaRun', 'prototype', 'environmentObservation'].includes(kind)) && (parent || '') !== project) return missing()
   }
   return { ...route, detail }
 }
@@ -116,9 +131,11 @@ export function tabs (storage, owner) {
       const href = address(route)
       const title = {
         task: 'Task #' + detail.number, item: 'Item #' + detail.number, run: 'Run #' + detail.number,
-        conversation: 'Chat #' + detail.number, call: 'Call', workflow: 'Workflow', xrayRun: 'X-Ray'
+        conversation: 'Chat #' + detail.number, call: 'Call', workflow: 'Workflow', xrayRun: 'X-Ray',
+        cockpitBatch: 'Cockpit', discussionThread: 'Discussion', qaRun: 'QA', prototype: 'Prototype',
+        environmentObservation: 'Environment'
       }[kind]
-      const label = (detail.title || detail.item || detail.name || detail.instruction
+      const label = (detail.title || detail.scenarioName || detail.environmentName || detail.item || detail.name || detail.instruction
         || (detail.repositoryName && detail.resolvedSha ? `${detail.repositoryName} @ ${detail.resolvedSha.slice(0, 8)}` : '')
       ).split('\n')[0].slice(0, 60)
       const entry = { href, kind, id, title, label }

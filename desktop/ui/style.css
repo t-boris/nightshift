@@ -75,3 +75,20 @@ label.check { display: inline-flex; width: auto; margin: 0; gap: 2px; }
 .readiness-cell code { font-size: 11px; overflow-wrap: anywhere; }
 .readiness-log { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
 .readiness-log .terminal { height: 12rem; }
+
+/* Embedded shared Project Workspace inside the Mac window. */
+#shell main:has([data-page="workspace"]:not([hidden])) { background: var(--bg); padding: 0; overflow: hidden; display: flex; flex-direction: column; }
+[data-page="workspace"] { display: flex; flex-direction: column; flex: 1; min-height: 0; height: 100%; }
+[data-page="workspace"][hidden] { display: none; }
+#ws-auth-gate { margin: 16px auto; max-width: 34rem; }
+#ws-shell { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+#ws-shell[hidden] { display: none; }
+#ws-topbar { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--line); background: var(--bg-side); flex: none; }
+#ws-topbar .spacer { flex: 1; }
+#ws-breadcrumbs { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#ws-body { display: flex; flex: 1; min-height: 0; overflow: hidden; }
+#ws-body #project-nav { flex: none; }
+#ws-content { flex: 1; min-width: 0; overflow: auto; padding: 12px 14px; }
+#ws-content > section[hidden] { display: none; }
+#ws-content #items, #ws-content #flows { display: grid; grid-template-columns: minmax(14rem, 20rem) minmax(0, 1fr); gap: 12px; }
+#ws-content #items[hidden], #ws-content #flows[hidden] { display: none; }

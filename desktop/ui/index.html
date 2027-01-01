@@ -22,6 +22,7 @@
   <div id="shell">
     <nav aria-label="Sections">
       <button type="button" data-show="computer" data-icon="monitor" aria-current="page">This computer</button>
+      <button type="button" data-show="workspace" data-icon="workflow" aria-current="false">Project</button>
       <button type="button" data-show="live" data-icon="activity" aria-current="false">Working now</button>
       <button type="button" data-show="folders" data-icon="folder" aria-current="false">Repositories</button>
       <button type="button" data-show="agents" data-icon="bot" aria-current="false">Agents</button>
@@ -60,7 +61,8 @@
       <button id="ready-log-toggle" type="button" class="plain" aria-expanded="false" aria-controls="ready-log-panel">Executor log</button>
       <button id="toggle">Start executor</button>
       <button id="pause" class="plain">Pause new work</button>
-      <button id="cockpit" class="plain">Open Cockpit</button>
+      <button id="cockpit" class="plain">Open Project Workspace</button>
+      <button id="open-browser" class="plain">Open in browser</button>
     </div>
     <div id="ready-log-panel" class="readiness-log" hidden>
       <div class="readiness-head">
@@ -101,6 +103,53 @@
       </details>
     </form>
   </section>
+      </div>
+      <div class="page wide" data-page="workspace" hidden>
+  <section id="ws-auth-gate" aria-label="Project workspace sign-in">
+    <h2>Sign in to Project Workspace</h2>
+    <p class="hint">The project workspace uses your personal NightShift sign-in (separate from this Mac's device pairing). Pairing alone cannot read project data.</p>
+    <form id="ws-signin-form">
+      <label>Site address <input id="ws-site" value="http://localhost:4317" required></label>
+      <div class="actions">
+        <button id="ws-signin-btn" type="submit">Sign in in browser</button>
+      </div>
+    </form>
+    <p id="ws-signin-waiting" class="note" hidden>Approve this Mac workspace in your browser. Verify code <strong id="ws-signin-code"></strong>.</p>
+    <p id="ws-auth-error" class="error" role="alert" hidden></p>
+  </section>
+  <div id="ws-shell" hidden>
+    <div id="ws-topbar">
+      <button id="ws-all-projects" type="button" class="plain" hidden>All projects</button>
+      <span id="ws-breadcrumbs" class="hint">Projects</span>
+      <span class="spacer"></span>
+      <small id="ws-account" class="hint"></small>
+      <button id="ws-refresh" type="button" class="plain">Refresh</button>
+      <button id="ws-open-browser" type="button" class="plain">Open in browser</button>
+      <button id="ws-sign-out" type="button" class="plain">Sign out</button>
+    </div>
+    <p id="ws-notice" class="note" role="status" hidden></p>
+    <p id="ws-error" class="error" role="alert" hidden></p>
+    <div id="ws-body">
+      <nav id="project-nav" aria-label="Project" hidden></nav>
+      <div id="ws-content">
+        <section id="projects" hidden></section>
+        <section id="items" hidden>
+          <aside id="item-list"></aside>
+          <article id="item-detail"></article>
+        </section>
+        <section id="usage" hidden></section>
+        <section id="flows" hidden>
+          <aside id="flow-list"></aside>
+          <article id="flow-detail"></article>
+        </section>
+        <section id="discovery" hidden>
+          <article id="discovery-page"></article>
+        </section>
+        <section id="spending" hidden></section>
+        <section id="ws-task" hidden></section>
+      </div>
+    </div>
+  </div>
       </div>
       <div class="page wide" data-page="live" hidden>
   <div id="live-centre">
@@ -190,6 +239,7 @@
   </div>
   <footer id="status-bar"><small id="home"></small></footer>
   <script type="module" src="app.js"></script>
+  <script type="module" src="workspace-host.js"></script>
   <script type="module" src="shell.js"></script>
 </body>
 </html>

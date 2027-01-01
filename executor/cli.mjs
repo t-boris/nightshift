@@ -27,6 +27,7 @@ import { acquireLock, ensureHome, readJson, runningPid, writeJson } from './stat
 import { destinationsOf, exclude, reconcile, setWorkspace, workspaceOf } from './workspace.mjs'
 import { managerAccess, managerCodexProfile, projectCodexAvailable } from './project-scope.mjs'
 import { CodexAppServer, browserCodexLogin } from './codex.mjs'
+import { siteApi, siteAuthPoll, siteAuthStart, siteSignOut, siteStatus } from './site-session.mjs'
 
 const USAGE = `Usage: npm run executor -- <command>
 
@@ -848,6 +849,21 @@ const commands = {
     if (!pid) return console.log('The executor is not running')
     process.kill(pid, 'SIGTERM')
     console.log('Stop requested')
+  },
+
+  async site ([action, ...rest]) {
+    if (action === 'status') return console.log(JSON.stringify(siteStatus(home)))
+    if (action === 'auth-start') return console.log(JSON.stringify(await siteAuthStart(home, rest[0])))
+    if (action === 'auth-poll') return console.log(JSON.stringify(await siteAuthPoll(home)))
+    if (action === 'sign-out') return console.log(JSON.stringify(await siteSignOut(home)))
+    if (action === 'api') {
+      const chunks = []
+      for await (const chunk of process.stdin) chunks.push(chunk)
+      const raw = Buffer.concat(chunks).toString('utf8').trim()
+      const payload = raw ? JSON.parse(raw) : {}
+      return console.log(JSON.stringify(await siteApi(home, payload)))
+    }
+    throw new Error('Use site status | auth-start [site] | auth-poll | sign-out | api')
   },
 
   async unpair () {

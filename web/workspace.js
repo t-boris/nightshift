@@ -7,6 +7,11 @@ import { createProjectScope } from './project-scope.js'
 import * as projects from './projects.js'
 import * as work from './work.js'
 import * as xray from './xray.js'
+import * as cockpit from './cockpit.js'
+import * as qa from './qa.js'
+import * as discussions from './discussions.js'
+import * as files from './files.js'
+import * as deployments from './deployments.js'
 import { activePlanLimit } from './spend.js'
 
 let ui
@@ -15,11 +20,14 @@ const scope = createProjectScope()
 
 // What is configured (repositories, computers, costs and limits) is in Settings, so the list holds what is worked in.
 export const FACETS = [
-  ['overview', 'house', 'Overview'], ['agents', 'bot', 'Agents'], ['tasks', 'list-checks', 'Tasks'], ['items', 'clipboard-list', 'Work items'],
-  ['flows', 'workflow', 'Workflows'], ['discovery', 'calendar-days', 'Calls'], ['xray', 'compass', 'X-Ray'], ['settings', 'sliders-horizontal', 'Settings']
+  ['overview', 'house', 'Overview'], ['cockpit', 'workflow', 'Cockpit'], ['xray', 'compass', 'X-Ray'],
+  ['qa', 'shield', 'E2E QA'], ['discussions', 'messages-square', 'Discussions'], ['files', 'file-text', 'Files & Preview'],
+  ['deployments', 'activity', 'Deployments'], ['usage', 'chart-column', 'AI Usage'],
+  ['agents', 'bot', 'Agents'], ['tasks', 'list-checks', 'Tasks'], ['items', 'clipboard-list', 'Work items'],
+  ['flows', 'workflow', 'Workflows'], ['discovery', 'calendar-days', 'Calls'], ['settings', 'sliders-horizontal', 'Settings']
 ]
 /** The sections that are drawn by a screen of the site, and which one. */
-export const BORROWED = { tasks: 'work', items: 'items', flows: 'flows', discovery: 'discovery' }
+export const BORROWED = { tasks: 'work', items: 'items', flows: 'flows', discovery: 'discovery', usage: 'usage' }
 /** The sections of Settings, the page where the project is configured. */
 const SECTIONS = [['general', 'sliders-horizontal', 'General'], ['roles', 'bot', 'Roles'], ['repositories', 'git-branch', 'Repositories'], ['computers', 'monitor', 'Computers'], ['costs', 'wallet', 'Costs'], ['activity', 'list', 'Activity']]
 /** Sections that moved into Settings: a choice saved in this browser, or an old link, goes there. */
@@ -38,6 +46,7 @@ const DAY = 86400000
 const state = {
   start: false, manager: false, adding: false, addDevice: null, preparation: null, deleting: null, section: 'general',
   importing: false, readinessLog: false, rechecking: false, selectedDeviceId: '', selectedRowId: '',
+  checkedItemIds: [],
   detailTab: 'details', narrowDetail: false, rowMenu: null, tableScrollTop: 0, actionError: '', actionNotice: ''
 }
 // When the delete button of a project was pressed once; a second press counts only after a moment, so a double click does not delete.
@@ -90,9 +99,15 @@ function returnToRowList () {
 export function reset () {
   scope.reset('')
   xray.reset()
+  cockpit.reset()
+  qa.reset()
+  discussions.reset()
+  files.reset()
+  deployments.reset()
   Object.assign(state, {
     start: false, manager: false, adding: false, addDevice: null, preparation: null, deleting: null, section: 'general',
     importing: false, readinessLog: false, rechecking: false, selectedDeviceId: '', selectedRowId: '',
+    checkedItemIds: [],
     detailTab: 'details', narrowDetail: false, rowMenu: null, tableScrollTop: 0, actionError: '', actionNotice: ''
   })
   Object.assign(draft, { deviceId: null, agent: null, model: null, permission: null, remember: false })
@@ -169,7 +184,13 @@ function topBar (project, title, summary, { start = true, overviewActions = fals
     el('h1', {}, el('span', { class: 'crumb' }, `${project.name} /`), ` ${title}`), el('span', { class: 'grow' }),
     overviewActions && el('div', { class: 'ws-cmd-bar', role: 'toolbar', 'aria-label': 'Workbench commands' },
       cmdIcon('download', 'Import GitHub issue', () => { state.importing = !state.importing; render() }, { active: state.importing, focusKey: 'wb-cmd-import' }),
+      cmdIcon('workflow', 'Open Copilot Cockpit queue', () => ui.setFacet('cockpit'), { focusKey: 'wb-cmd-cockpit' }),
       cmdIcon('compass', 'Open Code X-Ray', () => ui.setFacet('xray'), { focusKey: 'wb-cmd-xray' }),
+      cmdIcon('shield', 'Open End-to-End QA', () => ui.setFacet('qa'), { focusKey: 'wb-cmd-qa' }),
+      cmdIcon('messages-square', 'Open Discussions', () => ui.setFacet('discussions'), { focusKey: 'wb-cmd-discussions' }),
+      cmdIcon('file-text', 'Open Files, Docs & Preview', () => ui.setFacet('files'), { focusKey: 'wb-cmd-files' }),
+      cmdIcon('activity', 'Open Deployments & CI', () => ui.setFacet('deployments'), { focusKey: 'wb-cmd-deployments' }),
+      cmdIcon('chart-column', 'Open Project AI Usage', () => ui.setFacet('usage'), { focusKey: 'wb-cmd-usage' }),
       cmdIcon('refresh-cw', 'Recheck project readiness', () => recheckProject(project.id), { busy: state.rechecking, focusKey: 'wb-cmd-recheck' }),
       cmdIcon('terminal', 'Toggle readiness and preparation log', () => { state.readinessLog = !state.readinessLog; render() }, { active: state.readinessLog, focusKey: 'wb-cmd-log' }),
       cmdIcon('folder', 'Repositories and computer setup', () => openSection('repositories'), { focusKey: 'wb-cmd-repos' })),
@@ -572,17 +593,23 @@ function selectRow (row, { tab = 'details', openNarrow = true } = {}) {
   render()
 }
 
-function workbenchDetailPane (project, row) {
+function workbenchDetailPane (project, row, environments = []) {
   const { el } = ui
   if (!row) {
     return el('aside', { class: 'ws-card wb-detail empty', 'aria-label': 'Selected item details' },
       el('h2', {}, 'Details'),
-      el('p', { class: 'hint' }, 'Select a row in the queue to inspect its full title, linked PR, required CI checks, identities and execution log.'))
+      el('p', { class: 'hint' }, 'Select a row in the queue to inspect its full title, linked PR, required CI checks, environments, usage, identities and execution log.'))
   }
   const task = row.task
   const delivery = task?.delivery
   const prUrl = delivery?.url ?? task?.pullRequest?.url ?? null
   const prNumber = delivery?.number ?? task?.pullRequest?.number ?? null
+  const durationText = task?.durationSeconds != null
+    ? (task.durationSeconds < 60 ? `${Math.round(task.durationSeconds)} s` : `${Math.round(task.durationSeconds / 60)} min`)
+    : '—'
+  const usageText = task?.usage?.totalTokens != null
+    ? `${Number(task.usage.totalTokens).toLocaleString()} tokens${task.cost?.usd != null ? ` · ${dollars(task.cost.usd)}` : ''}`
+    : task?.cost?.usd != null ? dollars(task.cost.usd) : 'Not reported'
 
   const runDeliveryAction = async (fn, successMsg) => {
     state.actionError = ''
@@ -685,10 +712,26 @@ function workbenchDetailPane (project, row) {
         ? el('button', { type: 'button', class: 'link wb-inline-link', onclick: () => ui.openComputer(row.computer.id) },
             `${row.computer.name}${row.computer.online ? '' : ' (offline)'}`)
         : '—'),
-      el('dt', {}, 'Agent'), el('dd', {}, row.agent ? ui.agentName(row.agent) : '—'),
+      el('dt', {}, 'Agent'), el('dd', {}, row.agent ? `${ui.agentName(row.agent)}${task?.model ? ` (${task.model})` : ''}` : '—'),
       el('dt', {}, 'GitHub PR author'), el('dd', {}, delivery?.githubAuthor ? `@${delivery.githubAuthor}` : '—'),
+      el('dt', {}, 'Duration & usage'), el('dd', {}, `${durationText} · ${usageText}`),
       task?.branch && [el('dt', {}, 'Branch'), el('dd', {}, el('code', {}, task.branch))],
       task?.headCommit && [el('dt', {}, 'Checked SHA'), el('dd', {}, el('code', {}, task.headCommit.slice(0, 12)))]),
+    environments.length > 0 && el('div', { class: 'wb-block' },
+      el('div', { class: 'ws-row wrap' },
+        el('strong', {}, 'Environments & served revision'),
+        el('span', { class: 'grow' }),
+        el('button', { type: 'button', class: 'plain', onclick: () => ui.setFacet('deployments') }, icon('activity', 12), ' Deployments')),
+      el('ul', { class: 'ci-check-list' }, environments.map(env => {
+        const obs = env.latest
+        const tone = obs?.qualifiesGate ? 'ok' : obs ? 'bad' : 'wait'
+        const detail = obs
+          ? `${obs.observedSha ? obs.observedSha.slice(0, 10) : 'unknown'} (${obs.comparison}) · health ${obs.healthReady === true ? 'ready' : obs.healthReady === false ? 'fail' : 'unknown'}`
+          : 'Not probed yet'
+        return el('li', {},
+          el('span', {}, el('strong', {}, env.name), ` · ${detail}`),
+          el('span', { class: `ws-chip ${tone}` }, obs?.qualifiesGate ? 'Verified' : obs?.smokeOutcome || 'Pending'))
+      }))),
     task?.statusReason && el('p', { class: 'note' }, task.statusReason),
     delivery && el('div', { class: `wb-block delivery-status ci-${delivery.ciState}` },
       el('div', { class: 'ws-row wrap' },
@@ -718,6 +761,17 @@ function workbenchDetailPane (project, row) {
     el('div', { class: 'actions' },
       row.itemId && el('button', { type: 'button', class: 'plain', onclick: () => ui.openObject('item', row.itemId) }, icon('clipboard-list', 13), ` Open Item #${row.itemNumber}`),
       row.canOpenTask && el('button', { type: 'button', class: 'plain', onclick: () => ui.openProjectTask(task.id) }, icon('list-checks', 13), ` Open Task #${task.number}`),
+      row.itemId && ['ready', 'implementing'].includes(row.state) && el('button', {
+        type: 'button', class: 'plain',
+        onclick: () => { cockpit.preselectWorkItems([row.itemId]); ui.setFacet('cockpit') }
+      }, icon('workflow', 13), ' Cockpit'),
+      row.itemId && el('button', {
+        type: 'button', class: 'plain',
+        onclick: () => { discussions.openForWorkItem(row.itemId); ui.setFacet('discussions') }
+      }, icon('messages-square', 13), ' Discuss'),
+      el('button', { type: 'button', class: 'plain', onclick: () => ui.setFacet('qa') }, icon('shield', 13), ' QA'),
+      el('button', { type: 'button', class: 'plain', onclick: () => ui.setFacet('files') }, icon('file-text', 13), ' Files'),
+      el('button', { type: 'button', class: 'plain', onclick: () => ui.setFacet('usage') }, icon('chart-column', 13), ' Usage'),
       prUrl && el('a', { class: 'button-link', href: prUrl, target: '_blank', rel: 'noopener noreferrer' }, icon('external-link', 13), ` PR #${prNumber}`),
       row.canSyncPr && !delivery && el('button', {
         type: 'button', class: 'plain',
@@ -857,6 +911,16 @@ function workbenchSection (project, workbench) {
         el('span', { class: 'grow' }),
         el('button', {
           type: 'button', class: 'plain',
+          onclick: () => {
+            const readyIds = state.checkedItemIds.length
+              ? state.checkedItemIds
+              : rows.filter(r => r.itemId && ['ready', 'implementing'].includes(r.state)).map(r => r.itemId)
+            cockpit.preselectWorkItems(readyIds)
+            ui.setFacet('cockpit')
+          }
+        }, icon('workflow', 13), state.checkedItemIds.length ? ` Launch ${state.checkedItemIds.length} in Cockpit` : ' Pilot queue'),
+        el('button', {
+          type: 'button', class: 'plain',
           onclick: () => { state.importing = !state.importing; render() }
         }, icon('download', 13), ' Import issue'),
         el('button', {
@@ -864,7 +928,7 @@ function workbenchSection (project, workbench) {
           onclick: () => { ui.setFacet('tasks'); setTimeout(() => $('instruction')?.focus(), 500) }
         }, icon('plus', 13), ' New task')),
       tableContent),
-    workbenchDetailPane(project, selected))
+    workbenchDetailPane(project, selected, workbench?.environments ?? []))
 }
 
 function overviewPage (project, summary, overview, { sharedTasks, workbench }) {
@@ -1329,7 +1393,17 @@ function settingsPage (project, summary, overview, { members, workflows, changes
 
 // The page ---------------------------------------------------------------------------------------------------------
 
-const PAGES = { overview: overviewPage, agents: agentsPage, xray: project => xray.renderPage(project, () => render()), settings: settingsPage }
+const PAGES = {
+  overview: overviewPage,
+  cockpit: project => cockpit.renderPage(project, () => render()),
+  xray: project => xray.renderPage(project, () => render()),
+  qa: project => qa.renderPage(project, () => render()),
+  discussions: project => discussions.renderPage(project, () => render()),
+  files: project => files.renderPage(project, () => render()),
+  deployments: project => deployments.renderPage(project, () => render()),
+  agents: agentsPage,
+  settings: settingsPage
+}
 const TITLES = Object.fromEntries(FACETS.map(([id, , title]) => [id, title]))
 
 /** The cards of all projects, or the section of the chosen project that is drawn here. */
@@ -1350,6 +1424,16 @@ export async function render (routeDetail = null) {
     ? (await scope.open(ui.api, project.id, { force: true })).data ?? scope.snapshot() : null
   if (facet === 'xray') {
     await xray.load(project.id, { routeRun: routeDetail, force: Boolean(routeDetail) })
+  } else if (facet === 'cockpit') {
+    await cockpit.load(project.id, { routeBatch: routeDetail, force: true })
+  } else if (facet === 'qa') {
+    await qa.load(project.id, { routeRun: routeDetail, force: true })
+  } else if (facet === 'discussions') {
+    await discussions.load(project.id, { routeThread: routeDetail, force: true })
+  } else if (facet === 'files') {
+    await files.load(project.id, { routeProto: routeDetail, force: Boolean(routeDetail) })
+  } else if (facet === 'deployments') {
+    await deployments.load(project.id, { routeObs: routeDetail, force: true })
   }
   const [people, flow, history, grantsData] = await Promise.all([
     facet === 'settings' && section === 'general' ? ui.api(`/api/projects/${project.id}/members`) : {},
@@ -1387,8 +1471,13 @@ export async function render (routeDetail = null) {
   } : [scope.loading(), scope.error()]
   const shape = {
     overview: [lively, managerDisplay, overview.tasks.slice(0, 8).map(t => [t.id, t.status, t.pending_approvals]), summary.repositories, summary.projectRepositories, spend.get(project.id), workbenchKey],
-    agents: [lively, managerDisplay, overview.tasks.slice(0, 12).map(t => [t.id, t.status])],
+    cockpit: cockpit.signature(),
     xray: xray.signature(),
+    qa: qa.signature(),
+    discussions: discussions.signature(),
+    files: files.signature(),
+    deployments: deployments.signature(),
+    agents: [lively, managerDisplay, overview.tasks.slice(0, 12).map(t => [t.id, t.status])],
     settings: [state.section, project.settings, overview.devices.map(d => [d.id, d.name, d.online, d.revoked_at, d.labels, (d.agents ?? []).map(a => [a.id, a.available, a.models, a.fullAccess, a.skillNames, a.workerSettings])]),
       summary.repositories, summary.projectRepositories, overview.everything.filter(r => !r.project_id).map(r => r.id), overview.requests, summary.manager?.device_id, grantsData,
       budgets.list.filter(b => b.scope === 'project_total').map(b => [b.id, b.scope_key, b.amount, b.per_step, b.buckets.map(x => [x.bucket, x.used, x.held])]),

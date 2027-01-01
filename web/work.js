@@ -3,6 +3,8 @@ import { icon } from './icons.js'
 import { agentInherited, workerAgents, workerFields } from './worker-settings.js'
 import { usageDashboard } from './usage.js'
 import * as xray from './xray.js'
+import * as discussions from './discussions.js'
+import * as cockpit from './cockpit.js'
 const $ = id => document.getElementById(id)
 let ui = null
 
@@ -275,12 +277,25 @@ function itemView (item) {
       }, icon('refresh-cw', 12), ' Refresh from GitHub')),
     item.labels?.length > 0 && el('div', { class: 'label-pills' }, item.labels.map(label => el('span', { class: 'ws-chip' }, label))),
     item.description && el('p', { class: 'instruction' }, item.description),
-    el('div', { class: 'actions' }, Object.entries(item.next).map(([state, missing]) => el('button', {
-      class: state === 'dropped' ? 'plain danger' : 'plain',
-      disabled: missing.length > 0,
-      title: missing.join('; '),
-      onclick: () => act(() => post(`/api/items/${item.id}/state`, { state }))
-    }, NEXT[state]))),
+    el('div', { class: 'actions' },
+      ...Object.entries(item.next).map(([state, missing]) => el('button', {
+        class: state === 'dropped' ? 'plain danger' : 'plain',
+        disabled: missing.length > 0,
+        title: missing.join('; '),
+        onclick: () => act(() => post(`/api/items/${item.id}/state`, { state }))
+      }, NEXT[state])),
+      item.project_id && el('button', {
+        type: 'button', class: 'plain',
+        onclick: () => { discussions.openForWorkItem(item.id); ui.chooseProject(item.project_id, 'discussions') }
+      }, icon('messages-square', 12), ' Discuss'),
+      item.project_id && ['ready', 'implementing'].includes(item.state) && el('button', {
+        type: 'button', class: 'plain',
+        onclick: () => { cockpit.preselectWorkItems([item.id]); ui.chooseProject(item.project_id, 'cockpit') }
+      }, icon('workflow', 12), ' Cockpit'),
+      item.project_id && el('button', {
+        type: 'button', class: 'plain',
+        onclick: () => ui.chooseProject(item.project_id, 'qa')
+      }, icon('shield', 12), ' E2E QA')),
     Object.entries(item.next).filter(([, m]) => m.length).map(([state, missing]) =>
       el('small', { class: 'block' }, `${NEXT[state]} needs: ${missing.join('; ')}`)),
     el('h3', {}, 'Acceptance criteria'),
@@ -554,4 +569,4 @@ function costView (cost) {
 }
 
 const count = value => value === null || value === undefined ? 'unknown' : value.toLocaleString()
-export const renderUsage = () => usageDashboard(ui, { dollars, costView })
+export const renderUsage = (fixedProject = '') => usageDashboard(ui, { dollars, costView, fixedProject })

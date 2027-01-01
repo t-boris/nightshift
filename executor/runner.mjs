@@ -205,7 +205,7 @@ export class Runner {
           if (this.#outcome.status !== 'completed') failure = this.#outcome
           this.#assertContinuing()
           // A stage ended: keep what the agent produced before the check can disturb anything.
-          if (!failure) await this.#checkpoint()
+          if (!failure && !this.#isDetached()) await this.#checkpoint()
         }
         if (!failure && this.invocation.command.testCommand) test = await this.#test()
       }
@@ -219,6 +219,10 @@ export class Runner {
   }
 
   get #mode () { return this.invocation.command.mode ?? 'change' }
+
+  #isDetached () {
+    return this.#mode === 'check' || (this.#mode === 'investigate' && this.invocation.command.reviewReadOnly === true)
+  }
 
   /** Merge a reviewed revision or write an accepted decision, after a last look at this computer's authority. */
   async #publish () {
@@ -304,7 +308,7 @@ export class Runner {
     const suffix = this.attempt.slice(-6).toLowerCase().replace(/[^a-z0-9]/g, 'x')
     const directory = join(this.home, 'worktrees', this.attempt)
     const earlier = command.continueFrom
-    this.#worktree = this.#mode === 'check'
+    this.#worktree = this.#isDetached()
       ? await createDetached({ repository: this.repository.path, directory, revision: command.baseRef })
       : earlier
       ? await continueWorktree({
@@ -404,7 +408,7 @@ export class Runner {
     const resumed = command.continueFrom?.agent === this.#agent && command.continueFrom.session
     const given = skills.length ? `\n\nSkills given to you: ${skills.map(s => s.name).join(', ')}. Use one whenever its description fits what is asked.` : ''
     const prompt = !concierge ? task + given : command.agentRole ? command.instruction + (resumed ? '' : given) : resumed ? command.instruction : `${command.call ? CALL_PROMPT : command.manager ? MANAGER_PROMPT : PROMPT}${given}\n\n${command.instruction}`
-    const stopCheckpoints = concierge ? async () => {} : this.#startCheckpoints()
+    const stopCheckpoints = concierge || this.#isDetached() ? async () => {} : this.#startCheckpoints()
     try {
       return await this.#session.run(scope && command.managerContext ? `${command.managerContext}\n\nCurrent request:\n${prompt}` : prompt)
     } finally {
@@ -485,8 +489,8 @@ export class Runner {
     }
 
     let changes = {}
-    if (this.#worktree && this.#mode === 'check') {
-      // A check proves something about the revision it ran on, and leaves nothing behind.
+    if (this.#worktree && this.#isDetached()) {
+      // A detached check or read-only review proves something about the exact checkpoint SHA and leaves nothing behind.
       changes = { headCommit: this.#worktree.baseCommit }
       await removeWorktree(this.#worktree).catch(() => {})
     } else if (this.#worktree) {

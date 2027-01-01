@@ -12,6 +12,11 @@ import * as projects from './projects.js'
 import * as work from './work.js'
 import * as workspace from './workspace.js'
 import * as xray from './xray.js'
+import * as cockpit from './cockpit.js'
+import * as qa from './qa.js'
+import * as discussions from './discussions.js'
+import * as files from './files.js'
+import * as deployments from './deployments.js'
 import { agentInherited, workerAgents, workerFields, launchDetails } from './worker-settings.js'
 import { setupAppearance } from './appearance.js'
 import { icon } from './icons.js'
@@ -43,10 +48,13 @@ const rendered = {}
 // Values that arrive in the address are read once and removed, so they are not kept in history.
 const query = new URLSearchParams(location.search)
 let arrived = query.get('pair')
+let arrivedDesktopAuth = query.get('desktop_auth')
 const arrivedError = query.get('error')
 if (location.search) history.replaceState(null, '', location.pathname + location.hash)
 if (arrived) sessionStorage.setItem('nightshift.pair', arrived)
 arrived = sessionStorage.getItem('nightshift.pair')
+if (arrivedDesktopAuth) sessionStorage.setItem('nightshift.desktop_auth', arrivedDesktopAuth)
+arrivedDesktopAuth = sessionStorage.getItem('nightshift.desktop_auth')
 
 const PROJECT_INVITATION = 'nightshift.project-invitation'
 const PROJECT_OAUTH = 'nightshift.project-oauth'
@@ -278,7 +286,11 @@ function show (signedIn) {
   }
 }
 
-const symbols = { task: 'list-checks', item: 'clipboard-list', run: 'workflow', workflow: 'workflow', call: 'calendar-days', conversation: 'messages-square', xrayRun: 'compass' }
+const symbols = {
+  task: 'list-checks', item: 'clipboard-list', run: 'workflow', workflow: 'workflow', call: 'calendar-days',
+  conversation: 'messages-square', xrayRun: 'compass', cockpitBatch: 'workflow', discussionThread: 'messages-square',
+  qaRun: 'shield', prototype: 'code', environmentObservation: 'activity'
+}
 const viewTitles = { projects: 'Projects', work: 'Tasks', items: 'Work items', flows: 'Workflows', discovery: 'Discovery',
   computers: 'Computers', account: 'Profile', usage: 'AI usage', spending: 'Limits and costs', inbox: 'Waiting for you' }
 
@@ -302,8 +314,12 @@ function renderBreadcrumbs (page) {
     }
   }
   if (page.detail && page.kind !== 'notice') {
-    const name = { task: 'Task', conversation: 'Chat', item: 'Item', run: 'Run', workflow: 'Workflow', call: 'Call', xrayRun: 'X-Ray' }[page.kind]
-    add(page.detail.title || page.detail.name || (page.detail.number ? `${name} #${page.detail.number}` : name), page)
+    const name = {
+      task: 'Task', conversation: 'Chat', item: 'Item', run: 'Run', workflow: 'Workflow', call: 'Call',
+      xrayRun: 'X-Ray', cockpitBatch: 'Cockpit', discussionThread: 'Discussion', qaRun: 'QA',
+      prototype: 'Prototype', environmentObservation: 'Environment'
+    }[page.kind]
+    add(page.detail.title || page.detail.scenarioName || page.detail.environmentName || page.detail.name || (page.detail.number ? `${name} #${page.detail.number}` : name), page)
   }
   const from = origin && {
     href: nav.address(page.origin), label: [origin.name, page.origin.facet !== 'overview' && facetTitle(page.origin.facet),
@@ -444,6 +460,7 @@ async function refresh ({ fresh = true } = {}) {
     route = page
     overview = narrow(result)
     if (arrived && view !== 'pair') await showPairing(arrived)
+    if (arrivedDesktopAuth && view !== 'pair') await showDesktopAuth(arrivedDesktopAuth)
     if (entering && screen() === 'work') await search()
     if (hash !== currentHash) return
     renderProjectColor()
@@ -451,10 +468,13 @@ async function refresh ({ fresh = true } = {}) {
     if (entering && screen() === 'work') restoreDraft()
     const here = screen()
     if (here === 'computers') await computers.renderComputers(page.detail)
-    if (view === 'projects') await workspace.render(page.kind === 'xrayRun' ? page.detail : null)
+    if (view === 'projects') {
+      const toolDetail = ['xrayRun', 'cockpitBatch', 'discussionThread', 'qaRun', 'prototype', 'environmentObservation'].includes(page.kind) ? page.detail : null
+      await workspace.render(toolDetail)
+    }
     if (view === 'account' && entering) await showAccount()
     if (here === 'items') await work.renderItems(page.detail)
-    if (here === 'usage') await work.renderUsage()
+    if (here === 'usage') await work.renderUsage(project)
     if (here === 'flows') await flow.renderFlows(page)
     if (here === 'discovery') await discovery.renderDiscovery(page.detail)
     if (here === 'spending') await spend.renderSpending()
@@ -774,13 +794,19 @@ function diffView (diff) {
   }, line + '\n')))
 }
 
-function resultView (attempt) {
+function resultView (attempt, task = null) {
   const result = attempt?.result
   if (!result) return null
+  const secs = attempt?.finished_at && (attempt?.launch_granted_at || attempt?.created_at)
+    ? Math.max(0, Math.round((new Date(attempt.finished_at) - new Date(attempt.launch_granted_at || attempt.created_at)) / 1000))
+    : null
   return el('section', {},
     el('h3', {}, 'Result'),
     result.summary && el('p', { class: 'summary' }, result.summary),
     el('dl', {},
+      task?.started_by && [el('dt', {}, 'Initiator'), el('dd', {}, task.started_by)],
+      task?.computer?.name && [el('dt', {}, 'Computer'), el('dd', {}, task.computer.name)],
+      secs != null && [el('dt', {}, 'Duration'), el('dd', {}, secs < 60 ? `${secs} s` : `${Math.round(secs / 60)} min`)],
       el('dt', {}, 'Branch'), el('dd', {}, el('code', {}, result.branch ?? '—')),
       el('dt', {}, 'Base commit'), el('dd', {}, el('code', {}, result.baseCommit ?? '—')),
       el('dt', {}, 'Result commit'), el('dd', {}, el('code', {}, result.headCommit ?? '—')),
@@ -841,7 +867,7 @@ function renderTask (task, items) {
         work.linkSection(task, items),
         work.changeSection(task),
         followUpForm(task),
-        resultView(attempt),
+        resultView(attempt, task),
         task.events.length > 0 && historyView(task)
       ].filter(Boolean))
   })
@@ -1130,6 +1156,43 @@ async function showPairing (id) {
       el('button', { class: 'plain', onclick: done }, 'Not now'))))
 }
 
+/** Explicit browser sign-in approval for the Mac Tauri project workspace (separate from device pairing). */
+async function showDesktopAuth (id) {
+  view = 'pair'
+  const done = () => {
+    arrivedDesktopAuth = null
+    sessionStorage.removeItem('nightshift.desktop_auth')
+    view = 'work'
+    refresh()
+  }
+  let req
+  try {
+    req = await api(`/api/desktop-auth/${encodeURIComponent(id)}`)
+  } catch (error) {
+    arrivedDesktopAuth = null
+    sessionStorage.removeItem('nightshift.desktop_auth')
+    view = 'work'
+    return pageError(error.message)
+  }
+  $('pair-approval').replaceChildren(el('section', {},
+    el('h2', {}, 'Sign in to NightShift Mac workspace'),
+    el('p', {}, 'The NightShift Mac app asks for a personal sign-in session to display your projects inside its window.'),
+    el('p', {}, 'Approve only if the Mac app shows this code: ', el('strong', { class: 'code' }, req.userCode)),
+    el('div', { class: 'actions' },
+      el('button', {
+        onclick: async () => {
+          try {
+            await api(`/api/desktop-auth/${req.id}/approve`, { method: 'POST' })
+            pageError(null)
+          } catch (error) {
+            pageError(error.message)
+          }
+          done()
+        }
+      }, 'Approve Mac sign-in'),
+      el('button', { class: 'plain', onclick: done }, 'Cancel'))))
+}
+
 async function showAccount () {
   const [account, config, github] = await Promise.all([api('/api/account'), api('/api/auth/config'), api('/api/account/github')])
   const field = (label, id, attributes) => el('label', {}, label, el('input', { id, ...attributes }))
@@ -1350,7 +1413,7 @@ const helpers = {
   openComputer
 }
 
-for (const module of [work, flow, spend, health, discovery, projects, workspace, xray]) module.setup(helpers)
+for (const module of [work, flow, spend, health, discovery, projects, workspace, xray, cockpit, qa, discussions, files, deployments]) module.setup(helpers)
 computers.setup({ ...helpers, agentName })
 inbox.setup(helpers)
 

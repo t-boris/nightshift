@@ -24,6 +24,10 @@ const complete = (turnId, status) => notify('turn/completed', { threadId, turn: 
 const fix = () => writeFileSync(join(cwd, 'sum.mjs'), 'export const sum = (a, b) => a + b\n')
 
 function turn (turnId, text, skills = []) {
+  if (text.startsWith('[review]')) {
+    notify('item/completed', { threadId, item: { id: 'rev1', type: 'agentMessage', text: 'Looks good.\nVERDICT: approve' } })
+    return complete(turnId, 'completed')
+  }
   if (text.startsWith('mode')) {
     const usedSkills = skills.map(s => s.name).join(',') || 'none'
     notify('item/completed', {

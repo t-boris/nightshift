@@ -1,4 +1,6 @@
 // Usage is recorded once per finished attempt, with model-level counters where the provider reports them.
+// Deduplication and monotonic high-water rules adapted from MarkView UsageLedger.swift @ 1f99a29956f132d3f1acf76708c2b69495e5ac4f.
+import { projectMembership } from './access.mjs'
 import { total as estimate } from './pricing.mjs'
 import { starterAccount, starterName } from './tasks.mjs'
 import { analysisStarter } from './discovery.mjs'
@@ -127,6 +129,33 @@ function timeline (rows, range, bucket, group, leaders, metric) {
   return points.reverse()
 }
 
+/**
+ * Deduplicate attempt rows by attempt_id, keeping monotonic maximum figures so a replay or reconnect
+ * never double-counts or lowers previously reported counters (MarkView UsageLedger.swift).
+ */
+export function deduplicateAttempts (entries) {
+  const byId = new Map()
+  const maxKnown = (a, b) => a == null ? b : b == null ? a : Math.max(a, b)
+  for (const row of entries) {
+    const prev = byId.get(row.attempt_id)
+    if (!prev) { byId.set(row.attempt_id, row); continue }
+    const mergedUsage = prev.usage || row.usage ? {
+      ...(prev.usage ?? {}),
+      ...(row.usage ?? {}),
+      ...Object.fromEntries(COUNTERS.map(c => [c, maxKnown(number(prev.usage?.[c]), number(row.usage?.[c]))]).filter(([, v]) => v !== null))
+    } : null
+    byId.set(row.attempt_id, {
+      ...prev,
+      ...row,
+      seconds: maxKnown(number(prev.seconds), number(row.seconds)),
+      waiting_seconds: maxKnown(number(prev.waiting_seconds), number(row.waiting_seconds)),
+      usage: mergedUsage,
+      cost: (number(row.cost?.usd) ?? -1) >= (number(prev.cost?.usd) ?? -1) ? (row.cost ?? prev.cost) : prev.cost
+    })
+  }
+  return [...byId.values()]
+}
+
 export async function usage (pool, accountId, { group = 'project', key, project, from, to, bucket = 'day', metric = 'totalTokens', detail, offset = 0 } = {}) {
   group = GROUPS.has(group) ? group : 'project'
   bucket = ['day', 'week', 'month'].includes(bucket) ? bucket : 'day'
@@ -153,7 +182,10 @@ export async function usage (pool, accountId, { group = 'project', key, project,
      JOIN repository r ON r.id = coalesce(a.repository_id, t.repository_id) LEFT JOIN work_item w ON w.id = t.work_item_id
      LEFT JOIN project_repository pr ON pr.id = t.project_repository_id
      LEFT JOIN project p ON p.id = coalesce(t.data->'manager'->>'project', t.data->'call'->>'project', pr.project_id, r.project_id)
-     WHERE t.account_id = $1 AND ($2::text IS NULL OR p.id = $2)
+     WHERE (
+         ($2::text IS NULL AND t.account_id = $1)
+         OR ($2::text IS NOT NULL AND p.id = $2 AND (t.account_id = $1 OR ${projectMembership('$2', '$1')}))
+       )
        AND a.mode NOT IN ('check','refresh','merge','decision','ci')
        AND ($3::timestamptz IS NULL OR a.created_at >= $3) AND ($4::timestamptz IS NULL OR a.created_at < $4)`, args)
 
@@ -165,12 +197,27 @@ export async function usage (pool, accountId, { group = 'project', key, project,
        v.id AS discovery_id, NULL AS item_id, NULL AS item_title, starter.starter_id, starter.started_by
      FROM analysis a JOIN source s ON s.id = a.source_id JOIN discovery v ON v.id = s.discovery_id
      LEFT JOIN device d ON d.id = a.device_id LEFT JOIN project p ON p.id = v.project_id ${analysisStarter}
-     WHERE v.account_id = $1 AND a.usage IS NOT NULL AND ($2::text IS NULL OR v.project_id = $2)
+     WHERE (
+         ($2::text IS NULL AND v.account_id = $1)
+         OR ($2::text IS NOT NULL AND v.project_id = $2 AND (v.account_id = $1 OR ${projectMembership('$2', '$1')}))
+       ) AND a.usage IS NOT NULL
        AND ($3::timestamptz IS NULL OR a.created_at >= $3) AND ($4::timestamptz IS NULL OR a.created_at < $4)`, args)
 
-  const base = [...rows, ...readings].sort((a, b) => b.created_at - a.created_at || a.attempt_id.localeCompare(b.attempt_id)).map(row => ({
-    ...row, assistant_seconds: row.seconds === null ? null : Math.max(0, row.seconds - row.waiting_seconds), models: modelNames(row)
-  }))
+  const { rows: [staticStats] } = await pool.query(
+    `SELECT count(*)::int AS runs, coalesce(sum(tokens_used), 0)::int AS tokens, coalesce(sum(provider_calls), 0)::int AS calls
+     FROM xray_run xr
+     WHERE (($2::text IS NULL AND xr.initiator_account_id = $1)
+            OR ($2::text IS NOT NULL AND xr.project_id = $2 AND (xr.initiator_account_id = $1 OR xr.shared_with_project = true) AND ${projectMembership('$2', '$1')}))
+       AND ($3::timestamptz IS NULL OR xr.created_at >= $3) AND ($4::timestamptz IS NULL OR xr.created_at < $4)`,
+    args)
+
+  const base = deduplicateAttempts([...rows, ...readings])
+    .sort((a, b) => b.created_at - a.created_at || a.attempt_id.localeCompare(b.attempt_id))
+    .map(row => ({
+      ...row,
+      assistant_seconds: row.seconds === null ? null : Math.max(0, row.seconds - row.waiting_seconds),
+      models: modelNames(row)
+    }))
   const now = range ? base.filter(row => row.created_at >= range.first) : base
   const before = range ? base.filter(row => row.created_at < range.first) : []
   const split = groups => group === 'model' ? groups.flatMap(splitModels) : groups
@@ -186,7 +233,8 @@ export async function usage (pool, accountId, { group = 'project', key, project,
   const start = Math.max(0, Number.parseInt(offset) || 0)
   const leaders = new Map(totals.slice(0, 6).map(row => [row.key, row.label]))
   return { group, totals, summary: selected.reduce(count, empty()), overall: now.reduce(count, empty()), previous: range ? prior.reduce(count, empty()) : null,
+    staticAnalysis: { runs: staticStats?.runs ?? 0, tokens: staticStats?.tokens ?? 0, providerCalls: staticStats?.calls ?? 0 },
     trend: detail || from || to ? timeline(key == null ? split(now) : selected, range, bucket, group, leaders, metric) : [],
-    attempts: showDetail ? selected.slice(start, start + limit).map(row => ({ ...row, operation: operation(row), source: source(row) })) : [],
+    attempts: showDetail ? selected.slice(start, start + limit).map(row => ({ ...row, operation: operation(row), workType: workType(row), source: source(row) })) : [],
     totalAttempts: selected.length, nextOffset: showDetail && start + limit < selected.length ? start + limit : null }
 }
