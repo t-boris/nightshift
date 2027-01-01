@@ -94,6 +94,30 @@ test('a failed manager stays visible on the project with its full error and a li
   }
 })
 
+test('the manager chat renders Markdown and makes command output expandable', async () => {
+  const project = (await service.call('/api/projects', { method: 'POST', body: { name: 'Chat example' } })).body.id
+  const started = await talk('manager-markdown', { manager: { project }, agent: 'claude', text: 'Show the formatted project status' })
+  assert.equal(started.status, 201, JSON.stringify(started.body))
+  const task = await ended(started.body.id)
+  assert.equal(task.status, 'succeeded', task.status_reason)
+  const browser = createBrowser({ baseUrl: service.url })
+  try {
+    const win = await browser.openWindow({ url: `/#/computers/${deviceId}/${task.id}`, cookie: service.cookie })
+    await win.waitFor("return !!document.querySelector('.chat-transcript .message h2')", 'the formatted response')
+    const view = await win.eval(`const msg = document.querySelector('.chat-transcript .message');
+      const activity = document.querySelector('.chat-activity');
+      return { title: msg.querySelector('h2')?.textContent, strong: msg.querySelector('strong')?.textContent,
+        items: msg.querySelectorAll('li').length, code: msg.querySelector('code')?.textContent,
+        links: [...msg.querySelectorAll('a')].map(a => a.getAttribute('href')),
+        htmlIsText: !msg.querySelector('b') && msg.textContent.includes('<b>literal HTML</b>'),
+        collapsed: !activity.hasAttribute('open'), log: activity.textContent.includes('git status --short') };`)
+    assert.deepEqual(view, { title: 'Project status', strong: 'Ready', items: 2, code: 'npm test',
+      links: ['https://example.test/'], htmlIsText: true, collapsed: true, log: true })
+  } finally {
+    await browser.close()
+  }
+})
+
 /** A worker of the project asks; `text` names what it asks. */
 const work = async (key, instruction) => {
   const submitted = await service.submit(`mgr-${key}`, { repositoryId, instruction, testCommand: 'true', agent: 'claude' })

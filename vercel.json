@@ -2,7 +2,7 @@
   "regions": ["iad1"],
   "outputDirectory": "public",
   "functions": {
-    "api/server.js": { "maxDuration": 300, "includeFiles": "{web/**,db/migrations/**}" }
+    "api/server.js": { "maxDuration": 300, "includeFiles": "{web/**,db/migrations/**,node_modules/marked/lib/marked.esm.js}" }
   },
   "rewrites": [{ "source": "/(.*)", "destination": "/api/server" }]
 }

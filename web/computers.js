@@ -4,6 +4,7 @@ import { rolePicker } from './roles.js'
 import * as inbox from './inbox.js'
 import { healthCard } from './health.js'
 import { icon } from './icons.js'
+import { markdown } from './markdown.js'
 import * as voice from './voice.js'
 import * as work from './work.js'
 
@@ -124,12 +125,30 @@ async function outputsOf (task) {
   return known.bySeq
 }
 
-/** Everything that was said and done, as it would read in a terminal. */
-function transcript (task, outputs) {
+/** Messages stay in the conversation. Technical activity can be expanded where it happened. */
+function transcript (task, outputs, openActivity) {
   const { el, agentName } = ui
   const lines = []
-  const add = (kind, text, output) => text && lines.push(el('div', { class: `step ${kind}` },
-    el('span', {}, text), output && el('pre', {}, output)))
+  const activity = []
+  let activityStart = null
+  const flush = () => {
+    if (!activity.length) return
+    const key = String(activityStart)
+    lines.push(el('details', { class: 'chat-activity', 'data-activity': key, open: openActivity.has(key) },
+      el('summary', {}, `Activity log · ${activity.length} ${activity.length === 1 ? 'event' : 'events'}`), ...activity.splice(0)))
+  }
+  const add = (kind, text, output, logSeq) => {
+    if (!text) return
+    const row = el('div', { class: `step ${kind}` }, kind === 'message' ? markdown(el, text) : el('span', {}, text),
+      output && el('pre', {}, output))
+    if (logSeq !== undefined) {
+      if (!activity.length) activityStart = logSeq
+      activity.push(row)
+    } else {
+      flush()
+      lines.push(row)
+    }
+  }
   const instructions = [{ body: task.instruction, after_generation: 0 }, ...task.messages]
   for (const [i, instruction] of instructions.entries()) {
     add('mine', `› ${instruction.body}`)
@@ -141,10 +160,11 @@ function transcript (task, outputs) {
         const output = outputs.get(Number(seq))
         if (body.kind === 'progress') {
           const mark = d.type === 'command' ? '$ ' : d.type === 'file_change' ? '± ' : d.type === 'tool' ? '⚙ ' : ''
-          add(d.type, `${mark}${d.text}${d.status === 'failed' ? '  (failed)' : ''}`, output)
+          const technical = ['command', 'file_change', 'tool', 'skill'].includes(d.type)
+          add(d.type, d.text && `${mark}${d.text}${d.status === 'failed' ? '  (failed)' : ''}`, output, technical ? seq : undefined)
         } else if (body.kind === 'said') add('mine', `› ${d.text}`)
-        else if (body.kind === 'test_started') add('command', `$ ${d.command}`)
-        else if (body.kind === 'test_finished') add('who', d.refused ? 'The test was not run: this computer cannot isolate it' : `The check exited with code ${d.exitCode}`)
+        else if (body.kind === 'test_started') add('command', `$ ${d.command}`, null, seq)
+        else if (body.kind === 'test_finished') add('who', d.refused ? 'The test was not run: this computer cannot isolate it' : `The check exited with code ${d.exitCode}`, null, seq)
         else if (body.kind === 'approval_requested') {
           const asked = task.approvals.find(a => a.question === d.question)
           if (asked?.kind === 'question') {
@@ -162,6 +182,7 @@ function transcript (task, outputs) {
       if (attempt.result && attempt.result.status !== 'succeeded') add('asks', attempt.result.reason ?? attempt.result.status)
     }
   }
+  flush()
   return lines
 }
 
@@ -869,9 +890,10 @@ export async function renderComputers (detail) {
     const pending = detail.approvals.filter(a => a.status === 'pending')
     const before = document.querySelector('#computer-talk .terminal')
     // Someone reading further up is left where they are.
-    const from = before && before.dataset.of === String(detail.id) &&
-      before.scrollHeight - before.scrollTop - before.clientHeight > 40 ? before.scrollTop : null
-    const log = el('div', { class: 'terminal', 'data-of': String(detail.id) }, transcript(detail, outputs))
+    const sameLog = before?.dataset.of === String(detail.id)
+    const from = sameLog && before.scrollHeight - before.scrollTop - before.clientHeight > 40 ? before.scrollTop : null
+    const openActivity = new Set(sameLog ? [...before.querySelectorAll('details[open][data-activity]')].map(node => node.dataset.activity) : [])
+    const log = el('div', { class: 'terminal chat-transcript', 'data-of': String(detail.id) }, transcript(detail, outputs, openActivity))
     $('computer-talk').replaceChildren(
       el('div', { class: 'head' }, el('h2', {}, current.manager_project ? `${titleOf(current)} on ${computer.name}` : current.mode === 'concierge' ? `Concierge of ${computer.name}` : `Task #${current.number}`),
         tool('minimize-2', 'Back to all the agents (Esc)', () => ui.openComputer(device))),

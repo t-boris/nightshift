@@ -23,6 +23,9 @@ const PING_MS = 10000
 const PRESENCE_SECONDS = 30
 const POLL_PRESENCE_SECONDS = 10
 const POLL_WAIT_MAX_SECONDS = 25
+const MANAGER_REPLY_STYLE = 'Keep replies to the owner concise unless they ask for detail. Lead with the result, ' +
+  'then list only blockers and decisions that need attention. Report routine checks in the activity log; ' +
+  'skip play-by-play narration and avoid repeating command output. When waiting for work, confirm in one short sentence.'
 
 /** Give the computer as many waiting tasks as it has free slots. Each assignment is all or nothing. */
 export async function dispatch (pool, deviceId, leaseSeconds) {
@@ -45,6 +48,7 @@ async function dispatchOne (pool, deviceId, leaseSeconds) {
     if (next.manager) {
       const { rows: [project] } = await db.query('SELECT id, name FROM project WHERE id = $1', [next.manager.project])
       if (project) next.manager = { ...next.manager, folder: folderOfProject(project) }
+      next.instruction = `${next.instruction}\n\n${MANAGER_REPLY_STYLE}`
     }
     // An assistant of a call works in a folder of the call, inside the folder of the call's project when it has one.
     // Standing permissions follow the project this attempt works for, and no project when that is not plain.
