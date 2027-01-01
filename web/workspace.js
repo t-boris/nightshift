@@ -18,7 +18,7 @@ export const FACETS = [
 /** The sections that are drawn by a screen of the site, and which one. */
 export const BORROWED = { tasks: 'work', items: 'items', flows: 'flows', discovery: 'discovery' }
 /** The sections of Settings, the page where the project is configured. */
-const SECTIONS = [['general', 'sliders-horizontal', 'General'], ['roles', 'bot', 'Roles'], ['repositories', 'git-branch', 'Repositories'], ['computers', 'monitor', 'Computers'], ['costs', 'wallet', 'Costs']]
+const SECTIONS = [['general', 'sliders-horizontal', 'General'], ['roles', 'bot', 'Roles'], ['repositories', 'git-branch', 'Repositories'], ['computers', 'monitor', 'Computers'], ['costs', 'wallet', 'Costs'], ['activity', 'list', 'Activity']]
 /** Sections that moved into Settings: a choice saved in this browser, or an old link, goes there. */
 const MOVED = { repositories: 'repositories', computers: 'computers', costs: 'costs' }
 /** The section of the list that a saved name stands for. */
@@ -339,13 +339,17 @@ function tiles (project, summary, overview) {
 
 function sharedTaskCard (tasks) {
   if (!tasks.length) return null
-  const { el } = ui
+  const { el, act } = ui
   return el('section', { class: 'ws-card' }, el('h3', {}, 'Team tasks'),
     el('ul', { class: 'ws-list' }, tasks.map(task => el('li', {},
       el('div', { class: 'g' }, el('b', {}, task.instruction),
         el('small', {}, `${task.author} · ${task.status}`),
         task.summary && el('p', {}, task.summary),
-        task.revision && el('code', {}, task.revision.slice(0, 12)))))))
+        task.revision && el('code', {}, task.revision.slice(0, 12))),
+      ['waiting', 'assigned', 'running'].includes(task.status) && el('button', {
+        type: 'button', class: 'plain danger', 'aria-label': `Stop ${task.instruction}`,
+        onclick: () => act(() => ui.api(`/api/tasks/${task.id}/cancel`, { method: 'POST' }))
+      }, 'Stop')))))
 }
 
 function overviewPage (project, summary, overview, { sharedTasks }) {
@@ -637,16 +641,44 @@ function peopleCard (project, members) {
     }) }, 'Leave project'))
 }
 
-function settingsPage (project, summary, overview, { members }) {
+function workflowDefault (project, workflows) {
+  const { el, act } = ui
+  const choice = el('select', { 'aria-label': 'Default workflow' }, el('option', { value: '' }, 'No default workflow'),
+    workflows.map(w => el('option', { value: w.id }, w.name)))
+  choice.value = workflows.some(w => w.id === project.default_workflow_id) ? project.default_workflow_id : ''
+  return el('section', { class: 'ws-card' }, el('h3', {}, 'Default workflow'),
+    el('div', { class: 'ws-row' }, choice,
+      el('button', { type: 'button', onclick: () => act(async () => {
+        await ui.api(`/api/projects/${project.id}/default-workflow`, {
+          method: 'PATCH', body: { defaultWorkflowId: choice.value || null }
+        })
+        ui.notice('Default workflow saved')
+      }) }, 'Save')))
+}
+
+function activityPage (changes) {
+  const { el } = ui
+  const labels = { default_workflow: 'Changed the default workflow', cancel_task: 'Stopped a task',
+    answer_workflow_gate: 'Answered a workflow gate', stop_workflow_run: 'Stopped a workflow run',
+    change: 'Edited project settings', create: 'Created the project', invite_member: 'Created an invitation',
+    join_project: 'Joined the project', leave_project: 'Left the project' }
+  return el('section', { class: 'ws-card' }, el('h3', {}, 'Project activity'),
+    el('ul', { class: 'ws-list' }, changes.map(c => el('li', {},
+      el('div', { class: 'g' }, el('b', {}, labels[c.action] ?? c.action), el('small', {}, c.author ?? 'NightShift')),
+      el('time', { datetime: c.created_at }, new Date(c.created_at).toLocaleString())))))
+}
+
+function settingsPage (project, summary, overview, { members, workflows, changes }) {
   const { el, act } = ui
   const tabs = sectionTabs()
+  if (state.section === 'activity') return [tabs, activityPage(changes)]
   if (state.section === 'roles') return [tabs, rolesPage(ui, project.id, overview.projects)]
   if (state.section === 'repositories') return [tabs, ...repositoriesSection(project, summary, overview)]
   if (state.section === 'computers') return [tabs, ...computersSection(project, summary, overview)]
   if (state.section === 'costs') return project.joined
     ? [tabs, memberCostsCard(project)]
     : [tabs, spendCard(project), memberCostsCard(project), subscriptionsCard(project), limitsCard(project)]
-  if (project.joined) return [tabs, peopleCard(project, members)]
+  if (project.joined) return [tabs, workflowDefault(project, workflows), peopleCard(project, members)]
   const armed = state.deleting === project.id
   const name = el('input', { value: project.name, maxlength: 80, 'aria-label': 'Project name', 'data-keep': `name-${project.id}` })
   name.addEventListener('change', () => name.value.trim() && act(() => patch(project.id, { name: name.value })))
@@ -660,6 +692,7 @@ function settingsPage (project, summary, overview, { members }) {
       }), color)))),
       el('div', { class: 'ws-field' }, el('label', {}, 'Folder'), el('code', {}, project.folder)),
       el('p', { class: 'hint' }, 'Made from the name, in the working folder of each computer. A renamed project moves new work to the new folder; the old folders stay where they are.')),
+    workflowDefault(project, workflows),
     workerDefaultsCard(project, overview),
     defaultsCard(project, overview),
     outputPrivacy(project),
@@ -696,8 +729,14 @@ export async function render () {
   const section = state.section
   const sharedTasks = facet === 'overview'
     ? (await ui.api(`/api/projects/${project.id}/shared-tasks`).catch(() => ({}))).tasks ?? [] : []
-  const members = facet === 'settings' && section === 'general'
-    ? (await ui.api(`/api/projects/${project.id}/members`).catch(() => ({}))).members ?? [] : []
+  const [people, flow, history] = await Promise.all([
+    facet === 'settings' && section === 'general' ? ui.api(`/api/projects/${project.id}/members`) : {},
+    facet === 'settings' && section === 'general' ? ui.api(`/api/workflows?project=${encodeURIComponent(project.id)}`) : {},
+    facet === 'settings' && section === 'activity' ? ui.api(`/api/projects/${project.id}/history`) : {}
+  ]).catch(() => [{}, {}, {}])
+  const { members = [] } = people
+  const { workflows = [] } = flow
+  const { changes = [] } = history
   if (facet === 'settings' && section === 'costs') {
     await Promise.all([project.joined ? null : loadBudgets(), loadCosts(project)]).catch(() => {})
   }
@@ -705,7 +744,8 @@ export async function render () {
   if (ui.project() !== project.id || ui.facet() !== facet || state.section !== section) return
   const { el, draw } = ui
   const pick = ({ id, name, color, folder, settings, output_policy }) => [id, name, color, folder, settings, output_policy]
-  const base = [pick(project), project.joined, state, facet, draft, edit, members, sharedTasks]
+  const base = [pick(project), project.joined, project.default_workflow_id, state, facet, draft, edit,
+    members, sharedTasks, workflows, changes]
   // While a form is open the page is not redrawn for the output lines of working agents, so a menu stays open.
   const quiet = state.manager
   const lively = quiet ? summary.active.map(a => [a.id, a.status, a.approvals.map(p => p.id)]) : summary.active
@@ -724,7 +764,7 @@ export async function render () {
   const signature = facet === 'settings' && section === 'roles' ? [project.id, section, overview.projects.map(p => [p.id, p.name])]
     : [base, shape, overview.devices.map(d => [d.id, d.online])]
   draw(`ws-${facet}`, signature, () => {
-    const page = PAGES[facet](project, summary, overview, { members, sharedTasks }).filter(Boolean)
+    const page = PAGES[facet](project, summary, overview, { members, sharedTasks, workflows, changes }).filter(Boolean)
     $('projects').replaceChildren(topBar(project, TITLES[facet], summary, { start: facet !== 'settings' }), ...page)
     // The form for a repository is shown for one computer once, when asked for.
     if (facet === 'settings' && state.section === 'repositories') { state.adding = false; state.addDevice = null }

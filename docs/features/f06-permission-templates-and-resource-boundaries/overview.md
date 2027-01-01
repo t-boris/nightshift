@@ -2,7 +2,7 @@
 type: feature
 id: f06-permission-templates-and-resource-boundaries
 title: P2.12 · F06 What stays with the owner of a computer
-status: backlog
+status: in-progress
 owner: Boris Tsekinovsky
 created: 2026-12-29
 provenance: Created by an AI agent through MarkView from NS-03B · V02 · docs/architecture/orders.md

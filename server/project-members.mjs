@@ -16,9 +16,9 @@ async function lockMembership (db, accountId, projectId, exclusive = false) {
   return project
 }
 
-export async function projectForMember (db, accountId, id) {
+export async function projectForMember (db, accountId, id, { exclusive = false } = {}) {
   if (id === undefined || id === null || id === '') return null
-  return (await lockMembership(db, accountId, id)).id
+  return (await lockMembership(db, accountId, id, exclusive)).id
 }
 
 export async function createInvitation (pool, accountId, projectId) {

@@ -77,6 +77,11 @@ const MEMBER_READ = {
     WHERE r.id = ANY($1) AND ${projectMembership(ITEM_PROJECT, '$2')}`
 }
 
+const TASK_STOP = `SELECT t.id FROM task t WHERE t.id = ANY($1) AND (t.account_id = $2 OR
+  ${projectMembership('t.shared_project_id', '$2')} OR EXISTS (
+    SELECT 1 FROM attempt a JOIN device d ON d.id = a.device_id
+    WHERE a.task_id = t.id AND a.state = 'open' AND d.account_id = $2 AND d.revoked_at IS NULL))`
+
 const MEMBER_PROJECTS = `SELECT p.id, $2::text AS account_id FROM project p WHERE p.id = ANY($1)
   AND (p.account_id = $2 OR EXISTS (SELECT 1 FROM project_member m WHERE m.project_id = p.id AND m.account_id = $2))`
 
@@ -95,7 +100,7 @@ const ON_COMPUTER = {
 
 export const KINDS = Object.keys(OWNERS)
 export const COMPUTER_KINDS = Object.keys(ON_COMPUTER)
-export const ACTIONS = ['read', 'change', 'claim', 'history', 'member']
+export const ACTIONS = ['read', 'change', 'claim', 'history', 'member', 'cancel']
 
 /** The words of the refusal for a kind of thing. */
 export const refusal = kind => kind === 'pairRequest'
@@ -113,6 +118,10 @@ export async function may (db, who, action, kind, ids) {
   if (!ACTIONS.includes(action)) throw new Error(`Unknown action ${action}`)
   const wanted = [...new Set(ids)]
   if (!wanted.length) return true
+  if (!who.device && action === 'cancel' && kind === 'task') {
+    const { rowCount } = await db.query(TASK_STOP, [wanted, who.account])
+    return rowCount === wanted.length
+  }
   if (!who.device && action === 'member' && ['project', 'repository'].includes(kind)) {
     const { rowCount } = await db.query(kind === 'project' ? MEMBER_PROJECTS : MEMBER_REPOSITORIES, [wanted, who.account])
     return rowCount === wanted.length

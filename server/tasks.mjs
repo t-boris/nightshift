@@ -3,6 +3,7 @@ import { canonical, newId, sha256 } from '../shared/protocol.mjs'
 import { readSnapshot, transaction } from './db.mjs'
 import { computer, person, record } from './activity.mjs'
 import { HttpError } from './errors.mjs'
+import { check } from './access.mjs'
 import { assessRisk } from './risk.mjs'
 import { lockDevice, PRIORITIES } from './scheduler.mjs'
 import { automaticWait, automaticWaits, moveOptions, routingOf } from './routing.mjs'
@@ -422,14 +423,24 @@ export async function followUp (pool, accountId, taskId, requestKey, input) {
 export async function cancelTaskIn (db, accountId, taskId, by, { lockedDevice = null } = {}) {
   if (!by) throw new Error('cancelTask requires an explicit actor')
   const locked = lockedDevice ?? await lockComputerOf(db, taskId, accountId)
-  const { rows: [task] } = await db.query('SELECT status FROM task WHERE id = $1 AND account_id = $2 FOR UPDATE',
+  const { rows: [task] } = await db.query('SELECT status, shared_project_id FROM task WHERE id = $1 AND account_id = $2 FOR UPDATE',
     [taskId, accountId])
   if (!task) throw new HttpError(404, 'Unknown task')
   if (task.status === 'cancelled' || task.status === 'cancelling') return { status: task.status }
+  const rememberStop = async () => {
+    await record(db, { owner: accountId, by, subject: 'task', id: taskId, action: 'cancel' })
+    if (task.shared_project_id) {
+      const { rows: [project] } = await db.query('SELECT account_id FROM project WHERE id = $1', [task.shared_project_id])
+      if (project) await record(db, {
+        owner: project.account_id, by, subject: 'project', id: task.shared_project_id,
+        action: 'cancel_task', detail: { taskId }
+      })
+    }
+  }
   if (task.status === 'waiting') {
     await db.query(`UPDATE task SET status = 'cancelled', status_reason = 'Cancelled before any executor started it',
       cancel_requested_at = now(), updated_at = now() WHERE id = $1`, [taskId])
-    await record(db, { owner: accountId, by, subject: 'task', id: taskId, action: 'cancel' })
+    await rememberStop()
     return { status: 'cancelled' }
   }
   if (task.status !== 'assigned' && task.status !== 'running') throw new HttpError(409, `The task is already ${task.status}`)
@@ -443,11 +454,21 @@ export async function cancelTaskIn (db, accountId, taskId, by, { lockedDevice = 
   await db.query(`UPDATE approval SET status = 'expired' WHERE attempt_id = $1 AND status = 'pending'`, [attempt.id])
   await appendCommand(db, attempt.device_id, attempt.id,
     { op: 'cancel', attempt: attempt.id, generation: attempt.generation })
-  await record(db, { owner: accountId, by, subject: 'task', id: taskId, action: 'cancel' })
+  await rememberStop()
   return { status: 'cancelling' }
 }
 
 /** Stop a task: on the site by a person, from MCP by a computer, or automatically by the system (`by`, see activity.mjs). */
+export async function cancelVisibleTask (pool, accountId, taskId) {
+  return transaction(pool, async db => {
+    const { rows: [task] } = await db.query('SELECT account_id FROM task WHERE id = $1', [taskId])
+    if (!task) throw new HttpError(404, 'Unknown task')
+    const lockedDevice = await lockComputerOf(db, taskId, task.account_id)
+    await check(db, { account: accountId }, 'cancel', 'task', [taskId])
+    return cancelTaskIn(db, task.account_id, taskId, person(accountId), { lockedDevice })
+  })
+}
+
 export async function cancelTask (pool, accountId, taskId, by) {
   return transaction(pool, db => cancelTaskIn(db, accountId, taskId, by))
 }
