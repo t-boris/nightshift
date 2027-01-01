@@ -260,6 +260,7 @@ function show (signedIn) {
   $('project-nav').hidden = !signedIn || !(view === 'projects' && project)
   $('projects').hidden = !signedIn || here !== 'projects'
   $('computers').hidden = !signedIn || here !== 'computers'
+  if ($('computers').hidden) computers.closeComputerSetup()
   $('flows').hidden = !signedIn || here !== 'flows'
   $('discovery').hidden = !signedIn || here !== 'discovery'
   $('spending').hidden = !signedIn || here !== 'spending'

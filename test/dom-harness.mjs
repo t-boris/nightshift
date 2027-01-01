@@ -451,6 +451,16 @@ if (!isMainThread) {
       }
       return !event.defaultPrevented
     }
+    get open () { return this.hasAttribute('open') }
+    showModal () {
+      this.setAttribute('open', '')
+      this.querySelector('[autofocus]')?.focus()
+    }
+    close () {
+      if (!this.open) return
+      this.removeAttribute('open')
+      this.dispatchEvent(new MiniEvent('close'))
+    }
     click () {
       this.focus()
       const ev = new MiniEvent('click', { bubbles: true, cancelable: true })
