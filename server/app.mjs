@@ -418,8 +418,10 @@ export async function createApp ({
     route('POST', '/api/projects/:project/xray/prepare-requests', {
       action: 'analyze', json: true, body: { projectRepositoryId: 'repository', deviceId: 'device' },
       fields: ['selectorKind', 'selectorValue', 'resolvedSha', 'mode']
-    }, async ({ response, account, params, body }) =>
-      json(response, 201, await xray.requestPrepare(pool, account, params.project, body))),
+    }, async ({ response, account, params, body }) => {
+      const result = await xray.requestPrepare(pool, account, params.project, body)
+      return json(response, result.existing ? 200 : 201, result)
+    }),
     route('POST', '/api/xray/prepare-requests/:xrayPrepare/answer', { json: true, fields: ['approve', 'reason'] }, async ({ response, account, params, body }) =>
       json(response, 200, await xray.answerPrepareRequest(pool, account, params.xrayPrepare, body))),
     route('POST', '/api/projects/:project/xray/resolve', {

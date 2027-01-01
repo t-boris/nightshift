@@ -690,4 +690,29 @@ test('Mac owner stops guest run, mid-flight revoke rejects late output, local po
   } finally {
     rmSync(cloneHome, { recursive: true, force: true })
   }
+
+  // 8. BUG-026: Repeating "Prepare on this computer" on own Mac returns the existing pending clone without duplicating
+  // Re-add Bob briefly or test on Alice's Mac with a missing project repo: create a 3rd repo not cloned on Mac A
+  await service.app.pool.query(
+    `UPDATE device SET workspace_settings = jsonb_build_object('path', '/tmp/ns-prepare-dedup', 'at', now()) WHERE id = $1`,
+    [deviceA])
+  const missingRepoId = 'pr_missing_dedup_test'
+  await service.app.pool.query(
+    `INSERT INTO project_repository (id, project_id, name, git_address)
+     VALUES ($1, $2, 'missing-dedup', 'https://github.com/acme/missing-dedup.git')`,
+    [missingRepoId, projectId])
+  const [prep1, prep2] = await Promise.all([
+    api(alice, `projects/${projectId}/xray/prepare-requests`, 'POST', {
+      projectRepositoryId: missingRepoId, deviceId: deviceA, selectorKind: 'branch', selectorValue: 'main', mode: 'code'
+    }),
+    api(alice, `projects/${projectId}/xray/prepare-requests`, 'POST', {
+      projectRepositoryId: missingRepoId, deviceId: deviceA, selectorKind: 'branch', selectorValue: 'main', mode: 'code'
+    })
+  ])
+  assert.deepEqual([prep1.status, prep2.status].sort((a, b) => a - b), [200, 201], JSON.stringify([prep1.body, prep2.body]))
+  assert.equal(prep1.body.repositoryRequestId, prep2.body.repositoryRequestId)
+  const pendingCount = (await service.app.pool.query(
+    `SELECT count(*)::int AS n FROM repository_request WHERE device_id = $1 AND project_id = $2 AND url = 'https://github.com/acme/missing-dedup.git'`,
+    [deviceA, projectId])).rows[0].n
+  assert.equal(pendingCount, 1, 'repeated Prepare on this computer must queue exactly one clone request')
 })

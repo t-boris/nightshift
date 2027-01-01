@@ -350,13 +350,24 @@ export async function requestPrepare (pool, accountId, projectId, input) {
       const workspace = stats && Object.hasOwn(stats, 'workspace') && (!ws.at || stats.at > ws.at) ? stats.workspace : ws.path
       if (ws.pending) throw new HttpError(409, 'Wait for this computer to confirm its working folder.')
       if (!workspace) throw new HttpError(409, 'Choose a working folder for this computer first.')
+      await db.query(
+        `SELECT pg_advisory_xact_lock(hashtext('repo_prepare'), hashtext($1))`,
+        [`${deviceId}:${projectId}:${cloneUrl}`])
+      const { rows: [existingReq] } = await db.query(
+        `SELECT id FROM repository_request
+         WHERE device_id = $1 AND project_id = $2 AND kind = 'clone' AND url = $3 AND status = 'pending'
+         ORDER BY created_at DESC LIMIT 1`,
+        [deviceId, projectId, cloneUrl])
+      if (existingReq) {
+        return { status: 'queued', repositoryRequestId: existingReq.id, ownDevice: true, existing: true, selection: selectionSnapshot }
+      }
       const reqId = newId('repreq')
       const name = projectFolderOf(folderNameOf(cloneUrl), repo.id)
       await db.query(
         `INSERT INTO repository_request (id, account_id, device_id, project_id, kind, url, name)
          VALUES ($1,$2,$3,$4,'clone',$5,$6)`,
         [reqId, accountId, deviceId, projectId, cloneUrl, name])
-      return { status: 'queued', repositoryRequestId: reqId, ownDevice: true, selection: selectionSnapshot }
+      return { status: 'queued', repositoryRequestId: reqId, ownDevice: true, existing: false, selection: selectionSnapshot }
     }
 
     // Lent Mac: send a single-repo preparation request to the Mac owner (never clone under a read grant!)
@@ -369,7 +380,7 @@ export async function requestPrepare (pool, accountId, projectId, input) {
     if (existing) {
       await db.query('UPDATE code_analyzer_prepare_request SET selection_snapshot = $2, updated_at = now() WHERE id = $1',
         [existing.id, JSON.stringify(selectionSnapshot)])
-      return { id: existing.id, status: existing.status, ownDevice: false, selection: selectionSnapshot }
+      return { id: existing.id, status: existing.status, ownDevice: false, existing: true, selection: selectionSnapshot }
     }
     const id = newId('xprep')
     await db.query(
@@ -425,12 +436,22 @@ export async function answerPrepareRequest (pool, accountId, prepareId, input = 
     const cloneUrl = githubCloneAddress(prep.git_address)
     if (!cloneUrl) throw new HttpError(409, 'This repository has no GitHub clone URL.')
 
-    const reqId = newId('repreq')
-    const name = projectFolderOf(folderNameOf(cloneUrl), prep.project_repository_id)
     await db.query(
-      `INSERT INTO repository_request (id, account_id, device_id, project_id, kind, url, name)
-       VALUES ($1,$2,$3,$4,'clone',$5,$6)`,
-      [reqId, accountId, prep.device_id, prep.project_id, cloneUrl, name])
+      `SELECT pg_advisory_xact_lock(hashtext('repo_prepare'), hashtext($1))`,
+      [`${prep.device_id}:${prep.project_id}:${cloneUrl}`])
+    const { rows: [existingReq] } = await db.query(
+      `SELECT id FROM repository_request
+       WHERE device_id = $1 AND project_id = $2 AND kind = 'clone' AND url = $3 AND status = 'pending'
+       ORDER BY created_at DESC LIMIT 1`,
+      [prep.device_id, prep.project_id, cloneUrl])
+    const reqId = existingReq?.id ?? newId('repreq')
+    if (!existingReq) {
+      const name = projectFolderOf(folderNameOf(cloneUrl), prep.project_repository_id)
+      await db.query(
+        `INSERT INTO repository_request (id, account_id, device_id, project_id, kind, url, name)
+         VALUES ($1,$2,$3,$4,'clone',$5,$6)`,
+        [reqId, accountId, prep.device_id, prep.project_id, cloneUrl, name])
+    }
     await db.query(
       `UPDATE code_analyzer_prepare_request SET status = 'queued', repository_request_id = $2, updated_at = now() WHERE id = $1`,
       [prep.id, reqId])
