@@ -287,11 +287,12 @@ function renderBreadcrumbs (page) {
   const current = overview.projects.find(p => p.id === page.project)
   const origin = overview.projects.find(p => p.id === page.origin?.project)
   const facetTitle = id => workspace.FACETS.find(([facet]) => facet === id)?.[2]
+  const sectionTitle = section => section && section[0].toUpperCase() + section.slice(1)
   if (current) {
     add('Projects', { view: 'projects' })
     add(current.name, { project: current.id, facet: 'overview' })
     if (page.facet !== 'overview') add(facetTitle(page.facet), { project: current.id, facet: page.facet })
-    if (page.section) add(page.section[0].toUpperCase() + page.section.slice(1), page)
+    if (page.section) add(sectionTitle(page.section), page)
   } else {
     add(viewTitles[page.view], { view: page.view, origin: origin && page.origin })
     if (page.device) {
@@ -304,13 +305,14 @@ function renderBreadcrumbs (page) {
     add(page.detail.title || page.detail.name || (page.detail.number ? `${name} #${page.detail.number}` : name), page)
   }
   const from = origin && {
-    href: nav.address(page.origin), label: [origin.name, page.origin.facet !== 'overview' && facetTitle(page.origin.facet)].filter(Boolean).join(' / ')
+    href: nav.address(page.origin), label: [origin.name, page.origin.facet !== 'overview' && facetTitle(page.origin.facet),
+      sectionTitle(page.origin.section)].filter(Boolean).join(' / ')
   }
   draw('breadcrumbs', [trail, from], () => $('breadcrumbs').replaceChildren(
     el('ol', {}, trail.map(({ name, href }, index) => el('li', {}, index > 0 && icon('chevron-right', 12),
       index === trail.length - 1 ? el('span', { 'aria-current': 'page', title: name }, name) : el('a', { href, title: name }, name)))),
     from && el('a', { class: 'breadcrumb-return', href: from.href, title: `Return to ${from.label}` },
-      icon('arrow-left', 14), el('span', {}, `Back to ${from.label}`))))
+      icon('chevron-left', 14), el('span', {}, `Back to ${from.label}`))))
 }
 
 function renderTabs () {

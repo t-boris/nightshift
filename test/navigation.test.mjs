@@ -104,7 +104,7 @@ test('a computer keeps the project exit and its own breadcrumb through reload an
     await win.waitFor(`return !document.getElementById('computers').hidden && document.querySelector('#breadcrumbs .breadcrumb-return')?.getAttribute('href') === arg`, 'computer keeps the exact project section', 10000, origin)
     assert.equal(await win.eval('return location.hash'), `#/computers/${device}/from-project/${a}/settings/costs`)
     await win.reload()
-    await win.waitFor(`return document.querySelector('#breadcrumbs .breadcrumb-return')?.textContent.includes('Alpha / Settings')`, 'return link after reload')
+    await win.waitFor(`return document.querySelector('#breadcrumbs .breadcrumb-return span')?.textContent === 'Back to Alpha / Settings / Costs'`, 'return link after reload')
     await win.eval(`document.querySelector('#breadcrumbs .breadcrumb-return').click()`)
     await win.waitFor(`return location.hash === arg && document.querySelector('#breadcrumbs [aria-current]')?.textContent === 'Costs'`, 'back at the exact project screen', 10000, origin)
     await win.eval('history.back()')
