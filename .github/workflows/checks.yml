@@ -1,0 +1,93 @@
+name: NightShift checks
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  integration:
+    name: Integration tests (${{ matrix.shard }}/4)
+    runs-on: macos-15
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Start disposable PostgreSQL
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+        run: |
+          brew list --versions postgresql@18 >/dev/null || brew install postgresql@18
+          pg_bin="$(brew --prefix postgresql@18)/bin"
+          pg_data="$RUNNER_TEMP/nightshift-pg"
+          "$pg_bin/initdb" -D "$pg_data" --no-locale -E UTF8 -A trust -U postgres
+          "$pg_bin/pg_ctl" -D "$pg_data" -l "$RUNNER_TEMP/nightshift-pg.log" -o '-h 127.0.0.1 -p 55432' -w start
+          echo 'NIGHTSHIFT_TEST_DATABASE_URL=postgres://postgres@127.0.0.1:55432/postgres' >> "$GITHUB_ENV"
+      - name: Run test shard
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          tests=()
+          count=0
+          for file in test/*.test.mjs; do
+            if (( count % 4 + 1 == SHARD )); then tests+=("$file"); fi
+            count=$((count + 1))
+          done
+          test "${#tests[@]}" -gt 0
+          npm test -- "${tests[@]}"
+      - name: Stop PostgreSQL
+        if: always()
+        run: |
+          if test -f "$RUNNER_TEMP/nightshift-pg/postmaster.pid"; then
+            "$(brew --prefix postgresql@18)/bin/pg_ctl" -D "$RUNNER_TEMP/nightshift-pg" -m fast -w stop
+          fi
+  mac-app:
+    name: macOS app build
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: rustup toolchain install 1.93.0 --profile minimal
+      - run: npm ci
+        working-directory: desktop
+      - run: npm run build
+        working-directory: desktop
+        env:
+          RUSTUP_TOOLCHAIN: 1.93.0
+      - run: test -x desktop/src-tauri/target/release/bundle/macos/NightShift.app/Contents/MacOS/nightshift-menu
+  required:
+    name: NightShift CI
+    if: always()
+    needs: [integration, mac-app]
+    runs-on: ubuntu-24.04
+    steps:
+      - env:
+          TESTS: ${{ needs.integration.result }}
+          APP: ${{ needs.mac-app.result }}
+        run: test "$TESTS" = success && test "$APP" = success
