@@ -1423,7 +1423,7 @@ export async function render (routeDetail = null) {
   const workbench = facet === 'overview'
     ? (await scope.open(ui.api, project.id, { force: true })).data ?? scope.snapshot() : null
   if (facet === 'xray') {
-    await xray.load(project.id, { routeRun: routeDetail, force: Boolean(routeDetail) })
+    await xray.load(project.id, { routeRun: routeDetail, force: Boolean(routeDetail) || xray.shouldRefresh() })
   } else if (facet === 'cockpit') {
     await cockpit.load(project.id, { routeBatch: routeDetail, force: true })
   } else if (facet === 'qa') {

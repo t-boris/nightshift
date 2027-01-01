@@ -83,6 +83,16 @@ function applyRevisionForRepo (ws, repoId) {
   state.selection = null
 }
 
+export function shouldRefresh () {
+  if (state.preparing || state.running) return true
+  const ws = state.workspace
+  if (!ws) return false
+  if ((ws.runs ?? []).some(r => r.status === 'queued' || r.status === 'running')) return true
+  if ((ws.ownPrepareRequests ?? []).some(r => r.status === 'pending')) return true
+  if ((ws.prepareRequests ?? []).some(r => r.status === 'pending' || r.status === 'queued')) return true
+  return false
+}
+
 export async function load (projectId, { routeRun = null, force = false } = {}) {
   if (!projectId) return null
   if (state.projectId !== projectId) reset()
@@ -135,6 +145,11 @@ export async function load (projectId, { routeRun = null, force = false } = {}) 
       }
     }
     state.loading = false
+    if (state.notice.startsWith('Queued repository clone')) {
+      const pendingOwn = (ws.ownPrepareRequests ?? []).some(r =>
+        r.deviceId === state.deviceId && r.projectRepositoryId === state.repoId && r.status === 'pending')
+      if (!pendingOwn) state.notice = ''
+    }
     return ws
   } catch (err) {
     state.loading = false
@@ -383,6 +398,11 @@ function controlsBar (ws, redraw) {
   })
 
   const missingCopy = Boolean(comp && state.repoId && !copy)
+  const ownPrep = comp?.own && missingCopy
+    ? (ws.ownPrepareRequests ?? []).find(r => r.deviceId === comp.id && r.projectRepositoryId === state.repoId) ?? null
+    : null
+  const ownPrepPending = ownPrep?.status === 'pending'
+  const ownPrepFailed = ownPrep?.status === 'failed'
   const sel = state.selection
 
   return el('section', { class: 'ws-card xr-controls', 'aria-label': 'X-Ray settings and revision' },
@@ -397,9 +417,11 @@ function controlsBar (ws, redraw) {
       }, icon('search', 13), state.resolving ? ' Resolving…' : ' Resolve SHA'),
       missingCopy
         ? el('button', {
-            type: 'button', disabled: state.preparing,
+            type: 'button', disabled: state.preparing || ownPrepPending,
             onclick: () => requestPrepareCopy(redraw)
-          }, icon('folder', 13), comp.own ? ' Prepare on this computer' : ` Request prepare from ${comp.ownerName}`)
+          }, icon('folder', 13), comp.own
+            ? (ownPrepPending ? ' Preparing…' : ' Prepare on this computer')
+            : ` Request prepare from ${comp.ownerName}`)
         : el('button', {
             type: 'button', disabled: state.running || !state.repoId || !state.deviceId,
             onclick: () => runStaticAnalysis(null, redraw)
@@ -410,13 +432,15 @@ function controlsBar (ws, redraw) {
       el('label', {}, 'Computer (own or granted)', compSelect)),
     comp && el('div', { class: 'xr-meta-strip' },
       el('span', {}, 'Mac owner: ', el('strong', {}, comp.ownerName)),
-      el('span', {}, ' · Copy: ', el('code', {}, copy ? copy.copyLabel : 'Not prepared')),
+      el('span', {}, ' · Copy: ', el('code', {}, copy ? copy.copyLabel : ownPrepPending ? 'Preparing…' : 'Not prepared')),
       grant && el('span', {}, ' · ', chip(`Grant v${grant.version} · ${grant.capability}`, 'run')),
       !comp.online && el('span', {}, ' · ', chip('Offline', 'bad')),
       sel && el('span', {}, ' · Resolved SHA: ', el('code', { title: sel.resolvedSha }, shortSha(sel.resolvedSha))),
       sel?.baseSha && el('span', {}, ' · Base: ', el('code', { title: sel.baseSha }, shortSha(sel.baseSha)))),
+    ownPrepFailed && el('p', { class: 'error', role: 'alert' }, `Prepare failed on ${comp.name}: ${ownPrep.error || 'Could not clone repository.'}`),
+    ownPrepPending && !state.notice && el('p', { class: 'note', role: 'status' }, `Preparing repository on ${comp.name}… Your X-Ray selection is preserved.`),
     state.error && el('p', { class: 'error', role: 'alert' }, state.error),
-    state.notice && el('p', { class: 'note', role: 'status' }, state.notice))
+    state.notice && !ownPrepFailed && el('p', { class: 'note', role: 'status' }, state.notice))
 }
 
 function viewTabs (redraw) {
@@ -926,6 +950,8 @@ export function signature () {
     state.runDetail?.id, state.runDetail?.status, state.runDetail?.sharedWithProject,
     state.workspace?.runs?.map(r => [r.id, r.status, r.sharedWithProject]),
     state.workspace?.sharedRuns?.map(r => r.id),
+    state.workspace?.ownPrepareRequests?.map(r => [r.id, r.status, r.error]),
+    state.workspace?.computers?.map(c => [c.id, c.online, Object.keys(c.copiesByRepo ?? {})]),
     state.workspace?.findings?.map(f => [f.id, f.status]),
     Object.keys(state.reviewMarks).length
   ]

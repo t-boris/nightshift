@@ -455,6 +455,7 @@ export async function getWorkspace (pool, githubApp, accountId, projectId) {
     { rows: sharedRuns },
     { rows: deviceRuns },
     { rows: prepares },
+    { rows: ownPrepares },
     { rows: findings },
     { rows: prDeliveries }
   ] = await Promise.all([
@@ -546,6 +547,13 @@ export async function getWorkspace (pool, githubApp, accountId, projectId) {
        JOIN account req ON req.id = p.requester_account_id
        WHERE p.project_id = $1 AND (p.requester_account_id = $2 OR p.owner_account_id = $2)
        ORDER BY p.created_at DESC LIMIT 20`, [projectId, accountId]),
+    pool.query(
+      `SELECT rq.id, rq.device_id, rq.url, rq.name, rq.status, rq.error, rq.repository_id, rq.created_at, rq.finished_at,
+              d.name AS device_name
+       FROM repository_request rq
+       JOIN device d ON d.id = rq.device_id
+       WHERE rq.project_id = $1 AND rq.account_id = $2 AND rq.kind = 'clone'
+       ORDER BY rq.created_at DESC LIMIT 20`, [projectId, accountId]),
     pool.query(
       `SELECT f.*, a.name AS author_name, pr.name AS repository_name
        FROM xray_finding f
@@ -715,6 +723,25 @@ export async function getWorkspace (pool, githubApp, accountId, projectId) {
       finishedAt: r.finished_at
     })),
     prepareRequests: prepares,
+    ownPrepareRequests: ownPrepares.map(rq => {
+      const matched = projectRepos.find(pr => {
+        const cloneUrl = githubCloneAddress(pr.git_address)
+        return (cloneUrl && rq.url && cloneUrl === rq.url) || (pr.git_address && rq.url && pr.git_address === rq.url)
+      })
+      return {
+        id: rq.id,
+        deviceId: rq.device_id,
+        deviceName: rq.device_name,
+        projectRepositoryId: matched?.id ?? null,
+        url: rq.url,
+        name: rq.name,
+        status: rq.status,
+        error: rq.error,
+        repositoryId: rq.repository_id,
+        createdAt: rq.created_at,
+        finishedAt: rq.finished_at
+      }
+    }),
     findings: findings.map(formatFinding)
   }
 }

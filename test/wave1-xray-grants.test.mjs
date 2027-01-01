@@ -4,12 +4,13 @@
 import test, { after, before } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { cpSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createBrowser } from './dom-harness.mjs'
 import { createDatabase, Executor, Service, until } from './helpers.mjs'
 import { processXRayRun } from '../executor/xray/worker.mjs'
+import { addToWorkspace, setWorkspace } from '../executor/workspace.mjs'
 import { Runner } from '../executor/runner.mjs'
 
 let service, alice, bob, outsider, projectId, execA, execB
@@ -671,4 +672,22 @@ test('Mac owner stops guest run, mid-flight revoke rejects late output, local po
   const afterLeave = (await api(alice, `xray/runs/${queuedBeforeLeave.body.id}`)).body
   assert.equal(afterLeave.status, 'blocked')
   assert.match(afterLeave.statusReason, /Project membership ended/i)
+
+  // 7. BUG-025: Failed clone reports real git error (never ReferenceError "madeParent is not defined")
+  const cloneHome = realpathSync(mkdtempSync(join(tmpdir(), 'ns-w1-clone-err-')))
+  const cloneWs = join(cloneHome, 'ws')
+  try {
+    mkdirSync(cloneWs, { recursive: true })
+    setWorkspace(cloneHome, cloneWs)
+    await assert.rejects(
+      () => addToWorkspace(cloneHome, { kind: 'clone', url: 'https://127.0.0.1:1/example/missing.git', name: 'missing', folder: 'proj-err' }),
+      err => {
+        assert.doesNotMatch(err.message, /madeParent/i, `unexpected ReferenceError: ${err.message}`)
+        assert.match(err.message, /unable to access|could not|failed|refused|git/i)
+        return true
+      }
+    )
+  } finally {
+    rmSync(cloneHome, { recursive: true, force: true })
+  }
 })
