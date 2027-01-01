@@ -399,6 +399,9 @@ export async function createApp ({
       action: 'member', json: true, body: { deviceId: 'device', projectId: 'project' }, fields: ['kind', 'url', 'name']
     }, async ({ response, account, body }) =>
       json(response, 201, await projects.request(pool, account, body))),
+    route('POST', '/api/projects/:project/prepare', { action: 'member', json: true, body: { deviceId: 'device' } },
+      async ({ response, account, params, body }) =>
+        json(response, 200, await projects.prepare(pool, account, params.project, body.deviceId))),
     route('POST', '/api/pairing-codes', { own: 'a pairing code for a computer of the caller' }, async ({ response, account }) =>
       json(response, 201, await auth.createPairingCode(pool, account))),
     route('GET', '/api/pair-requests/:pairRequest', {}, async ({ response, account, params }) =>
@@ -513,6 +516,8 @@ export async function createApp ({
     }),
     route('POST', '/api/evidence/:evidence/bug', {}, async ({ response, account, params }) =>
       json(response, 200, await work.bugFromEvidence(pool, account, params.evidence))),
+    route('POST', '/api/tasks/:task/pull-request', { json: true, fields: ['url'] }, async ({ response, account, params, body }) =>
+      json(response, 200, await delivery.attachPullRequest(pool, githubApp, account, params.task, body))),
     ...[
       ['review', ['verdict', 'headCommit', 'note']],
       ['refresh', []],

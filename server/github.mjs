@@ -121,6 +121,14 @@ export async function check (pool, config, account) {
   if (!rowCount) throw new HttpError(409, 'The GitHub connection changed. Check it again.')
 }
 
+export async function pullRequest (db, config, account, repository, number) {
+  const url = `${config?.api ?? endpoints.api}/repos/${repository}/pulls/${number}`
+  const publicRequest = await fetchObject(url, { headers: { 'user-agent': 'NightShift', accept: 'application/vnd.github+json' } })
+  if (publicRequest || !config) return publicRequest
+  const token = await access(db, config, account)
+  return token ? fetchObject(url, { headers: header(token) }) : null
+}
+
 /** Only the requester's own paired computer may retrieve access, for its pending clone request. */
 export async function cloneAccess (pool, config, device, request) {
   return transaction(pool, async db => {

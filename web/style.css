@@ -72,6 +72,15 @@ aside { padding: 10px 12px; background: color-mix(in srgb, var(--bg-side) var(--
 .resizer:hover { background: var(--blue); }
 
 /* One strip across screens. The label shrinks before the close target does. */
+#breadcrumbs { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; padding: 4px 12px; border-bottom: 1px solid var(--line); background: var(--bg-side); }
+#breadcrumbs ol { display: flex; flex-wrap: wrap; align-items: center; column-gap: 4px; min-width: 0; padding: 0; margin: 0; list-style: none; }
+#breadcrumbs li, #breadcrumbs .breadcrumb-return { display: flex; min-width: 0; max-width: 100%; align-items: center; gap: 4px; }
+#breadcrumbs :is(a, span) { padding: 5px 3px; min-width: 0; max-width: min(17rem, 56vw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#breadcrumbs .breadcrumb-return { margin-left: auto; text-decoration: none; }
+#breadcrumbs .breadcrumb-return span { max-width: min(23rem, 80vw); }
+#breadcrumbs :is(a, span):focus-visible { outline-offset: -1px; }
+#breadcrumbs svg { flex: none; }
+#breadcrumbs [aria-current] { color: var(--bright); font-weight: 600; }
 #tabs {
   display: flex; align-items: center; flex: none; gap: 5px; overflow-x: auto;
   padding: 5px 10px; border-bottom: 1px solid var(--line); background: var(--bg-side);

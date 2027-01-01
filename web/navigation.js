@@ -16,6 +16,13 @@ export function parse (hash) {
   const page = parts.shift()
   if (!pages.includes(page)) return missing()
   const route = { view: page === 'tasks' ? 'work' : page, project: '', facet: '', section: '', device: '', kind: '', id: '' }
+  if (page === 'computers' && parts.includes('from-project')) {
+    const marker = parts.indexOf('from-project')
+    if (marker > 2 || marker === parts.length - 1) return missing()
+    const previous = parse('#/projects/' + parts.splice(marker + 1).join('/'))
+    parts.pop()
+    route.origin = previous
+  }
   if (page === 'projects' && parts.length) {
     route.project = parts.shift()
     route.facet = parts.shift() ?? 'overview'
@@ -37,12 +44,13 @@ export function parse (hash) {
   return route
 }
 
-export function address ({ view, project, facet, section, device, kind, id }) {
-  const path = project ? ['projects', project, facet] : [view === 'work' ? 'tasks' : view]
+export function address ({ view, project, facet, section, device, kind, id, origin }) {
+  const path = project ? ['projects', project, facet ?? 'overview'] : [view === 'work' ? 'tasks' : view]
   if (section) path.push(section)
   if (device) path.push(device)
   if (id && (kind === 'workflow' || kind === 'run')) path.push(kind)
   if (id) path.push(id)
+  if (view === 'computers' && origin?.project) path.push('from-project', address(origin).slice('#/projects/'.length))
   return '#/' + path.join('/')
 }
 

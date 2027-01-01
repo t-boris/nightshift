@@ -18,7 +18,7 @@ import { callState } from './callwatch.mjs'
 import { dictating, startDictation, stopDictation } from './dictation.mjs'
 import { callService, ExecutorClient, pauseFile, repositoryId } from './client.mjs'
 import { serveMcp } from './mcp.mjs'
-import { git, gitAddress, inspectRepository, removeWorktree } from './git.mjs'
+import { git, gitAddress, inspectRepository, publishTaskBranch, removeWorktree } from './git.mjs'
 import { githubRepository } from './ci.mjs'
 import { measure } from './stats.mjs'
 import { featureAvailable, unavailableWords } from './system.mjs'
@@ -766,12 +766,26 @@ const commands = {
     console.log('New work is accepted again')
   },
 
-  async worktree ([action, target]) {
+  async worktree ([action, target, fork]) {
     const known = worktrees()
     if (action === 'list') {
       if (!known.some(w => w.exists)) return console.log('No task worktrees are kept')
       for (const w of known.filter(w => w.exists)) console.log(`${w.attempt}\ttask ${w.task}\t${w.state}\t${w.branch}\t${w.directory}`)
       return
+    }
+    if (action === 'publish') {
+      const pairing = requirePairing()
+      const chosen = known.find(w => w.attempt === target && w.state === 'finished')
+      if (pairing.revoked || !chosen) throw new Error('Choose a finished worktree on this paired Mac.')
+      const repository = readJson(files.repositories, []).find(r => repositoryId(pairing.deviceId, r.path) === chosen.repository)
+      if (!repository) throw new Error('This repository is no longer permitted on this Mac.')
+      const finished = live.read(home, chosen.attempt).findLast(step => step.kind === 'finished')?.data
+      if (finished?.status !== 'succeeded' || finished.test?.exitCode !== 0 || !finished.files?.length) {
+        throw new Error('This attempt needs a changed revision and a passing check before it can open a pull request.')
+      }
+      const result = await publishTaskBranch(repository.path, { number: chosen.task, branch: chosen.branch,
+        commit: finished.headCommit, base: repository.branch, forkOwner: fork?.trim() })
+      return console.log(JSON.stringify(result))
     }
     const discard = action === 'discard'
     if ((action !== 'remove' && !discard) || !target) throw new Error(USAGE)

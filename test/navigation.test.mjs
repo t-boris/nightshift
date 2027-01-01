@@ -94,6 +94,24 @@ async function client () {
 }
 const load = async (nav, hash, api = get) => nav.resolve(nav.parse(hash), await api('/api/overview'), api)
 
+test('a computer keeps the project exit and its own breadcrumb through reload and browser history', async () => {
+  const browser = createBrowser({ baseUrl: service.url })
+  const origin = `#/projects/${a}/settings/costs`
+  try {
+    const win = await browser.openWindow({ url: '/' + origin, cookie: ownerCookie })
+    await win.waitFor(`return document.querySelector('#breadcrumbs [aria-current]')?.textContent === 'Costs'`, 'project Settings breadcrumb')
+    await win.eval(`document.querySelector('#views [data-view="computers"]').click()`)
+    await win.waitFor(`return !document.getElementById('computers').hidden && document.querySelector('#breadcrumbs .breadcrumb-return')?.getAttribute('href') === arg`, 'computer keeps the exact project section', 10000, origin)
+    assert.equal(await win.eval('return location.hash'), `#/computers/${device}/from-project/${a}/settings/costs`)
+    await win.reload()
+    await win.waitFor(`return document.querySelector('#breadcrumbs .breadcrumb-return')?.textContent.includes('Alpha / Settings')`, 'return link after reload')
+    await win.eval(`document.querySelector('#breadcrumbs .breadcrumb-return').click()`)
+    await win.waitFor(`return location.hash === arg && document.querySelector('#breadcrumbs [aria-current]')?.textContent === 'Costs'`, 'back at the exact project screen', 10000, origin)
+    await win.eval('history.back()')
+    await win.waitFor(`return !document.getElementById('computers').hidden && Boolean(document.querySelector('#breadcrumbs .breadcrumb-return'))`, 'browser Back restores the same context')
+  } finally { await browser.close() }
+})
+
 test('F33 REQ-001/003 & Z8: two real web/app.js windows keep Costs, Tasks, drafts, filters, inputs and history independent across reloads', async () => {
   const browser = createBrowser({
     baseUrl: service.url,

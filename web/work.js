@@ -242,6 +242,13 @@ export function changeSection (task) {
       el('span', { class: `badge ${change.risk.level === 'low' ? 'succeeded' : change.risk.level === 'high' ? 'failed' : 'waiting'}` },
         `${change.risk.level} risk`)),
     el('ul', {}, change.risk.reasons.map(r => el('li', {}, r))),
+    task.git_address?.startsWith('https://github.com/') && idle && el('div', { class: 'delivery-pr' },
+      task.pull_request && el('p', {}, el('a', { href: task.pull_request.url, target: '_blank', rel: 'noopener noreferrer' },
+        `Pull request #${task.pull_request.number}`), ' · ', el('code', {}, short(task.pull_request.head))),
+      task.status === 'succeeded' && task.pull_request?.head !== change.head && el('div', {},
+        el('p', { class: 'hint' }, 'Use Worktrees in the NightShift Mac app to push the checked task branch and open its pull request.'),
+        form(`pull-request-${task.id}`, 'Share pull request', [field('GitHub pull request URL',
+          el('input', { name: 'url', type: 'url', required: true }))], values => post(`/api/tasks/${task.id}/pull-request`, values)))),
     ci && el('div', {},
       el('p', {}, `Required CI checks on ${ci.repository}: ` + (said
         ? said.checks.map(c => `${c.name} ${c.state}`).join(', ')
