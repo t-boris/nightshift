@@ -141,13 +141,13 @@ function renderReadiness (s, usable) {
         : 'No coding agent installed (static tools separate)'
   $('ready-agents').textContent = [agentLine, managerNote].filter(Boolean).join(' · ')
 
-  let next = { label: 'Open Project Workspace', reason: 'Connected repository, working folder and executor are ready.', act: () => document.querySelector('[data-show="workspace"]')?.click() }
+  let next = { label: 'Open Project Workspace', reason: 'Connected repository and executor are ready.', act: () => document.querySelector('[data-show="workspace"]')?.click() }
   if (!usable) {
     next = { label: 'Sign in and pair', reason: 'Pair this Mac with your NightShift site first.', act: () => $('pair-site')?.focus() }
-  } else if (!s.workspace) {
-    next = { label: 'Choose working folder', reason: 'Select a folder so NightShift can prepare project copies.', act: () => $('choose-workspace')?.click() }
   } else if (!s.running) {
     next = { label: 'Start executor', reason: 'Start the local executor so the site can reach this Mac.', act: () => $('toggle')?.click() }
+  } else if (!repos.length && !s.workspace) {
+    next = { label: 'Choose working folder', reason: 'Select a folder so NightShift can prepare project copies.', act: () => $('choose-workspace')?.click() }
   } else if (!repos.length) {
     next = { label: 'Open Repositories', reason: 'Add or prepare a project repository in your working folder.', act: () => document.querySelector('[data-show="folders"]')?.click() }
   } else if (tools && !readyTools.length) {

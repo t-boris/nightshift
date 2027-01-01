@@ -481,4 +481,12 @@ test('F92 + Mac CLI + Workbench UI: verifies PR/branch/SHA, red CI, 4 identities
   assert.equal(closedSync.body.issueClosed, true)
   const afterSecondSyncItem = (await api(owner, `items/${itemId}`)).body
   assert.equal(afterSecondSyncItem.events.length, eventsBefore, 'merge reconciliation runs once')
+
+  // BUG-028: When all project repository copies are ready and an agent is ready, nextAction MUST be "ready" (Import GitHub issue) even with no working folder set
+  await service.app.pool.query(
+    `UPDATE device SET workspace_settings = '{}'::jsonb, stats = coalesce(stats, '{}'::jsonb) - 'workspace' WHERE id = $1`,
+    [deviceId])
+  const wbNoFolder = (await api(owner, `projects/${projectId}/workbench`)).body
+  assert.equal(wbNoFolder.readiness.nextAction.code, 'ready', JSON.stringify(wbNoFolder.readiness.nextAction))
+  assert.equal(wbNoFolder.readiness.nextAction.label, 'Import GitHub issue')
 })

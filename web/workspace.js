@@ -452,9 +452,9 @@ function nextActionForDevice (readiness, device) {
   if (!device) return { code: 'pair_computer', label: 'Pair a computer', reason: 'Pair a Mac to clone and run work.', tone: 'wait' }
   if (!repos.length) return { code: 'add_repository', label: 'Add repository', reason: 'Connect a GitHub repository to this project first.', tone: 'wait' }
   if (!device.online) return { code: 'computer_offline', label: 'Open computer', reason: `${device.name} is offline. Start NightShift on that Mac.`, tone: 'bad' }
-  if (device.workspacePending) return { code: 'folder_pending', label: 'Recheck', reason: `Waiting for ${device.name} to confirm its working folder.`, tone: 'wait' }
-  if (!device.workspacePath) return { code: 'choose_folder', label: 'Choose folder', reason: `Set a working folder on ${device.name}.`, tone: 'wait' }
   if (device.missingRepositories.length) {
+    if (device.workspacePending) return { code: 'folder_pending', label: 'Recheck', reason: `Waiting for ${device.name} to confirm its working folder.`, tone: 'wait' }
+    if (!device.workspacePath) return { code: 'choose_folder', label: 'Choose folder', reason: `Set a working folder on ${device.name}.`, tone: 'wait' }
     return { code: 'prepare_project', label: 'Prepare on this computer', reason: `Clone ${device.missingRepositories.join(', ')} into ${device.projectFolder}.`, tone: 'run' }
   }
   if (!device.agents.ready.length) {

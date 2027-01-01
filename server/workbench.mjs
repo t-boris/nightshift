@@ -51,23 +51,23 @@ function computeNextAction ({ repositories, computers, selectedComputer }) {
       tone: 'bad'
     }
   }
-  if (computer.workspacePending) {
-    return {
-      code: 'folder_pending',
-      label: 'Recheck readiness',
-      reason: `Waiting for ${computer.name} to confirm its working folder.`,
-      tone: 'wait'
-    }
-  }
-  if (!computer.workspacePath) {
-    return {
-      code: 'choose_folder',
-      label: 'Choose folder',
-      reason: `Set a working folder on ${computer.name} before preparing copies.`,
-      tone: 'wait'
-    }
-  }
   if (computer.missingRepositories.length > 0) {
+    if (computer.workspacePending) {
+      return {
+        code: 'folder_pending',
+        label: 'Recheck readiness',
+        reason: `Waiting for ${computer.name} to confirm its working folder.`,
+        tone: 'wait'
+      }
+    }
+    if (!computer.workspacePath) {
+      return {
+        code: 'choose_folder',
+        label: 'Choose folder',
+        reason: `Set a working folder on ${computer.name} before preparing copies.`,
+        tone: 'wait'
+      }
+    }
     return {
       code: 'prepare_project',
       label: 'Prepare on this computer',
