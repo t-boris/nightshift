@@ -1,12 +1,24 @@
 // Lightweight zero-dependency DOM and multi-window browser harness for running the real web/app.js
 // in isolated Node Worker threads against the real HTTP Service and Executor.
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads'
+import { spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const ROOT = new URL('../', import.meta.url)
+
+/**
+ * The window of the Mac app runs the modules that desktop/share.mjs copies into desktop/ui/shared. The folder is
+ * generated and ignored by Git, so a fresh checkout has none, and the test jobs of CI never build the app. share.mjs
+ * can run any number of times at once: it never removes the folder or rewrites a file that did not change.
+ */
+export function prepareDesktopUi () {
+  const result = spawnSync(process.execPath, [fileURLToPath(new URL('desktop/share.mjs', ROOT))], { encoding: 'utf8' })
+  if (result.status !== 0) throw new Error(`desktop/share.mjs failed:\n${result.stdout}${result.stderr}`)
+}
+let desktopUiReady = false
 
 // ─── Worker side: minimal faithful DOM + browser globals ─────────────────────
 
@@ -804,6 +816,7 @@ export function createBrowser ({ baseUrl, initialLocalStorage = {} }) {
   const workers = new Set()
 
   function spawnWindow ({ url = '/', cookie = '', sessionData = {}, historyStack = null, historyIndex = null, hidden = false, notificationPermission = 'default', mode = 'web', tauriHandler = null }) {
+    if (mode === 'desktop' && !desktopUiReady) { prepareDesktopUi(); desktopUiReady = true }
     const worker = new Worker(new URL(import.meta.url), {
       workerData: {
         baseUrl, initialUrl: url, cookie, localPath, sessionData, historyStack, historyIndex,

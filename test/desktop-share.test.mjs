@@ -3,11 +3,12 @@
 // both are checked here instead of only by `tauri build`.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { prepareDesktopUi } from './dom-harness.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const ui = join(root, 'desktop/ui')
@@ -78,4 +79,52 @@ test('building again gives the same files', () => {
   const first = digest(walk(ui).files)
   share()
   assert.deepEqual(digest(walk(ui).files), first)
+})
+
+test('builds that run at the same time never make the folder disappear or stay half made (BUG-021)', async () => {
+  share()
+  const reference = digest(walk(ui).files)
+  const needed = ['shared/navigation.js', 'shared/workspace.js', 'shared/markdown.js', 'shared/vendor/marked.esm.js', 'shared/backdrops']
+  let running = 0
+  let missing = 0
+  const failures = []
+  const finished = Array.from({ length: 8 }, () => new Promise(resolve => {
+    running++
+    const child = spawn(process.execPath, ['desktop/share.mjs'], { cwd: root })
+    let output = ''
+    child.stdout.on('data', chunk => { output += chunk })
+    child.stderr.on('data', chunk => { output += chunk })
+    child.on('close', code => { running--; if (code !== 0) failures.push(output); resolve() })
+  }))
+  // A module that is imported while another build runs must always be there: the folder existed before they started.
+  while (running > 0) {
+    if (needed.some(name => !existsSync(join(ui, name)))) missing++
+    await new Promise(resolve => setImmediate(resolve))
+  }
+  await Promise.all(finished)
+  assert.deepEqual(failures, [], 'every build of the group succeeds')
+  assert.equal(missing, 0, 'a file the app imports was missing while builds ran')
+  assert.deepEqual(digest(walk(ui).files), reference, 'the result is the same as after one build')
+})
+
+test('a checkout that never built the app gets desktop/ui/shared from the test harness (BUG-021)', () => {
+  rmSync(join(ui, 'shared'), { recursive: true, force: true })
+  assert.equal(existsSync(join(ui, 'shared')), false)
+  prepareDesktopUi()
+  for (const name of ['shared/navigation.js', 'shared/workspace.js', 'shared/markdown.js', 'shared/vendor/marked.esm.js']) {
+    assert.ok(existsSync(join(ui, name)), `${name} is there for workspace-host.js to import`)
+  }
+})
+
+test('a build removes what the app no longer shares and keeps a file that did not change', () => {
+  share()
+  const kept = join(ui, 'shared/navigation.js')
+  const before = statSync(kept).ino
+  writeFileSync(join(ui, 'shared/left-by-an-older-revision.js'), '// not in the list\n')
+  mkdirSync(join(ui, 'shared/left-dir'), { recursive: true })
+  writeFileSync(join(ui, 'shared/left-dir/file.js'), '// not in the list\n')
+  share()
+  assert.equal(existsSync(join(ui, 'shared/left-by-an-older-revision.js')), false)
+  assert.equal(existsSync(join(ui, 'shared/left-dir')), false)
+  assert.equal(statSync(kept).ino, before, 'an unchanged file is not written again, so a reader never sees it replaced')
 })
