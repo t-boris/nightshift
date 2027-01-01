@@ -595,13 +595,16 @@ test('P7: Start again and Remember these for the project preserve roleId and ski
     const win = await mgrBrowser.openWindow({ url: `/#/projects/${project}/overview`, cookie: service.cookie })
     await win.waitFor("return !!document.querySelector('.ws-manager button')", 'start manager button')
     await win.eval("document.querySelector('.ws-manager button').click()")
-    await win.waitFor("return document.querySelectorAll('.ws-form select[name=roleId] option').length >= 10", 'manager role picker loaded')
-    const remembered = await win.eval(`
+    // A background refresh can replace the form. Read the fields from the same ready form.
+    const remembered = await until(() => win.eval(`
+      const form = document.querySelector('.ws-form')
+      const role = form?.querySelector('select[name=roleId]')
+      if (!role || role.disabled || role.options.length < 10) return null
       return {
-        roleId: document.querySelector('.ws-form select[name=roleId]').value,
-        skills: Array.from(document.querySelectorAll('.ws-form input')).find(i => i.getAttribute('placeholder') === 'Comma-separated names').value
+        roleId: role.value,
+        skills: Array.from(form.querySelectorAll('input')).find(i => i.getAttribute('placeholder') === 'Comma-separated names').value
       }
-    `)
+    `), 'manager role picker loaded')
     assert.deepEqual(remembered, { roleId: mgrRole.id, skills: 'computer-check' })
   } finally { await mgrBrowser.close() }
   // Removing the remembered custom role clears project.settings.roleId cleanly.

@@ -187,7 +187,13 @@ function setFacet (next, section) {
   navigate(nav.address({ project, facet: next, section }))
 }
 
+function openComputer (device, id) {
+  const origin = route?.project ? route : route?.origin
+  navigate(nav.address({ view: 'computers', device, id, origin }))
+}
+
 function openObject (kind, id, scope = project, device) {
+  if (kind === 'conversation') return openComputer(device, id)
   navigate(nav.objectLink(kind, id, scope, device))
 }
 
@@ -256,6 +262,7 @@ function show (signedIn) {
   $('views').hidden = !signedIn
   $('open-inbox').hidden = !signedIn
   if (!signedIn) { inbox.hide(); $('project-context').hidden = true }
+  $('breadcrumbs').hidden = !signedIn || ['missing', 'pair'].includes(view)
   $('project-nav').hidden = !signedIn || !(view === 'projects' && project)
   $('projects').hidden = !signedIn || here !== 'projects'
   $('computers').hidden = !signedIn || here !== 'computers'
@@ -271,6 +278,42 @@ function show (signedIn) {
 }
 
 const symbols = { task: 'list-checks', item: 'clipboard-list', run: 'workflow', workflow: 'workflow', call: 'calendar-days', conversation: 'messages-square' }
+const viewTitles = { projects: 'Projects', work: 'Tasks', items: 'Work items', flows: 'Workflows', discovery: 'Discovery',
+  computers: 'Computers', account: 'Profile', usage: 'AI usage', spending: 'Limits and costs', inbox: 'Waiting for you' }
+
+function renderBreadcrumbs (page) {
+  const trail = []
+  const add = (name, target) => trail.push({ name, href: nav.address(target) })
+  const current = overview.projects.find(p => p.id === page.project)
+  const origin = overview.projects.find(p => p.id === page.origin?.project)
+  const facetTitle = id => workspace.FACETS.find(([facet]) => facet === id)?.[2]
+  const sectionTitle = section => section && section[0].toUpperCase() + section.slice(1)
+  if (current) {
+    add('Projects', { view: 'projects' })
+    add(current.name, { project: current.id, facet: 'overview' })
+    if (page.facet !== 'overview') add(facetTitle(page.facet), { project: current.id, facet: page.facet })
+    if (page.section) add(sectionTitle(page.section), page)
+  } else {
+    add(viewTitles[page.view], { view: page.view, origin: origin && page.origin })
+    if (page.device) {
+      const computer = overview.devices.find(d => d.id === page.device)
+      if (computer) add(computer.name, { view: 'computers', device: computer.id, origin: origin && page.origin })
+    }
+  }
+  if (page.detail && page.kind !== 'notice') {
+    const name = { task: 'Task', conversation: 'Chat', item: 'Item', run: 'Run', workflow: 'Workflow', call: 'Call' }[page.kind]
+    add(page.detail.title || page.detail.name || (page.detail.number ? `${name} #${page.detail.number}` : name), page)
+  }
+  const from = origin && {
+    href: nav.address(page.origin), label: [origin.name, page.origin.facet !== 'overview' && facetTitle(page.origin.facet),
+      sectionTitle(page.origin.section)].filter(Boolean).join(' / ')
+  }
+  draw('breadcrumbs', [trail, from], () => $('breadcrumbs').replaceChildren(
+    el('ol', {}, trail.map(({ name, href }, index) => el('li', {}, index > 0 && icon('chevron-right', 12),
+      index === trail.length - 1 ? el('span', { 'aria-current': 'page', title: name }, name) : el('a', { href, title: name }, name)))),
+    ...[from && el('a', { class: 'breadcrumb-return', href: from.href, title: `Return to ${from.label}` },
+      icon('chevron-left', 14), el('span', {}, `Back to ${from.label}`))].filter(Boolean)))
+}
 
 function renderTabs () {
   const entries = tabs.list()
@@ -288,7 +331,7 @@ function renderTabs () {
           tabs.close(href)
           const rest = tabs.list()
           const next = rest[Math.min(index, rest.length - 1)]
-          if (href === current) navigate(next?.href ?? nav.address({ view, project, facet, device: route.device }))
+          if (href === current) navigate(next?.href ?? nav.address({ view, project, facet, device: route.device, origin: route.origin }))
           else {
             renderTabs()
             strip.querySelector('[aria-current]')?.focus()
@@ -384,7 +427,7 @@ async function refresh ({ fresh = true } = {}) {
     if (entering && page.view === 'computers' && !page.device) {
       const first = result.devices.find(d => !d.revoked_at)
       if (first) {
-        history.replaceState(null, '', nav.address({ view: page.view, device: first.id }))
+        history.replaceState(null, '', nav.address({ view: page.view, device: first.id, origin: page.origin }))
         return visit({ fresh: false })
       }
     }
@@ -419,6 +462,7 @@ async function refresh ({ fresh = true } = {}) {
     if (hash !== currentHash) return
     tabs.open(page)
     show(true)
+    renderBreadcrumbs(page)
     $('destination').hidden = true
     $('stage').hidden = false
     renderTabs()
@@ -1279,7 +1323,10 @@ $('investigate').addEventListener('change', () => {
   $('test-command').required = !$('investigate').checked
 })
 
-function open (view) { navigate(nav.address({ view })) }
+function open (view) {
+  if (view === 'computers') return openComputer()
+  navigate(nav.address({ view }))
+}
 
 for (const button of $('views').querySelectorAll('button')) button.addEventListener('click', () => open(button.dataset.view))
 
@@ -1299,7 +1346,7 @@ const helpers = {
     const owner = task?.project_id ?? overview.everything.find(r => r.id === task?.repository_id)?.project_id
     openObject('task', id, owner ?? project)
   },
-  openComputer: (device, id) => navigate(nav.address({ view: 'computers', device, id }))
+  openComputer
 }
 
 for (const module of [work, flow, spend, health, discovery, projects, workspace]) module.setup(helpers)

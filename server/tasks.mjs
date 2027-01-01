@@ -894,6 +894,7 @@ export async function taskDetailOn (db, accountId, taskId) {
             ${starterName("t.generation + (t.status = 'waiting')::int")} AS started_by,
             t.created_at, t.updated_at, t.cancel_requested_at, t.repository_id, t.agent, t.mode, t.work_item_id, t.output_purged_at,
             t.criteria, t.priority, t.fallback_agents, t.account_id, t.routing, t.required_labels, t.required_commit,
+            r.git_address, t.data->'pullRequest' AS pull_request,
             t.project_repository_id, t.routing_request, t.worker_settings, t.agent_role - 'prompt' - 'settings' - 'builtin' AS role, t.integrated_commit, t.integrated_at, r.name AS repository, r.path, r.default_branch,
             r.head_commit, r.ci, CASE WHEN p.id IS NULL THEN r.project_id ELSE p.project_id END AS project_id,
             (SELECT mode FROM task_message m WHERE m.task_id = t.id ORDER BY m.created_at DESC, m.id DESC LIMIT 1) AS queued_mode

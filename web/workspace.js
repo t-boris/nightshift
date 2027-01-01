@@ -32,7 +32,7 @@ const MODES = [['ask', 'Ask: every command and change'], ['auto', 'Auto: only ri
 const DAY = 86400000
 
 // What is open: the Start menu, the form that starts a manager, the add forms.
-const state = { start: false, manager: false, adding: false, addDevice: null, deleting: null, section: 'general' }
+const state = { start: false, manager: false, adding: false, addDevice: null, preparation: null, deleting: null, section: 'general' }
 // When the delete button of a project was pressed once; a second press counts only after a moment, so a double click does not delete.
 let armedAt = 0
 // What the manager form is set to, kept while the page is redrawn.
@@ -61,7 +61,7 @@ export function setup (helpers) {
 
 /** Another project was chosen: what was open or typed for the earlier one stays behind. */
 export function reset () {
-  Object.assign(state, { start: false, manager: false, adding: false, addDevice: null, deleting: null, section: 'general' })
+  Object.assign(state, { start: false, manager: false, adding: false, addDevice: null, preparation: null, deleting: null, section: 'general' })
   Object.assign(draft, { deviceId: null, agent: null, model: null, permission: null, remember: false })
   Object.assign(edit, { projectId: null, deviceId: '', agent: '', model: '', permission: null })
   armedAt = 0
@@ -135,6 +135,7 @@ function topBar (project, title, summary, { start = true } = {}) {
         startItem('play', 'New task…', 'on a repository of this project', () => { ui.setFacet('tasks'); setTimeout(() => $('instruction')?.focus(), 500) }),
         startItem('calendar-days', 'Call…', 'plan, record or write down a call or a note', () => ui.setFacet('discovery')),
         el('hr'),
+        startItem('download', 'Prepare on this computer…', 'get this project’s GitHub repositories', () => openSection('repositories')),
         startItem('git-branch', 'Add repository…', 'clone an address or start a new one', () => { state.adding = true; openSection('repositories') }))))
 }
 
@@ -347,7 +348,9 @@ function sharedTaskCard (tasks) {
       el('div', { class: 'g' }, el('b', {}, task.instruction),
         el('small', {}, `${task.author} · ${task.status}`),
         task.summary && el('p', {}, task.summary),
-        task.revision && el('code', {}, task.revision.slice(0, 12)))))))
+        task.revision && el('code', {}, task.revision.slice(0, 12)),
+        task.pull_request && el('p', {}, el('a', { href: task.pull_request.url, target: '_blank', rel: 'noopener noreferrer' },
+          `Pull request #${task.pull_request.number}`), el('small', {}, ` · ${task.pull_request.head.slice(0, 12)}`)))))))
 }
 
 function overviewPage (project, summary, overview, { sharedTasks }) {
@@ -380,7 +383,19 @@ function repositoriesSection (project, summary, overview) {
   existing?.addEventListener('change', () => existing.value &&
     ui.act(() => ui.api(`/api/repositories/${existing.value}/project`, { method: 'PUT', body: { projectId: project.id } })))
   const asked = overview.requests.filter(q => q.project_id === project.id)
+  const preparation = state.preparation
+  const prepare = computers.length && summary.projectRepositories.length
+    ? work.form(`prepare-${project.id}`, 'Prepare on this computer', [
+        work.field('Computer', el('select', { name: 'deviceId' }, computers.map(d => el('option', { value: d.id }, d.name))))
+      ], async ({ deviceId }) => { state.preparation = await post(`/api/projects/${project.id}/prepare`, { deviceId }) })
+    : el('p', { class: 'hint' }, computers.length ? 'Add a repository to this project first.' : 'Pair your computer first.')
   return [
+    el('section', { class: 'ws-card' }, el('h3', {}, 'Prepare project'), prepare,
+      preparation && el('div', { role: 'status' }, el('p', {}, 'Project folder ', el('code', {}, preparation.folder)),
+        preparation.ready.length > 0 && el('p', {}, `Already here: ${preparation.ready.join(', ')}`),
+        preparation.waiting.length > 0 && el('p', {}, `Queued: ${preparation.waiting.join(', ')}. See the latest results below.`),
+        preparation.needsAttention.length > 0 && el('p', { class: 'hint' },
+          `Add these repositories individually: ${preparation.needsAttention.join(', ')}`))),
     el('section', { class: 'ws-card' }, repositoryList(project, summary, { editable: true }), existing),
     el('section', { class: 'ws-card' }, el('h3', {}, 'Add a repository'), projects.addForm(project.id, computers, { open: true, deviceId: state.addDevice })),
     asked.length > 0 && el('section', { class: 'ws-card' }, el('h3', {}, 'Recently requested'), projects.requestsList(asked))

@@ -12,6 +12,11 @@ const waitFor = (id, check, what) => until(async () => {
   const task = await service.task(id)
   return check(task) && task
 }, what)
+const partialWork = id => waitFor(id, task => {
+  const attempt = task.attempts[0]
+  // A turn is registered before the stand-in writes any work to recover.
+  return attempt?.turn_id && existsSync(join(executor.home, 'worktrees', attempt.id, 'partial.txt'))
+}, 'the stand-in to save partial work')
 const launch = async (key, instruction, extra = {}) => {
   const { body } = await service.submit(key, { repositoryId, instruction, testCommand: 'node --test', ...extra })
   return body.id
@@ -126,7 +131,7 @@ test('a declined command leaves a failed test as the outcome', async () => {
 
 test('cancel stops the run and keeps the changes on its branch', async () => {
   const id = await launch('request-key-0003', 'slow work')
-  await waitFor(id, t => t.attempts[0]?.turn_id, 'the turn')
+  await partialWork(id)
   assert.equal((await service.call(`/api/tasks/${id}/cancel`, { method: 'POST' })).body.status, 'cancelling')
   const done = await waitFor(id, t => t.status === 'cancelled', 'cancellation')
   const { result } = done.attempts[0]
@@ -148,7 +153,7 @@ test('a waiting task is cancelled immediately', async () => {
 test('a killed executor does not launch the same invocation again', async () => {
   const turns = executor.turns()
   const id = await launch('request-key-0005', 'slow and killed')
-  await waitFor(id, t => t.attempts[0]?.turn_id, 'the turn')
+  await partialWork(id)
   await executor.stop('SIGKILL')
   executor.start()
   const done = await waitFor(id, t => t.status === 'interrupted' && t.attempts[0].result, 'recovery')
@@ -160,7 +165,7 @@ test('a killed executor does not launch the same invocation again', async () => 
 test('an expired lease stops the run and the old attempt cannot advance the task', async () => {
   const turns = executor.turns()
   const id = await launch('request-key-0006', 'slow outage')
-  await waitFor(id, t => t.attempts[0]?.turn_id, 'the turn')
+  await partialWork(id)
   await service.stop()
   await new Promise(resolve => setTimeout(resolve, 10000))
   const restart = Date.now()

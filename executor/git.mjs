@@ -1,4 +1,4 @@
-import { isRepositoryAddress } from '../shared/address.mjs'
+import { githubCloneAddress, isRepositoryAddress } from '../shared/address.mjs'
 // Task worktrees (F58). The owner's checkout, branch and uncommitted files are never modified.
 import { execFile } from 'node:child_process'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
@@ -219,6 +219,32 @@ export async function push (repository, { remote, url }, commit, ref) {
   } catch (error) {
     return { remote, commit, ok: false, error: String(error.stderr || error.message).trim().slice(0, 300) }
   }
+}
+
+/** Publish only a task branch, and send the person to GitHub to review and submit the pull request. */
+export async function publishTaskBranch (repository, { number, branch, commit, base, forkOwner }) {
+  const upstream = githubCloneAddress(await gitAddress(repository))
+  if (!upstream) throw new Error('This repository does not have a GitHub origin.')
+  const [owner, name] = new URL(upstream).pathname.slice(1, -4).split('/')
+  if (forkOwner && !/^[a-z0-9][a-z0-9-]{0,38}$/i.test(forkOwner)) throw new Error('Enter your GitHub username for a fork.')
+  if (!Number.isSafeInteger(number) || !new RegExp(`^nightshift/task-${number}-[a-z0-9]+$`).test(branch ?? '') ||
+      !/^[0-9a-f]{40,64}$/.test(commit ?? '')) throw new Error('There is no checked NightShift task branch to publish.')
+  await git(repository, ['check-ref-format', `refs/heads/${base}`])
+  const ref = `refs/heads/${branch}`
+  if (await git(repository, ['rev-parse', '--verify', ref]) !== commit) throw new Error('The branch changed since the task checked it. Run its checks again first.')
+  const destination = forkOwner && forkOwner.toLowerCase() !== owner ? `https://github.com/${forkOwner}/${name}.git` : upstream
+  const env = { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_ALLOW_PROTOCOL: 'https' }
+  const remote = args => run('git', [...SAFE, '-c', 'http.followRedirects=false', '-C', repository, ...args], { env, timeout: 60_000 })
+  try {
+    // An interrupted response is harmless when the expected commit actually reached the branch.
+    await remote(['push', '--no-verify', '--', destination, `${commit}:${ref}`]).catch(() => {})
+    const { stdout } = await remote(['ls-remote', '--', destination, ref])
+    if (stdout.trim().split('\t')[0] !== commit) throw new Error('The GitHub branch does not contain the checked commit')
+  } catch {
+    throw new Error('GitHub could not confirm the branch. Check that Git is signed in on this Mac and that you can write to the repository or fork.')
+  }
+  const head = destination === upstream ? encodeURIComponent(branch) : `${encodeURIComponent(forkOwner)}:${encodeURIComponent(branch)}`
+  return { url: `https://github.com/${owner}/${name}/compare/${encodeURIComponent(base)}...${head}?expand=1` }
 }
 
 /** Where a branch is checked out, if anywhere. */

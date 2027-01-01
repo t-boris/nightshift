@@ -94,13 +94,11 @@ function render () {
   $('choose-workspace').disabled = !usable
 
   const kept = s.worktrees.filter(w => w.exists)
-  $('worktrees').replaceChildren(...(kept.length
-    ? kept.map(w => el('li', {},
-        el('div', {}, el('strong', {}, `Task ${w.task}`), ` ${w.state === 'finished' ? 'finished' : 'in progress'}`,
-          el('small', {}, `${w.branch} · ${w.directory}`)),
-        w.state === 'finished' &&
-          el('button', { class: 'plain', onclick: () => run(['worktree', 'remove', w.attempt]) }, 'Remove')))
-    : [el('li', { class: 'hint' }, 'Nothing is kept.')]))
+  const changedWorktrees = JSON.stringify(kept)
+  if ($('worktrees').dataset.shown !== changedWorktrees) {
+    $('worktrees').dataset.shown = changedWorktrees
+    $('worktrees').replaceChildren(...(kept.length ? kept.map(worktreeRow) : [el('li', { class: 'hint' }, 'Nothing is kept.')]))
+  }
   $('clean').disabled = !kept.some(w => w.state === 'finished')
   $('home').textContent = `State: ${s.home}`
   renderRecordings(s, usable)
@@ -108,6 +106,28 @@ function render () {
   $('concierge').disabled = !usable
   renderCentre()
   renderConcierge(tools ?? [])
+}
+
+function worktreeRow (w) {
+  const fork = el('input', { 'aria-label': 'Fork owner', maxlength: '39', placeholder: 'GitHub username for a fork' })
+  const publish = el('button', { type: 'submit' }, 'Push branch and open PR')
+  const form = el('form', {}, el('label', {}, 'Fork owner (optional)', fork), publish)
+  form.addEventListener('submit', async event => {
+    event.preventDefault()
+    if (publish.disabled) return
+    publish.disabled = true
+    say('Publishing the checked branch to GitHub…', false)
+    try {
+      const result = await cli('worktree', 'publish', w.attempt, fork.value)
+      if (result.code) return say(result.stderr.trim() || 'The branch could not be published.')
+      await invoke('open_site', { url: JSON.parse(result.stdout).url })
+      say('The branch is on GitHub. Review and submit the pull request in your browser.', false)
+    } catch (error) { say(String(error)) } finally { publish.disabled = false }
+  })
+  return el('li', {}, el('div', {}, el('strong', {}, `Task ${w.task}`), ` ${w.state === 'finished' ? 'finished' : 'in progress'}`,
+    el('small', {}, `${w.branch} · ${w.directory}`), w.state === 'finished' && w.branch && el('details', {},
+      el('summary', {}, 'Open pull request'), form)),
+    w.state === 'finished' && el('button', { class: 'plain', onclick: () => run(['worktree', 'remove', w.attempt]) }, 'Remove'))
 }
 
 const MODES = [['ask', 'Ask: every command and change'], ['auto', 'Auto: only risky ones'], ['full', 'Full access: never']]

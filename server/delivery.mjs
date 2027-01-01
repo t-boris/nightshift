@@ -1,15 +1,17 @@
 // Review of an exact revision, refresh after a moved base and integration (F36, F60, F61).
 import { newId } from '../shared/protocol.mjs'
+import { githubCloneAddress } from '../shared/address.mjs'
 import { person, record } from './activity.mjs'
 import { transaction } from './db.mjs'
 import { HttpError } from './errors.mjs'
 import { assessRisk } from './risk.mjs'
 import { FINISHED, latestCi, queueAttempt } from './tasks.mjs'
+import * as github from './github.mjs'
 
 /** The task with its newest changed revision, locked, when nothing is running for it. */
 async function change (db, accountId, taskId) {
   const { rows: [task] } = await db.query(
-    `SELECT t.*, r.head_commit, r.default_branch, r.ci, r.removed_at, d.revoked_at FROM task t
+    `SELECT t.*, r.head_commit, r.default_branch, r.git_address, r.ci, r.removed_at, d.revoked_at FROM task t
      JOIN repository r ON r.id = t.repository_id JOIN device d ON d.id = r.device_id
      WHERE t.id = $1 AND t.account_id = $2 FOR UPDATE OF t`, [taskId, accountId])
   if (!task) throw new HttpError(404, 'Unknown task')
@@ -27,6 +29,34 @@ const requireCurrentBase = (task, base) => {
   if (task.head_commit !== base) {
     throw new HttpError(409, `${task.default_branch} has moved since this change was made. Refresh it first`)
   }
+}
+
+/** Post a GitHub pull request to the shared task only when it delivers this exact task revision. */
+export async function attachPullRequest (pool, config, accountId, taskId, input) {
+  const match = /^https:\/\/github\.com\/([a-z0-9-]+\/[a-z0-9_.-]+)\/pull\/([1-9]\d{0,9})\/?$/i.exec(String(input?.url ?? '').trim())
+  if (!match) throw new HttpError(400, 'Enter a GitHub pull request URL.')
+  const repoUrl = githubCloneAddress(`https://github.com/${match[1]}`)
+  const slug = match[1].toLowerCase()
+  const number = Number(match[2])
+  return transaction(pool, async db => {
+    const { task, attempt, head } = await change(db, accountId, taskId)
+    if (task.status !== 'succeeded' || attempt.result.test?.exitCode !== 0 || !attempt.branch) {
+      throw new HttpError(409, 'Attach a pull request after the task checks have passed.')
+    }
+    if (repoUrl !== task.git_address) throw new HttpError(409, 'The pull request must target this task’s GitHub repository.')
+    const existing = task.data?.pullRequest
+    const url = `https://github.com/${slug}/pull/${number}`
+    if (existing?.url === url && existing.head === head) return existing
+    const found = await github.pullRequest(db, config, accountId, slug, number)
+    if (found?.head?.sha !== head || found.head.ref !== attempt.branch || found.base?.repo?.full_name?.toLowerCase() !== slug ||
+        found.base?.ref !== task.default_branch) {
+      throw new HttpError(409, 'GitHub did not confirm a pull request from this checked task branch into the repository’s default branch.')
+    }
+    const link = { url, head, number }
+    await db.query(`UPDATE task SET data = data || jsonb_build_object('pullRequest', $2::jsonb), updated_at = now() WHERE id = $1`, [task.id, link])
+    await record(db, { owner: accountId, by: person(accountId), subject: 'task', id: taskId, action: 'link_pull_request', detail: link })
+    return link
+  })
 }
 
 export async function review (pool, accountId, taskId, input) {

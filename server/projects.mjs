@@ -1,7 +1,8 @@
+import { posix, win32 } from 'node:path'
 import { workerSettings } from './worker-settings.mjs'
 import { scopedRole } from './roles.mjs'
 // Projects group repositories. New repositories are cloned or created by the owner's computer on request.
-import { folderNameOf, folderOfProject, githubCloneAddress, isFolderName, isRepositoryAddress, isWorkingFolderPath } from '../shared/address.mjs'
+import { folderNameOf, folderOfProject, githubCloneAddress, isFolderName, isRepositoryAddress, isWorkingFolderPath, projectFolderOf } from '../shared/address.mjs'
 import { newId } from '../shared/protocol.mjs'
 import { computer, person, record } from './activity.mjs'
 import { transaction } from './db.mjs'
@@ -169,9 +170,7 @@ export async function assign (pool, accountId, repositoryId, input) {
 
 /** Ask one of the owner's computers to add a repository to its working folder. */
 export async function request (pool, accountId, input) {
-  const { rows: [device] } = await pool.query(
-    'SELECT id FROM device WHERE id = $1 AND account_id = $2 AND revoked_at IS NULL', [String(input?.deviceId ?? ''), accountId])
-  if (!device) throw new HttpError(404, 'Choose a paired computer')
+  const deviceId = String(input?.deviceId ?? '')
   const kind = input?.kind === 'create' ? 'create' : 'clone'
   const url = kind === 'clone' ? String(input?.url ?? '').trim() : null
   if (kind === 'clone' && !isRepositoryAddress(url)) {
@@ -179,14 +178,74 @@ export async function request (pool, accountId, input) {
   }
   const name = String(input?.name ?? '').trim() || (url ? folderNameOf(url) : '')
   if (!isFolderName(name)) throw new HttpError(400, 'The folder name may hold letters, digits, dot, dash and underscore')
-  const id = newId('repreq')
   return transaction(pool, async db => {
+    await preparationComputer(db, accountId, deviceId)
     const projectId = await projectForMember(db, accountId, input?.projectId)
-    await db.query(
-      'INSERT INTO repository_request (id, account_id, device_id, project_id, kind, url, name) VALUES ($1,$2,$3,$4,$5,$6,$7)',
-      [id, accountId, device.id, projectId, kind, url, name])
-    await record(db, { owner: accountId, by: person(accountId), subject: 'device', id: device.id, action: 'repository_request', detail: { requestId: id, kind, projectId } })
+    const id = await queueRepository(db, { accountId, deviceId, projectId, kind, url, name })
     return { id }
+  })
+}
+
+async function preparationComputer (db, accountId, deviceId) {
+  const { rows: [device] } = await db.query(
+    'SELECT workspace_settings, stats FROM device WHERE id = $1 AND account_id = $2 AND revoked_at IS NULL FOR UPDATE', [deviceId, accountId])
+  if (!device) throw new HttpError(404, 'Choose a paired computer')
+  return device
+}
+
+async function queueRepository (db, { accountId, deviceId, projectId, kind, url, name }) {
+  const id = newId('repreq')
+  await db.query(`INSERT INTO repository_request (id, account_id, device_id, project_id, kind, url, name)
+    VALUES ($1,$2,$3,$4,$5,$6,$7)`, [id, accountId, deviceId, projectId, kind, url, name])
+  await record(db, { owner: accountId, by: person(accountId), subject: 'device', id: deviceId,
+    action: 'repository_request', detail: { requestId: id, kind, projectId } })
+  return id
+}
+
+/** Queue the project's existing GitHub repositories on one of the member's own computers. */
+export async function prepare (pool, accountId, projectId, deviceId) {
+  return transaction(pool, async db => {
+    const { workspace_settings: settings, stats } = await preparationComputer(db, accountId, deviceId)
+    await projectForMember(db, accountId, projectId)
+    const { rows: [project] } = await db.query('SELECT id, name FROM project WHERE id = $1', [projectId])
+    const workspace = stats && Object.hasOwn(stats, 'workspace') && (!settings.at || stats.at > settings.at) ? stats.workspace : settings.path
+    if (settings.pending) throw new HttpError(409, 'Wait for this computer to confirm its working folder.')
+    if (!workspace) throw new HttpError(409, 'Choose a working folder for this computer first.')
+    const path = /^[a-z]:/i.test(workspace) ? win32 : posix
+    const folder = folderOfProject(project)
+    const directory = path.join(workspace, folder)
+    const { rows: repositories } = await db.query(`SELECT pr.id, pr.name, pr.git_address,
+      ARRAY(SELECT r.path FROM repository r WHERE r.project_repository_id = pr.id AND r.device_id = $2 AND r.removed_at IS NULL) AS local_paths
+      FROM project_repository pr WHERE pr.project_id = $1 AND EXISTS (
+        SELECT 1 FROM repository r JOIN device d ON d.id = r.device_id
+        WHERE r.project_repository_id = pr.id AND r.removed_at IS NULL AND d.revoked_at IS NULL
+      ) ORDER BY pr.name, pr.id`, [projectId, deviceId])
+    const { rows: requests } = await db.query(`SELECT id, url, name FROM repository_request
+      WHERE project_id = $1 AND device_id = $2 AND status = 'pending'`, [projectId, deviceId])
+    const queued = new Map(requests.map(row => [githubCloneAddress(row.url), row.id]))
+    const names = new Set(requests.map(row => row.name.toLowerCase()))
+    const result = { folder: directory, ready: [], waiting: [], needsAttention: [] }
+    for (const repo of repositories) {
+      if (repo.local_paths.some(local => isFolderName(path.relative(directory, local)))) {
+        result.ready.push(repo.name)
+        continue
+      }
+      const url = githubCloneAddress(repo.git_address)
+      if (!url) {
+        result.needsAttention.push(repo.name)
+        continue
+      }
+      if (!queued.has(url)) {
+        const base = projectFolderOf(folderNameOf(url), repo.id)
+        // The reserved project-repository id suffix distinguishes different remotes with the same name.
+        let name = base
+        for (let n = 1; names.has(name.toLowerCase()); n++) name = `${base.slice(0, 42)}-${repo.id.slice(-10)}-${n}`
+        names.add(name.toLowerCase())
+        queued.set(url, await queueRepository(db, { accountId, deviceId, projectId, kind: 'clone', url, name }))
+      }
+      result.waiting.push(repo.name)
+    }
+    return result
   })
 }
 

@@ -82,6 +82,17 @@ jobs:
         env:
           RUSTUP_TOOLCHAIN: 1.93.0
       - run: test -x desktop/src-tauri/target/release/bundle/macos/NightShift.app/Contents/MacOS/nightshift-menu
+      - name: Package the Mac check build
+        run: |
+          app=desktop/src-tauri/target/release/bundle/macos/NightShift.app
+          codesign --force --sign - --identifier dev.nightshift.menu "$app"
+          codesign --verify --deep --strict "$app"
+          ditto -c -k --keepParent "$app" "$RUNNER_TEMP/NightShift-macOS.zip"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: NightShift-macOS-${{ runner.arch }}
+          path: ${{ runner.temp }}/NightShift-macOS.zip
+          retention-days: 7
   required:
     name: NightShift CI
     if: always()
