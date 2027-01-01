@@ -384,8 +384,24 @@ export async function startBatch (pool, accountId, projectId, requestKey, input 
     workflowId: input.workflowId ?? null
   }))
 
+  // Fast-path idempotency check before computing launch preview (which may see workspaces already locked by the first request).
+  const { rows: [fastKnown] } = await pool.query(
+    `SELECT b.id, b.request_hash FROM cockpit_batch b
+     WHERE b.account_id = $1 AND b.project_id = $2 AND b.request_key = $3
+       AND ${projectMembership('b.project_id', '$1')}`,
+    [accountId, projectId, requestKey])
+  if (fastKnown) {
+    if (fastKnown.request_hash !== payloadHash) {
+      throw new HttpError(409, 'This Idempotency-Key was already used with a different Cockpit batch selection.')
+    }
+    return { id: fastKnown.id, existing: true }
+  }
+
   const preview = await previewLaunch(pool, accountId, projectId, input)
   const created = await transaction(pool, async db => {
+    await db.query(
+      `SELECT pg_advisory_xact_lock(hashtext('cockpit_batch'), hashtext($1))`,
+      [`${accountId}:${projectId}:${requestKey}`])
     const { rows: [known] } = await db.query(
       `SELECT id, request_hash FROM cockpit_batch WHERE account_id = $1 AND project_id = $2 AND request_key = $3`,
       [accountId, projectId, requestKey])
@@ -399,13 +415,26 @@ export async function startBatch (pool, accountId, projectId, requestKey, input 
       throw new HttpError(409, `Cannot launch Cockpit batch: ${preview.blockers.join(' ')}`)
     }
     const batchId = newId('cbch')
-    await db.query(
+    const { rows: [inserted] } = await db.query(
       `INSERT INTO cockpit_batch (
          id, project_id, plan_id, plan_revision, account_id, execution_account_id,
          device_id, agent, budget_usd, concurrency, request_key, request_hash, frozen_plan, status
-       ) VALUES ($1,$2,$3,$4,$5,$5,$6,$7,$8,1,$9,$10,$11,'running')`,
+       ) VALUES ($1,$2,$3,$4,$5,$5,$6,$7,$8,1,$9,$10,$11,'running')
+       ON CONFLICT (account_id, project_id, request_key) DO NOTHING
+       RETURNING id`,
       [batchId, projectId, preview.planId, preview.planRevision, accountId,
         preview.computer.id, preview.agent.id, preview.budgetUsd, requestKey, payloadHash, JSON.stringify(preview)])
+    if (!inserted) {
+      const { rows: [existing] } = await db.query(
+        `SELECT id, request_hash FROM cockpit_batch WHERE account_id = $1 AND project_id = $2 AND request_key = $3`,
+        [accountId, projectId, requestKey])
+      if (existing) {
+        if (existing.request_hash !== payloadHash) {
+          throw new HttpError(409, 'This Idempotency-Key was already used with a different Cockpit batch selection.')
+        }
+        return { id: existing.id, existing: true }
+      }
+    }
 
     for (const step of preview.steps) {
       const stepRowId = newId('cstp')
@@ -427,7 +456,7 @@ export async function startBatch (pool, accountId, projectId, requestKey, input 
     return { id: batchId, existing: false }
   })
 
-  await advanceBatch(pool, created.id)
+  if (!created.existing) await advanceBatch(pool, created.id)
   return created
 }
 

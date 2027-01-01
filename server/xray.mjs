@@ -991,6 +991,9 @@ export async function createRun (pool, accountId, projectId, requestKey, input =
     const payloadHash = sha256(canonical({
       projectRepositoryId, deviceId, kind, selectorKind, selectorValue, resolvedSha, baseSha, headSha, prNumber, taskId, workItemId
     }))
+    await db.query(
+      `SELECT pg_advisory_xact_lock(hashtext('xray_run'), hashtext($1))`,
+      [`${accountId}:${projectId}:${key}`])
     const { rows: [existing] } = await db.query(
       'SELECT id, request_hash, status, status_reason, next_action, resolved_sha FROM xray_run WHERE initiator_account_id = $1 AND project_id = $2 AND request_key = $3',
       [accountId, projectId, key])

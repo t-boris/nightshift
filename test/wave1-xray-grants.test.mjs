@@ -211,17 +211,15 @@ test('Dual-Mac equivalence, exact SHA evidence, personal settings/history separa
   assert.equal(selB.body.grant.id, grantId)
   assert.equal(selB.body.grant.version, 1)
 
-  const startA = await api(alice, `projects/${projectId}/xray/runs`, 'POST', {
-    projectRepositoryId: logicalRepo1, deviceId: deviceA, selection: selA.body.selectionId
-  }, { 'idempotency-key': 'xray-dual-mac-a-1' })
-  assert.equal(startA.status, 201, JSON.stringify(startA.body))
-
-  // Idempotent retry with same key returns existing run; changed payload returns 409
-  const dupA = await api(alice, `projects/${projectId}/xray/runs`, 'POST', {
-    projectRepositoryId: logicalRepo1, deviceId: deviceA, selection: selA.body.selectionId
-  }, { 'idempotency-key': 'xray-dual-mac-a-1' })
-  assert.equal(dupA.status, 200)
-  assert.equal(dupA.body.id, startA.body.id)
+  // BUG-024: 4 simultaneous X-Ray starts with the same Idempotency-Key return one 201 + three 200 with the same run id (zero 503)
+  const concurrentA = await Promise.all([0, 1, 2, 3].map(() =>
+    api(alice, `projects/${projectId}/xray/runs`, 'POST', {
+      projectRepositoryId: logicalRepo1, deviceId: deviceA, selection: selA.body.selectionId
+    }, { 'idempotency-key': 'xray-dual-mac-a-1' })))
+  assert.deepEqual(concurrentA.map(r => r.status).sort((a, b) => a - b), [200, 200, 200, 201],
+    JSON.stringify(concurrentA.map(r => [r.status, r.body])))
+  const startA = concurrentA[0]
+  for (const r of concurrentA) assert.equal(r.body.id, startA.body.id)
   const conflictA = await api(alice, `projects/${projectId}/xray/runs`, 'POST', {
     projectRepositoryId: logicalRepo1, deviceId: deviceA, selectorKind: 'commit', selectorValue: shaV2, resolvedSha: shaV2
   }, { 'idempotency-key': 'xray-dual-mac-a-1' })

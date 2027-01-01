@@ -290,17 +290,15 @@ test('1. Copilot Cockpit: editable plan, launch preview, concurrency=1 pilot que
   assert.equal(preview.body.budgetUsd, 5)
   assert.equal(preview.body.steps.length, 3)
 
-  // Double-confirm with same Idempotency-Key MUST create only ONE batch (no duplicates)
+  // BUG-024: Simultaneous requests with the same Idempotency-Key MUST return the single batch (one 201 + three 200, zero 503)
   const idem = 'cockpit-pilot-batch-1'
-  const start1 = await api(alice, `projects/${projectId}/cockpit/batches`, 'POST', {
-    planId, deviceId: deviceA, agent: 'codex', budgetUsd: 5
-  }, { 'idempotency-key': idem })
-  assert.equal(start1.status, 201, JSON.stringify(start1.body))
-  const start2 = await api(alice, `projects/${projectId}/cockpit/batches`, 'POST', {
-    planId, deviceId: deviceA, agent: 'codex', budgetUsd: 5
-  }, { 'idempotency-key': idem })
-  assert.equal(start2.status, 200)
-  assert.equal(start2.body.id, start1.body.id)
+  const [start1, ...startDups] = await Promise.all([0, 1, 2, 3].map(() =>
+    api(alice, `projects/${projectId}/cockpit/batches`, 'POST', {
+      planId, deviceId: deviceA, agent: 'codex', budgetUsd: 5
+    }, { 'idempotency-key': idem })))
+  const startStatuses = [start1, ...startDups].map(r => r.status).sort((a, b) => a - b)
+  assert.deepEqual(startStatuses, [200, 200, 200, 201], JSON.stringify([start1, ...startDups].map(r => [r.status, r.body])))
+  for (const r of startDups) assert.equal(r.body.id, start1.body.id)
 
   const batchId = start1.body.id
 
@@ -579,10 +577,15 @@ test('3. End-to-End QA (F111): browser default off, allowlist + redirect guard, 
 
   // Fix /flaky and replay -> passes & exports clean standalone Playwright regression bundle
   targetState.flakyStatus = 200
-  const passRun = await api(alice, `projects/${projectId}/qa/runs`, 'POST', {
-    scenarioId: apiSc.body.id, deviceId: deviceA, expectedSha: shaV1
-  }, { 'idempotency-key': 'qa-pass-1' })
-  assert.equal(passRun.status, 201)
+  // BUG-024: Simultaneous QA run starts with the same Idempotency-Key return the same run (one 201 + three 200, zero 503)
+  const qaConcurrent = await Promise.all([0, 1, 2, 3].map(() =>
+    api(alice, `projects/${projectId}/qa/runs`, 'POST', {
+      scenarioId: apiSc.body.id, deviceId: deviceA, expectedSha: shaV1
+    }, { 'idempotency-key': 'qa-pass-1' })))
+  assert.deepEqual(qaConcurrent.map(r => r.status).sort((a, b) => a - b), [200, 200, 200, 201],
+    JSON.stringify(qaConcurrent.map(r => [r.status, r.body])))
+  const passRun = qaConcurrent[0]
+  for (const r of qaConcurrent) assert.equal(r.body.id, passRun.body.id)
   const passDone = await until(async () => {
     const r = (await api(alice, `qa/runs/${passRun.body.id}`)).body
     return !['queued', 'running'].includes(r.status) && r

@@ -151,6 +151,9 @@ export async function startRun (pool, accountId, projectId, requestKey, input = 
 
   return transaction(pool, async db => {
     await projectForMember(db, accountId, projectId)
+    await db.query(
+      `SELECT pg_advisory_xact_lock(hashtext('qa_run'), hashtext($1))`,
+      [`${accountId}:${projectId}:${requestKey}`])
     const { rows: [known] } = await db.query(
       'SELECT id, request_hash FROM qa_run WHERE initiator_account_id = $1 AND project_id = $2 AND request_key = $3',
       [accountId, projectId, requestKey])
