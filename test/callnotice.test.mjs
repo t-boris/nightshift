@@ -80,7 +80,8 @@ test('a call program on the microphone is asked about once, and a no records not
 test('a program that is not a call, or a recording of this very computer, is not asked about', async () => {
   hold([])
   await new Promise(next => setTimeout(next, 2200))
-  hold([{ pid: 7, bundle: 'com.wispr.flow', name: 'Wispr Flow' }, { pid: 8, bundle: '', name: 'nightshift-capture' }])
+  hold([{ pid: 7, bundle: 'com.wispr.flow', name: 'Wispr Flow' }, { pid: 8, bundle: '', name: 'nightshift-capture' },
+    { pid: 9, bundle: 'com.openai.codex', name: 'ChatGPT' }, { pid: 10, name: 'MarkView' }])
   await new Promise(next => setTimeout(next, 2500))
   assert.deepEqual(await asking(), [])
 })
@@ -121,7 +122,8 @@ test('a yes records the call, and it ends with the call', async () => {
 })
 
 test('a question the owner did not answer in time is dropped', async () => {
-  await service.app.pool.query(`UPDATE call_notice SET state = 'asking', noticed_at = now() - interval '2 hours', announced_at = now() WHERE id = $1`, [recorded])
+  await service.app.pool.query(`UPDATE call_notice SET state = 'asking', noticed_at = now() - interval '31 seconds', announced_at = now() WHERE id = $1`, [recorded])
+  assert.equal((await call(`call-notices/${recorded}/answer`, 'POST', { action: 'record' })).status, 409)
   assert.deepEqual(await asking(), [])
   const old = await service.app.pool.query('SELECT state FROM call_notice WHERE id = $1', [recorded])
   assert.equal(old.rows[0].state, 'expired')

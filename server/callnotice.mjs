@@ -6,7 +6,8 @@ import { insertSpace } from './discovery.mjs'
 import { transaction } from './db.mjs'
 
 /** A question the owner did not answer in this time is dropped: the call is probably over. */
-const ASK_SECONDS = 600
+const ASK_SECONDS = 30
+const ACCEPTED_SECONDS = 600
 const VENUES = ['zoom', 'meet', 'teams']
 const clip = (value, length) => String(value ?? '').trim().slice(0, length)
 
@@ -16,7 +17,7 @@ async function expire (db) {
   // An answer the computer never picked up (it was off) is not kept for ever either.
   await db.query(
     `UPDATE call_notice SET state = 'expired', note = 'The computer did not start recording'
-     WHERE state = 'accepted' AND answered_at < now() - make_interval(secs => $1)`, [ASK_SECONDS])
+     WHERE state = 'accepted' AND answered_at < now() - make_interval(secs => $1)`, [ACCEPTED_SECONDS])
 }
 
 /** The computer says that an app holds the microphone like a call. The same call is asked about once. */
@@ -44,9 +45,9 @@ export async function notice (pool, deviceId, input) {
 export async function asking (pool, accountId) {
   await expire(pool)
   const { rows } = await pool.query(
-    `SELECT n.id, n.apps, n.venue, n.noticed_at, d.name AS computer, d.id AS device_id
+    `SELECT n.id, n.apps, n.venue, n.noticed_at, n.noticed_at + make_interval(secs => $2) AS expires_at, d.name AS computer, d.id AS device_id
      FROM call_notice n JOIN device d ON d.id = n.device_id
-     WHERE n.account_id = $1 AND n.state = 'asking' AND d.revoked_at IS NULL ORDER BY n.noticed_at`, [accountId])
+     WHERE n.account_id = $1 AND n.state = 'asking' AND d.revoked_at IS NULL ORDER BY n.noticed_at`, [accountId, ASK_SECONDS])
   return rows
 }
 
@@ -83,11 +84,13 @@ async function answerIn (db, accountId, id, input, { on, deviceId }) {
   const byAccount = on === 'site' ? accountId : null
   const actor = on === 'site' ? person(accountId) : computer(deviceId)
   const { rows: [found] } = await db.query(
-    `SELECT n.*, d.name AS computer, d.revoked_at FROM call_notice n JOIN device d ON d.id = n.device_id
-     WHERE n.id = $1 AND n.account_id = $2 FOR UPDATE OF n`, [id, accountId])
+    `SELECT n.*, d.name AS computer, d.revoked_at, n.noticed_at + make_interval(secs => $3) <= now() AS too_old
+     FROM call_notice n JOIN device d ON d.id = n.device_id
+     WHERE n.id = $1 AND n.account_id = $2 FOR UPDATE OF n`, [id, accountId, ASK_SECONDS])
   if (!found) throw new HttpError(404, 'Unknown call')
   if (found.revoked_at) throw new HttpError(on === 'computer' ? 403 : 409, on === 'computer' ? 'This device has been revoked' : 'The computer was revoked')
-  if (found.state !== 'asking') throw new HttpError(409, found.state === 'expired' ? 'The question is too old: the call is probably over' : 'It was answered already')
+  if (found.state === 'expired' || (found.state === 'asking' && found.too_old)) throw new HttpError(409, 'The call notice has expired')
+  if (found.state !== 'asking') throw new HttpError(409, 'It was answered already')
   if (input.action === 'decline') {
     await db.query(`UPDATE call_notice SET state = 'declined', answered_at = now(), answered_on = $2, answered_account = $3 WHERE id = $1`,
       [id, on, byAccount])

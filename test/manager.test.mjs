@@ -104,6 +104,8 @@ test('the manager chat renders Markdown and makes command output expandable', as
   try {
     const win = await browser.openWindow({ url: `/#/computers/${deviceId}/${task.id}`, cookie: service.cookie })
     await win.waitFor("return !!document.querySelector('.chat-transcript .message h2')", 'the formatted response')
+    await win.eval("[...document.querySelectorAll('.prompt-actions button')].find(b => b.textContent === 'Check project').click()")
+    assert.match(await win.eval("return document.querySelector('.composer textarea').value"), /Check this project’s local readiness/)
     const view = await win.eval(`const msg = document.querySelector('.chat-transcript .message');
       const activity = document.querySelector('.chat-activity');
       return { title: msg.querySelector('h2')?.textContent, strong: msg.querySelector('strong')?.textContent,
@@ -113,9 +115,19 @@ test('the manager chat renders Markdown and makes command output expandable', as
         collapsed: !activity.hasAttribute('open'), log: activity.textContent.includes('git status --short') };`)
     assert.deepEqual(view, { title: 'Project status', strong: 'Ready', items: 2, code: 'npm test',
       links: ['https://example.test/'], htmlIsText: true, collapsed: true, log: true })
+    assert.match(JSON.stringify(task.events), /No Git repository in this folder/)
   } finally {
     await browser.close()
   }
+})
+
+test('project-only access refuses a manager without an isolated executor', async () => {
+  const project = (await service.call('/api/projects', { method: 'POST', body: { name: 'Private project' } })).body.id
+  const saved = await service.call(`/api/projects/${project}`, { method: 'PATCH', body: { settings: { projectOnly: true } } })
+  assert.equal(saved.status, 200, JSON.stringify(saved.body))
+  const refused = await talk('manager-isolation-required', { manager: { project }, agent: 'claude' })
+  assert.equal(refused.status, 400)
+  assert.match(refused.body.error, /Project-only access/)
 })
 
 /** A worker of the project asks; `text` names what it asks. */

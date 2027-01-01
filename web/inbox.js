@@ -96,8 +96,8 @@ function entries ({ questions, gates, calls = [], limits = [] }) {
       }
     }),
     ...calls.map(c => ({
-      id: c.id, address: c.address, sig: '',
-      title: `A call is on at ${c.computer}`,
+      id: c.id, address: c.address, sig: '', expiry: c.expires_at,
+      title: `Possible call on ${c.computer}`,
       body: `${c.apps.join(', ')} uses the microphone. Record it?`,
       build: () => callCard(c)
     })),
@@ -177,7 +177,7 @@ function callCard (call, focused = false) {
   }
   return el('div', { class: 'waiting-item', 'data-approval': call.id },
     el('div', { class: 'approval' },
-      el('h3', { tabindex: '-1' }, `A call is on at ${call.computer}`),
+      el('h3', { tabindex: '-1' }, `Possible call on ${call.computer}`),
       el('p', {}, `${call.apps.join(', ')} uses the microphone.`),
       el('p', { class: 'hint' }, 'If you record, tell everyone in the call that it is recorded and transcribed. Nothing is recorded before you answer.'),
       place,
@@ -205,9 +205,16 @@ function sync (place, container, list, wrap) {
 
 function notify (entry) {
   if (!document.hidden || globalThis.Notification?.permission !== 'granted') return
-  navigator.serviceWorker?.getRegistration().then(registration =>
+  navigator.serviceWorker?.getRegistration().then(async registration => {
     // The same tag as the worker uses, so that one item is one notification.
-    registration?.showNotification(entry.title, { body: entry.body.slice(0, 200), tag: entry.id, data: { address: entry.address }, icon: '/icons/app-192.png' }))
+    if (!registration || Date.parse(entry.expiry) <= Date.now()) return
+    await registration.showNotification(entry.title, { body: entry.body.slice(0, 200), tag: entry.id, data: { address: entry.address, expiry: entry.expiry }, icon: '/icons/app-192.png' })
+    if (entry.expiry) setTimeout(async () => {
+      for (const notice of await registration.getNotifications({ tag: entry.id })) {
+        if (notice.data?.expiry === entry.expiry) notice.close()
+      }
+    }, Math.max(0, Date.parse(entry.expiry) - Date.now()))
+  }).catch(() => {})
 }
 
 export async function render () {
