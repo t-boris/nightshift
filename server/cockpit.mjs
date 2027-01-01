@@ -758,8 +758,14 @@ export async function retryBatchStep (pool, accountId, batchId, { stepKey, confi
     if (target.status === 'succeeded') {
       throw new HttpError(409, `Step "${target.title}" already succeeded and is preserved without replay.`)
     }
+    if (target.status === 'blocked') {
+      throw new HttpError(409, `Step "${target.title}" is blocked by a failed step; retry the failed step first.`)
+    }
     if (target.status === 'running' || target.status === 'queued') {
       throw new HttpError(409, `Step "${target.title}" is already ${target.status}.`)
+    }
+    if (!['failed', 'stopped'].includes(target.status)) {
+      throw new HttpError(409, `Step "${target.title}" cannot be retried from status "${target.status}".`)
     }
 
     // Reconcile delivery evidence before retrying so we never produce duplicate PRs or duplicate merges.

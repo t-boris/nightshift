@@ -316,6 +316,15 @@ test('1. Copilot Cockpit: editable plan, launch preview, concurrency=1 pilot que
   assert.ok(stepB1.reason, 'failed step must explain failure reason')
   assert.equal(stepC1.status, 'blocked')
 
+  // BUG-029: Retrying a blocked step MUST return 409 and NOT insert an empty blocked iteration
+  const retryBlocked = await api(alice, `cockpit/batches/${batchId}/retry`, 'POST', { stepKey: 'step-c' })
+  assert.equal(retryBlocked.status, 409, JSON.stringify(retryBlocked.body))
+  assert.match(retryBlocked.body.error, /blocked by a failed step/i)
+  const stepCRowsBefore = (await service.app.pool.query(
+    'SELECT count(*)::int AS n FROM cockpit_batch_step WHERE batch_id = $1 AND plan_step_key = $2',
+    [batchId, 'step-c'])).rows[0].n
+  assert.equal(stepCRowsBefore, 1, 'retrying a blocked step must not insert an extra row')
+
   // Verify pause & resume on batch cleanly toggles state even before retry or on an active batch
   writeFileSync(markerB, 'fixed\n')
   const retried = await api(alice, `cockpit/batches/${batchId}/retry`, 'POST', { stepKey: 'step-b' })
