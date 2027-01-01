@@ -141,7 +141,7 @@ test('an empty computer is set up with one line: the exact commit, the launcher,
 test('the installer reports a revocation discovered on startup and shows how to reconnect', async t => {
   const home = join(scratch, 'service-revoked')
   const bin = mkdtempSync(join(scratch, 'service-manager-'))
-  const env = { PATH: `${bin}:${process.env.PATH}` }
+  const env = { HOME: mkdtempSync(join(scratch, 'service-user-')), PATH: `${bin}:${process.env.PATH}` }
   const manager = `#!/bin/sh
 case "$1:$2" in
   bootstrap:*|--user:enable) "$NIGHTSHIFT_HOME/bin/nightshift" start </dev/null >>"$NIGHTSHIFT_HOME/executor.log" 2>&1 & ;;
