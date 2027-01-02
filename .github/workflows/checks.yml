@@ -73,8 +73,12 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: desktop/package-lock.json
+          cache-dependency-path: |
+            package-lock.json
+            desktop/package-lock.json
       - run: rustup toolchain install 1.93.0 --profile minimal
+      # desktop/share.mjs copies marked from the repository root node_modules into the app.
+      - run: npm ci
       - run: npm ci
         working-directory: desktop
       - run: npm run build
