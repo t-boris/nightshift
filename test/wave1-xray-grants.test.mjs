@@ -698,9 +698,9 @@ test('Mac owner stops guest run, mid-flight revoke rejects late output, local po
     [deviceA])
   const missingRepoId = 'pr_missing_dedup_test'
   await service.app.pool.query(
-    `INSERT INTO project_repository (id, project_id, name, git_address)
-     VALUES ($1, $2, 'missing-dedup', 'https://github.com/acme/missing-dedup.git')`,
-    [missingRepoId, projectId])
+    `INSERT INTO project_repository (id, account_id, project_id, name, git_address)
+     VALUES ($1, $2, $3, 'missing-dedup', 'https://github.com/acme/missing-dedup.git')`,
+    [missingRepoId, aliceAccount, projectId])
   const [prep1, prep2] = await Promise.all([
     api(alice, `projects/${projectId}/xray/prepare-requests`, 'POST', {
       projectRepositoryId: missingRepoId, deviceId: deviceA, selectorKind: 'branch', selectorValue: 'main', mode: 'code'
