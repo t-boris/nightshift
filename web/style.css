@@ -1002,6 +1002,7 @@ strong.code { font: 600 1.3rem var(--mono); letter-spacing: .15em; color: var(--
 }
 
 /* Wave 1 · Compact project workbench, readiness strip, F38 import & F92 delivery */
+#projects { container-name: ws-main; container-type: inline-size; }
 #projects > .ws-workbench, #projects > .ws-readiness, #projects > .ws-top, #projects > .gh-import { max-width: 86rem; }
 .ws-cmd-bar { display: inline-flex; align-items: center; gap: 5px; }
 .ws-cmd-bar .ib { min-width: 30px; min-height: 30px; }
@@ -1020,20 +1021,20 @@ strong.code { font: 600 1.3rem var(--mono); letter-spacing: .15em; color: var(--
 .wb-next-reason.run { color: var(--blue); }
 .ws-readiness-log { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); display: grid; gap: 6px; }
 
-.ws-workbench { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(21rem, 1fr); gap: 12px; align-items: start; margin-bottom: 12px; container-type: inline-size; }
+.ws-workbench { display: grid; grid-template-columns: minmax(0, 1fr) minmax(18.5rem, 22rem); gap: 12px; align-items: start; margin-bottom: 12px; }
 .wb-list-pane { padding: 10px 12px; min-width: 0; margin-bottom: 0; }
 .wb-list-head { margin: 0 0 8px; }
 .wb-list-head h2 { margin: 0; font-size: 13px; color: var(--bright); }
 .wb-empty { padding: 14px 4px; }
-.ws-table-wrap { max-height: 26rem; overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); container-type: inline-size; }
+.ws-table-wrap { max-height: 26rem; overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); container-name: wb-table; container-type: inline-size; }
 .wb-table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 12px; }
-.wb-table col.col-issue { width: 4.5rem; }
+.wb-table col.col-issue { width: 4.2rem; }
 .wb-table col.col-title { width: auto; }
-.wb-table col.col-state { width: 6.2rem; }
-.wb-table col.col-person { width: 7.5rem; }
-.wb-table col.col-computer { width: 7.5rem; }
-.wb-table col.col-ci { width: 9.2rem; }
-.wb-table col.col-actions { width: 6.8rem; }
+.wb-table col.col-state { width: 6.9rem; }
+.wb-table col.col-person { width: 6.4rem; }
+.wb-table col.col-computer { width: 6.6rem; }
+.wb-table col.col-ci { width: 8.2rem; }
+.wb-table col.col-actions { width: 6.6rem; }
 .wb-table thead th {
   position: sticky; top: 0; z-index: 2; padding: 6px 8px; background: var(--bg-banner);
   border-bottom: 1px solid var(--line); color: var(--dim); font-size: 10.5px; font-weight: 700;
@@ -1098,18 +1099,36 @@ strong.code { font: 600 1.3rem var(--mono); letter-spacing: .15em; color: var(--
   .ws-readiness-cta { justify-items: start; }
   .wb-next-reason { text-align: left; }
 }
+@container ws-main (max-width: 860px) {
+  .ws-readiness-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ws-readiness-cta { justify-items: start; }
+  .wb-next-reason { text-align: left; }
+  .ws-workbench { grid-template-columns: minmax(0, 1fr); }
+  .ws-workbench:not(.narrow-detail) .wb-detail { display: none; }
+  .ws-workbench.narrow-detail .wb-list-pane { display: none; }
+  .ws-workbench.narrow-detail .wb-back-btn { display: inline-flex; }
+}
+@container ws-main (max-width: 520px) {
+  .ws-readiness-grid { grid-template-columns: minmax(0, 1fr); }
+}
 @media (max-width: 900px) {
   .ws-workbench { grid-template-columns: minmax(0, 1fr); }
   .ws-workbench:not(.narrow-detail) .wb-detail { display: none; }
   .ws-workbench.narrow-detail .wb-list-pane { display: none; }
   .ws-workbench.narrow-detail .wb-back-btn { display: inline-flex; }
 }
-@container (max-width: 620px) {
+/* Keep the Title column >= 188px at every width: drop secondary Person/Computer columns first, then stack into compact cards. */
+@container wb-table (max-width: 830px) {
+  .wb-table col.col-person, .wb-table col.col-computer,
+  .wb-table .col-person, .wb-table .col-computer { display: none; }
+}
+@container wb-table (max-width: 595px) {
   .ws-table-wrap { max-height: none; }
   .wb-table, .wb-table thead, .wb-table tbody, .wb-table tr, .wb-table td { display: block; }
   .wb-table colgroup, .wb-table thead { display: none; }
   .wb-table tbody tr { padding: 8px 10px; border-bottom: 1px solid var(--line); }
   .wb-table tbody td { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 0; border: 0; white-space: normal; text-align: right; }
+  .wb-table tbody td.col-person, .wb-table tbody td.col-computer { display: flex; }
   .wb-table tbody td::before { content: attr(data-label); flex: none; color: var(--dim); font-size: 11px; font-weight: 600; text-align: left; }
   .wb-table tbody td.wb-title-cell { display: block; text-align: left; padding-bottom: 4px; }
   .wb-table tbody td.wb-title-cell::before { display: block; margin-bottom: 2px; }

@@ -832,13 +832,13 @@ function workbenchSection (project, workbench) {
               el('col', { class: 'col-person' }), el('col', { class: 'col-computer' }), el('col', { class: 'col-ci' }),
               el('col', { class: 'col-actions' })),
             el('thead', {}, el('tr', {},
-              el('th', { scope: 'col', class: 'wb-num' }, 'Issue'),
-              el('th', { scope: 'col' }, 'Title'),
-              el('th', { scope: 'col' }, 'State'),
-              el('th', { scope: 'col' }, 'Person'),
-              el('th', { scope: 'col' }, 'Computer'),
-              el('th', { scope: 'col' }, 'CI / PR'),
-              el('th', { scope: 'col', class: 'wb-actions-col' }, 'Actions'))),
+              el('th', { scope: 'col', class: 'wb-num col-issue' }, 'Issue'),
+              el('th', { scope: 'col', class: 'col-title' }, 'Title'),
+              el('th', { scope: 'col', class: 'col-state' }, 'State'),
+              el('th', { scope: 'col', class: 'col-person' }, 'Person'),
+              el('th', { scope: 'col', class: 'col-computer' }, 'Computer'),
+              el('th', { scope: 'col', class: 'col-ci' }, 'CI / PR'),
+              el('th', { scope: 'col', class: 'wb-actions-col col-actions' }, 'Actions'))),
             el('tbody', {}, rows.map(row => {
               const isSelected = selected?.id === row.id
               const prUrl = row.task?.delivery?.url ?? row.task?.pullRequest?.url ?? null
@@ -856,22 +856,22 @@ function workbenchSection (project, workbench) {
                   selectRow(row, { tab: state.detailTab, openNarrow: true })
                 }
               },
-              el('td', { class: 'wb-num', 'data-label': 'Issue' }, row.issueRef),
-              el('td', { class: 'wb-title-cell', 'data-label': 'Title' },
+              el('td', { class: 'wb-num col-issue', 'data-label': 'Issue' }, row.issueRef),
+              el('td', { class: 'wb-title-cell col-title', 'data-label': 'Title' },
                 el('button', {
                   type: 'button', class: 'wb-row-btn', title: row.title,
                   'data-row-id': row.id, 'data-focus': `wb-row-${row.id}`, 'aria-current': isSelected ? 'true' : null,
                   onclick: () => selectRow(row, { tab: 'details', openNarrow: true })
                 }, row.title)),
-              el('td', { 'data-label': 'State' }, el('span', { class: `ws-chip ${row.stateTone}` }, row.state)),
-              el('td', { 'data-label': 'Person', title: personTitle },
+              el('td', { class: 'col-state', 'data-label': 'State', title: row.state }, el('span', { class: `ws-chip ${row.stateTone}`, title: row.state }, row.state)),
+              el('td', { class: 'col-person', 'data-label': 'Person', title: personTitle },
                 el('span', { class: 'wb-ellipsis' }, row.initiator || (row.githubAuthor ? `@${row.githubAuthor}` : '—'))),
-              el('td', { 'data-label': 'Computer', title: row.computer ? `${row.computer.name}${row.computer.online ? ' (online)' : ' (offline)'}` : 'No computer assigned' },
+              el('td', { class: 'col-computer', 'data-label': 'Computer', title: row.computer ? `${row.computer.name}${row.computer.online ? ' (online)' : ' (offline)'}` : 'No computer assigned' },
                 el('span', { class: `wb-ellipsis${row.computer && !row.computer.online ? ' wb-offline' : ''}` },
                   row.computer ? `${row.computer.name}${row.computer.online ? '' : ' (off)'}` : '—')),
-              el('td', { 'data-label': 'CI / PR', title: row.ci.error || ciText },
-                el('span', { class: `ws-chip ${row.ci.tone}` }, ciText)),
-              el('td', { class: 'wb-actions-cell', 'data-label': 'Actions' },
+              el('td', { class: 'col-ci', 'data-label': 'CI / PR', title: row.ci.error || ciText },
+                el('span', { class: `ws-chip ${row.ci.tone}`, title: row.ci.error || ciText }, ciText)),
+              el('td', { class: 'wb-actions-cell col-actions', 'data-label': 'Actions' },
                 el('div', { class: 'wb-row-actions' },
                   el('button', {
                     type: 'button', class: 'ib', title: `Open log for ${row.issueRef}`, 'aria-label': `Open log for ${row.issueRef}`,
