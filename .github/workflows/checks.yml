@@ -86,6 +86,9 @@ jobs:
         env:
           RUSTUP_TOOLCHAIN: 1.93.0
       - run: test -x desktop/src-tauri/target/release/bundle/macos/NightShift.app/Contents/MacOS/nightshift-menu
+      # #103: the package names the commit it was built from, and the program inside it says the same.
+      - name: Check the revision inside the package
+        run: node scripts/release.mjs check-package desktop/src-tauri/target/release/bundle/macos/NightShift.app
       - name: Package the Mac check build
         run: |
           app=desktop/src-tauri/target/release/bundle/macos/NightShift.app

@@ -237,7 +237,15 @@
       </div>
     </main>
   </div>
-  <footer id="status-bar"><small id="home"></small></footer>
+  <footer id="status-bar">
+    <small id="home"></small>
+    <span id="build" hidden>
+      <span class="hint">Build</span>
+      <button id="build-chip" type="button"></button>
+      <input id="build-full" readonly hidden aria-label="Full revision of this build" spellcheck="false">
+      <span id="build-note" role="status"></span>
+    </span>
+  </footer>
   <script type="module" src="app.js"></script>
   <script type="module" src="workspace-host.js"></script>
   <script type="module" src="shell.js"></script>

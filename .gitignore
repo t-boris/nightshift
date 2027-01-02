@@ -30,4 +30,6 @@ node_modules/
 desktop/src-tauri/target/
 desktop/src-tauri/gen/
 desktop/ui/shared/
+# The revision a package is built from; desktop/build-info.mjs writes it before every build
+desktop/src-tauri/build-info.json
 desktop/.share-*/

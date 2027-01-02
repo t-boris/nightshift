@@ -5,8 +5,8 @@
   "identifier": "dev.nightshift.menu",
   "build": {
     "frontendDist": "../ui",
-    "beforeBuildCommand": "node share.mjs",
-    "beforeDevCommand": "node share.mjs"
+    "beforeBuildCommand": "node share.mjs && node build-info.mjs",
+    "beforeDevCommand": "node share.mjs && node build-info.mjs"
   },
   "app": {
     "withGlobalTauri": true,
@@ -39,7 +39,8 @@
     "resources": {
       "../../executor": "executor",
       "../../shared": "shared",
-      "../../skills": "skills"
+      "../../skills": "skills",
+      "build-info.json": "build-info.json"
     }
   }
 }

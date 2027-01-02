@@ -1,15 +1,18 @@
 // Build an exact revision, prove what it serves in an environment of its own, then put it in place
 // of the local installation with a way back (F65). The database volume is never removed here.
-//   node scripts/release.mjs verify [revision] [--check "<command>"]
+//   node scripts/release.mjs verify [revision] [--check "<command>"] [--package <NightShift.app>]
+//   node scripts/release.mjs check-package <NightShift.app> [revision]
 //   node scripts/release.mjs promote [revision] [--check "<command>"]
 //   node scripts/release.mjs rollback
 // The command of --check runs against the candidate, with its address in NIGHTSHIFT_URL.
+// --package and check-package fail when the Mac package was not built from that commit and a clean tree (#103).
 import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { ALWAYS_SERVED, manifestAssets, moduleImports, pageAssets } from './page-assets.mjs'
+import { checkPackage } from './package-revision.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const PROJECT = process.env.NIGHTSHIFT_PROJECT || 'nightshift'
@@ -19,6 +22,7 @@ const image = tag => `${PROJECT}-web:${tag}`
 
 const out = (command, args, options) => execFileSync(command, args, { cwd: root, encoding: 'utf8', ...options }).trim()
 const git = (...args) => out('git', args)
+const fullCommit = revision => git('rev-parse', `${revision}^{commit}`)
 
 function compose (project, directory, args, env) {
   const result = spawnSync('docker', ['compose', '-p', project, ...args],
@@ -58,7 +62,9 @@ async function served (port, revision, check) {
 }
 
 /** Build the committed revision, never the working tree, and run it beside the installation on an empty database. */
-async function verify (revision, check) {
+async function verify (revision, check, app) {
+  // The package is checked first: it needs no container and a wrong one is the quickest failure.
+  if (app) console.log(`Package built from ${checkPackage(app, fullCommit(revision)).commit}`)
   const directory = mkdtempSync(join(tmpdir(), 'ns-release-'))
   const project = `${PROJECT}-candidate`
   const env = { NIGHTSHIFT_PORT: CANDIDATE_PORT, NIGHTSHIFT_REVISION: revision, NIGHTSHIFT_IMAGE: image(revision) }
@@ -117,13 +123,18 @@ async function promote (revision, check) {
 const args = process.argv.slice(2)
 const at = args.indexOf('--check')
 const check = at >= 0 ? args.splice(at, 2)[1] : null
+const packageAt = args.indexOf('--package')
+const app = packageAt >= 0 ? args.splice(packageAt, 2)[1] : null
 const [command, named] = args
 try {
   const revision = () => git('rev-parse', '--short=12', `${named ?? 'HEAD'}^{commit}`)
-  if (command === 'verify') await verify(revision(), check)
+  if (command === 'verify') await verify(revision(), check, app)
   else if (command === 'promote') await promote(revision(), check)
   else if (command === 'rollback') await rollback()
-  else throw new Error('Use: release.mjs verify|promote [revision] [--check "<command>"], or rollback')
+  else if (command === 'check-package' && named) {
+    const info = checkPackage(named, fullCommit(args[2] ?? 'HEAD'))
+    console.log(`Package built from ${info.commit}`)
+  } else throw new Error('Use: release.mjs verify [revision] [--check "<command>"] [--package <app>], check-package <app> [revision], promote [revision], or rollback')
 } catch (error) {
   console.error(error.message)
   process.exitCode = 1

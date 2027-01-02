@@ -28,6 +28,7 @@ struct Runtime {
 
 struct Items {
     status: MenuItem<tauri::Wry>,
+    revision: MenuItem<tauri::Wry>,
     toggle: MenuItem<tauri::Wry>,
     pause: MenuItem<tauri::Wry>,
     recording: MenuItem<tauri::Wry>,
@@ -274,6 +275,16 @@ fn open_site(url: String) -> Result<(), String> {
     command.arg(url).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
+/// The menu line for the revision this package was built from. `build` is the `build` part of the executor's
+/// status: the short form, with `-dirty` when the tree had changes that were not committed.
+fn revision_line(build: &Value) -> String {
+    match build["label"].as_str() {
+        Some(label) => format!("Revision {label}"),
+        None if build["damaged"].is_string() => "Revision unknown: the build information is damaged".to_string(),
+        None => "Revision: not a packaged build".to_string(),
+    }
+}
+
 /// Read the executor state and bring the menu in line with it.
 fn refresh(app: &AppHandle) {
     let runtime = app.state::<Runtime>();
@@ -325,6 +336,8 @@ fn refresh(app: &AppHandle) {
         "Ready, waiting for work".to_string()
     };
     let _ = items.status.set_text(&line);
+    // The revision the package was built from, as the executor inside it reads it: the window shows the same value.
+    let _ = items.revision.set_text(revision_line(&status["build"]));
     let _ = items.toggle.set_text(if running { "Stop executor" } else { "Start executor" });
     let _ = items.pause.set_text(if paused { "Resume new work" } else { "Pause new work" });
     if let Some(tray) = app.tray_by_id("main") {
@@ -407,6 +420,7 @@ fn main() {
             app.manage(Runtime { node, cli: locate_cli(&handle), path });
 
             let status = MenuItem::with_id(app, "status", "Starting…", false, None::<&str>)?;
+            let revision = MenuItem::with_id(app, "revision", "Revision …", false, None::<&str>)?;
             let toggle = MenuItem::with_id(app, "toggle", "Start executor", true, None::<&str>)?;
             let pause = MenuItem::with_id(app, "pause", "Pause new work", true, None::<&str>)?;
             let cockpit = MenuItem::with_id(app, "cockpit", "Open Cockpit", true, None::<&str>)?;
@@ -420,6 +434,7 @@ fn main() {
                 app,
                 &[
                     &status,
+                    &revision,
                     &PredefinedMenuItem::separator(app)?,
                     &toggle,
                     &pause,
@@ -434,7 +449,7 @@ fn main() {
                     &quit,
                 ],
             )?;
-            app.manage(Items { status, toggle, pause, recording, watch, call_yes, call_no });
+            app.manage(Items { status, revision, toggle, pause, recording, watch, call_yes, call_no });
 
             TrayIconBuilder::with_id("main")
                 .icon(Image::from_bytes(include_bytes!("../icons/tray.png"))?)
@@ -475,4 +490,24 @@ fn main() {
         })
         .run(tauri::generate_context!())
         .expect("NightShift menu could not start");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::revision_line;
+    use serde_json::{json, Value};
+
+    #[test]
+    fn the_menu_shows_the_short_revision_and_marks_a_dirty_build() {
+        let clean = json!({ "commit": "a".repeat(40), "short": "aaaaaaa", "dirty": false, "label": "aaaaaaa", "full": "a".repeat(40) });
+        assert_eq!(revision_line(&clean), "Revision aaaaaaa");
+        let dirty = json!({ "commit": "a".repeat(40), "short": "aaaaaaa", "dirty": true, "label": "aaaaaaa-dirty", "full": format!("{}-dirty", "a".repeat(40)) });
+        assert_eq!(revision_line(&dirty), "Revision aaaaaaa-dirty");
+    }
+
+    #[test]
+    fn a_copy_that_is_not_a_package_and_a_damaged_file_are_said_plainly() {
+        assert_eq!(revision_line(&Value::Null), "Revision: not a packaged build");
+        assert_eq!(revision_line(&json!({ "damaged": "no commit" })), "Revision unknown: the build information is damaged");
+    }
 }
