@@ -32,6 +32,11 @@ const MANAGER_REPLY_STYLE = 'Keep replies to the owner concise unless they ask f
 /** Give the computer as many waiting tasks as it has free slots. Each assignment is all or nothing. */
 export async function dispatch (pool, deviceId, leaseSeconds) {
   let assigned = false
+  // Asked every second for every connected computer, and nearly always there is nothing to give: the computer is
+  // locked and read only when a task waits.
+  const { rows: [waits] } = await pool.query(
+    `SELECT 1 FROM task t JOIN device d ON d.account_id = t.account_id WHERE d.id = $1 AND t.status = 'waiting' LIMIT 1`, [deviceId])
+  if (!waits) return false
   while (await dispatchOne(pool, deviceId, leaseSeconds)) assigned = true
   return assigned
 }

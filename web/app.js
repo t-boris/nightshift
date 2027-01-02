@@ -8,6 +8,7 @@ import * as computers from './computers.js'
 import * as health from './health.js'
 import * as inbox from './inbox.js'
 import * as outage from './outage.js'
+import { pollDelay } from './pace.js'
 import * as projects from './projects.js'
 import * as work from './work.js'
 import * as workspace from './workspace.js'
@@ -414,6 +415,10 @@ function placeFocus (page) {
   focusHeading(document.querySelector('#stage main:not([hidden])'))
 }
 
+// Requests of the page that failed one after another, so that a site in trouble is asked less often.
+let failures = 0
+const nextPoll = () => pollDelay(POLL_MS, { hidden: document.hidden, failures })
+
 async function refresh ({ fresh = true } = {}) {
   clearTimeout(timer)
   if (rendering) {
@@ -517,7 +522,9 @@ async function refresh ({ fresh = true } = {}) {
     }
     await inbox.render()
     $('connection').textContent = ''
+    failures = 0
   } catch (error) {
+    failures = error.outage ? failures + 1 : 0
     if (hash !== currentHash) return
     if (error.status === 401) {
       if (overview) {
@@ -574,7 +581,7 @@ async function refresh ({ fresh = true } = {}) {
       const next = again
       again = ''
       timer = setTimeout(() => refresh({ fresh: next === 'fresh' }), 0)
-    } else if ($('login').hidden && view !== 'missing') timer = setTimeout(() => refresh({ fresh: true }), POLL_MS)
+    } else if ($('login').hidden && view !== 'missing') timer = setTimeout(() => refresh({ fresh: true }), nextPoll())
   }
 }
 
@@ -920,7 +927,8 @@ async function showLogin () {
     renderLogin()
   } catch (error) {
     $('login-error').textContent = error.message
-    timer = setTimeout(refresh, POLL_MS)
+    failures = error.outage ? failures + 1 : 0
+    timer = setTimeout(refresh, nextPoll())
   }
 }
 
@@ -1488,5 +1496,9 @@ setupAppearance()
 pageError(arrivedError)
 
 addEventListener('hashchange', () => visit())
+// A page that comes back into view is brought up to date at once.
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && $('login').hidden && view !== 'missing') refresh()
+})
 addEventListener('pageshow', event => { if (event.persisted) visit({ fresh: true }) })
 refresh()

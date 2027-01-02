@@ -13,6 +13,7 @@ const WORDS = {
   schema: 'The site’s database schema is not at its build’s version: a migration is pending',
   database: 'The site cannot reach its database',
   database_timeout: 'The site’s database took too long to answer',
+  database_quota: 'The site’s database has used up the allowance of its plan and was stopped by its provider: the owner of the site has to change the plan or wait until the allowance renews',
   unavailable: 'The site is unavailable (HTTP 503)',
   internal: 'The site failed while handling the request'
 }

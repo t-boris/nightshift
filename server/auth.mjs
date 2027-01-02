@@ -107,10 +107,13 @@ export async function requireDevice (pool, request) {
   throw new HttpError(401, 'Unknown device')
 }
 
-/** Verify a device is still active after async body reading, or inside a transaction with a row lock. */
+/**
+ * Verify a device is still active after async body reading, or inside a transaction with a row lock.
+ * It runs on every request of every computer, so it reads only who the device is.
+ */
 export async function requireActiveDevice (db, deviceId, lock = '') {
   const { rows: [device] } = await db.query(
-    `SELECT id, account_id, name, agents, revoked_at FROM device WHERE id = $1 ${lock}`, [deviceId])
+    `SELECT id, account_id, name, revoked_at FROM device WHERE id = $1 ${lock}`, [deviceId])
   if (!device || device.revoked_at) throw new HttpError(403, 'This device has been revoked')
   return device
 }

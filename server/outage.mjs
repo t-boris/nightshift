@@ -6,6 +6,7 @@ export const WORDS = {
   schema: 'The database schema is not at this build’s version: a migration is pending',
   database: 'The service cannot reach its database',
   database_timeout: 'The database took too long to answer',
+  database_quota: 'The plan of the database has run out of its allowance, so the database provider stopped it',
   internal: 'The service failed while handling the request'
 }
 
@@ -14,6 +15,8 @@ export function causeOf (error) {
   if (Object.hasOwn(WORDS, error?.reason)) return error.reason
   const code = String(error?.code ?? error?.cause?.code ?? '')
   const message = String(error?.message ?? '')
+  // The database provider refuses connections until the allowance renews or the plan changes. Trying again does not help.
+  if (code === '53000' || /exceeded the .*quota/i.test(message)) return 'database_quota'
   if (code === '57014' || /Query read timeout|statement timeout|canceling statement/i.test(message)) return 'database_timeout'
   if (/^(ECONN|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|EPIPE|57P0[123]|53300|08)/.test(code) ||
       /Connection terminated|connection error|timeout exceeded when trying to connect|database system is (starting up|shutting down)|too many (clients|connections)/i.test(message)) return 'database'

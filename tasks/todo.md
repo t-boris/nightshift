@@ -1741,3 +1741,18 @@ Review:
 - The Mac window had two ways back to the projects and put the opened work item under the list; both are corrected.
 - Not changed: routes, API, data, the insides of X-Ray, Cockpit, E2E QA, Files and Deployments beyond their first heading.
 - Seen and left alone: pale yellow "needs you" text in Classic Light; the queue as cards beside the details at 1024 px.
+
+# The database stays inside its plan (2027-01-02)
+
+The site stopped on 2 January: the database provider suspended the database after 6.66 GB of transfer in two days (the free plan allows 5 GB a month). The plan was changed the same day; this work removes the cause. Approved by the owner. Libraries and the database schema do not change.
+
+What was measured: the row of a computer is about 23 KB, 19.5 KB of it descriptions of skills. It was read in full by every request of the computer (several a second), by every `/api/overview`, and by every look for work.
+
+- [x] Skills are read by name only, except where a person or the computer asks for the list (`server/device-row.mjs`)
+- [x] The look for work reads no computer while no task waits
+- [x] Over WebSocket the executor waits to be told about X-Ray, QA, file and deployment work; it looks by itself every 30 s, and when a pause ends
+- [x] A hidden page asks every 30 s, a failing site is asked less and less often (up to 30 s), a page that comes back into view is refreshed at once (`web/pace.js`, site and Mac window)
+- [x] "The database has used up the allowance of its plan" instead of "The site failed while handling the request"
+- [x] `test/egress.test.mjs` watches the rows that leave the database; four of its tests fail without the change
+
+Left for a separate decision: the service still looks at the database every second while a computer is connected, so the database never sleeps and is billed around the clock.

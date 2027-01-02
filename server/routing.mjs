@@ -1,4 +1,5 @@
 // Repository routing uses only clones authorized by the task's starter.
+import { agentsWithSkillNames } from './device-row.mjs'
 import { HttpError } from './errors.mjs'
 import { fundingBlock, limitReason } from './plan-limits.mjs'
 import { blockReason, workerBlock } from '../shared/agents.mjs'
@@ -97,7 +98,7 @@ export async function automaticWaits (db, accountId, tasks) {
     ? await db.query(
       `SELECT r.id AS clone_id, r.project_repository_id, r.head_commit, r.destinations,
          d.id AS device_id, d.name AS device_name, d.labels, d.paused, d.accepting_work,
-         d.slots, d.hours_from, d.hours_to, d.hours_zone, d.agents, d.allowed_agents, d.stats,
+         d.slots, d.hours_from, d.hours_to, d.hours_zone, ${agentsWithSkillNames('d.agents')} AS agents, d.allowed_agents, d.stats,
          (SELECT coalesce(jsonb_object_agg(b.agent, jsonb_build_object('method', b.method, 'name', s.name,
                     'plan_limit_at', s.plan_limit_at, 'plan_reset_at', s.plan_reset_at, 'removed_at', s.removed_at)), '{}'::jsonb)
             FROM device_agent_billing b LEFT JOIN subscription s ON s.id = b.subscription_id
