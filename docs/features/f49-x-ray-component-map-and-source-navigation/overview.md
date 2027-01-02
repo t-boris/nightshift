@@ -1,8 +1,8 @@
 ---
 type: feature
 id: f49-x-ray-component-map-and-source-navigation
-title: P4.04 · F49 Project map checked against the code
-status: backlog
+title: P4.04 · F49 Project map checked against the code · Wave 1 pilot
+status: done
 owner: Boris Tsekinovsky
 created: 2026-12-29
 provenance: Created by an AI agent through MarkView from NS-12A · V05 · docs/architecture/exploration.md
@@ -21,10 +21,10 @@ understanding:
 schema: 1
 ui_change: yes
 priority: low
-updated: 2026-12-30
+updated: 2027-01-01
 ---
 
-# P4.04 · F49 Project map checked against the code
+# P4.04 · F49 Project map checked against the code · Wave 1 pilot
 
 ## Idea
 

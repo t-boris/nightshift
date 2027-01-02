@@ -2,7 +2,7 @@
 type: feature
 id: a-browser-the-agents-drive
 title: P3.23 · F111 A browser the agents drive
-status: backlog
+status: done
 owner: Boris Tsekinovsky
 created: 2026-12-30
 provenance: "Created by an AI agent through MarkView from Second refresh of the wave, 2026-12-30: MarkView parity (built-in browser for agents)"
@@ -21,6 +21,7 @@ understanding:
 schema: 1
 ui_change: yes
 priority: medium
+updated: 2027-01-01
 ---
 
 # P3.23 · F111 A browser the agents drive
@@ -42,3 +43,7 @@ priority: medium
 ## Problem
 
 ## Scope
+
+## Preview
+
+[Open the HTML preview](preview/index.html)

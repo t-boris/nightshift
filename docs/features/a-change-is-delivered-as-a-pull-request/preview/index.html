@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>F92 · A change is delivered as a pull request — UI Preview</title>
+  <style>
+    :root {
+      --bg: #1e1e1e; --bg-side: #252526; --bg-active: #37373d; --text: #d4d4d4; --dim: #9aa0a6;
+      --bright: #fff; --line: #3c3c3c; --blue: #569cd6; --green: #4ec9b0; --yellow: #dcdcaa; --red: #f44747;
+      --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+    header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 16px; background: var(--bg-side); border-bottom: 2px solid var(--blue); }
+    header strong { color: var(--bright); }
+    nav { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+    nav button { padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--text); cursor: pointer; font: inherit; font-size: 12px; }
+    nav button[aria-pressed="true"] { background: var(--bg-active); border-color: var(--blue); color: var(--bright); font-weight: 600; }
+    main { max-width: 960px; margin: 16px auto; padding: 0 14px; display: grid; gap: 12px; }
+    .card { padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-side); }
+    .card h2 { margin: 0 0 8px; font-size: 15px; color: var(--bright); }
+    .identities { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; margin-bottom: 10px; }
+    .id-box { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+    .id-box small { display: block; color: var(--dim); font-size: 11px; text-transform: uppercase; }
+    .id-box b { color: var(--bright); }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 99px; font-size: 11px; font-weight: 600; background: rgba(255,255,255,.08); }
+    .ok { color: var(--green); }
+    .bad { color: var(--red); }
+    .warn { color: var(--yellow); }
+    .alert { padding: 10px 12px; border-radius: 8px; border-left: 3px solid var(--red); background: #2c1e20; color: #ffd4d4; margin-top: 8px; }
+    .okbox { padding: 10px 12px; border-radius: 8px; border-left: 3px solid var(--green); background: #1a2d29; color: #c7f7eb; margin-top: 8px; }
+    code { font-family: var(--mono); color: #9cdcfe; }
+    ul { margin: 6px 0 0; padding-left: 18px; }
+  </style>
+</head>
+<body>
+  <header>
+    <strong>P2.24 · F92 A change is delivered as a pull request · Wave 1 pilot</strong>
+    <nav aria-label="Delivery states">
+      <button type="button" data-s="mismatch" aria-pressed="false">Repo/Branch/SHA mismatch</button>
+      <button type="button" data-s="redci" aria-pressed="true">Red CI blocked</button>
+      <button type="button" data-s="confirmed" aria-pressed="false">Green CI + 2nd reviewer</button>
+      <button type="button" data-s="merged" aria-pressed="false">Merged &amp; Issue closed</button>
+    </nav>
+  </header>
+  <main id="content"></main>
+  <script>
+    const STATES = {
+      mismatch: {
+        title: 'Task #42 · PR attachment rejected',
+        badge: ['Mismatch rejected', 'bad'],
+        pr: 'https://github.com/t-boris/nightshift/pull/108 (head 9999deadbeef != checked 7a91bc402f1e)',
+        checks: [['NightShift CI', 'not evaluated on mismatched SHA', 'warn']],
+        banner: ['alert', 'Rejected (409): Pull request head SHA 9999deadbeef does not match checked task revision 7a91bc402f1e. Publish the checked branch from your Mac first.'],
+        confirm: 'Blocked until a verified PR targets main from the exact checked branch and SHA.'
+      },
+      redci: {
+        title: 'Task #42 · PR #108 linked · Required CI failing',
+        badge: ['Red CI · open', 'bad'],
+        pr: 'PR #108 · nightshift/task-42-f01e3c → main · SHA 7a91bc402f1e · Closes #104',
+        checks: [['NightShift CI', 'failure (required)', 'bad'], ['macOS app build', 'success', 'ok']],
+        banner: ['alert', 'NightShift CI failed on 7a91bc402f1e. Work item stays open and second-participant merge confirmation is blocked.'],
+        confirm: 'Second-participant confirmation disabled while required CI is red.'
+      },
+      confirmed: {
+        title: 'Task #42 · PR #108 ready for GitHub merge',
+        badge: ['Green CI · confirmed', 'ok'],
+        pr: 'PR #108 · nightshift/task-42-f01e3c → main · SHA 3e2f11a98c44 · Closes #104',
+        checks: [['NightShift CI', 'success (required)', 'ok'], ['macOS app build', 'success', 'ok']],
+        banner: ['okbox', 'Second participant Elena confirmed merge readiness on 3e2f11a98c44 after green NightShift CI.'],
+        confirm: 'Confirmed by Elena (separate from initiator Boris) bound to SHA 3e2f11a98c44.'
+      },
+      merged: {
+        title: 'Task #42 · PR #108 merged on GitHub',
+        badge: ['Merged · Done', 'ok'],
+        pr: 'PR #108 · merge commit 4f1a09c2b801 on main · Issue #104 closed via Closes #104',
+        checks: [['NightShift CI', 'success (required)', 'ok'], ['Post-merge main CI', 'success on 4f1a09c2b801', 'ok']],
+        banner: ['okbox', 'Verified GitHub merge recorded once. Work item moved to done; linked GitHub issue #104 confirmed closed.'],
+        confirm: 'Confirmed by Elena on 3e2f11a98c44 · Merged by @elena-dev.'
+      }
+    };
+    let current = 'redci';
+    function render() {
+      document.querySelectorAll('[data-s]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.s === current)));
+      const s = STATES[current];
+      document.getElementById('content').innerHTML =
+        '<section class="card">' +
+          '<h2>' + s.title + ' <span class="badge ' + s.badge[1] + '">' + s.badge[0] + '</span></h2>' +
+          '<p><code>' + s.pr + '</code></p>' +
+          '<div class="identities">' +
+            '<div class="id-box"><small>NightShift Initiator</small><b>Boris Tsekinovsky</b></div>' +
+            '<div class="id-box"><small>Computer (Mac)</small><b>Boris-MBP</b></div>' +
+            '<div class="id-box"><small>Agent</small><b>Codex</b></div>' +
+            '<div class="id-box"><small>GitHub PR Author</small><b>@t-boris</b></div>' +
+          '</div>' +
+          '<div><strong>Required checks &amp; Reviews</strong><ul>' +
+            s.checks.map(([n, st, t]) => '<li>' + n + ': <span class="badge ' + t + '">' + st + '</span></li>').join('') +
+          '</ul></div>' +
+          '<p style="margin-top:8px;color:var(--dim)">' + s.confirm + '</p>' +
+          '<div class="' + s.banner[0] + '">' + s.banner[1] + '</div>' +
+        '</section>';
+    }
+    document.querySelectorAll('[data-s]').forEach(b => b.addEventListener('click', () => { current = b.dataset.s; render(); }));
+    render();
+  </script>
+</body>
+</html>

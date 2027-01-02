@@ -2,7 +2,7 @@
 type: feature
 id: f23-optional-idle-capacity-lending
 title: P2.16 · F23 Lend a computer to the project within a limit
-status: backlog
+status: done
 owner: Boris Tsekinovsky
 created: 2026-12-29
 provenance: Created by an AI agent through MarkView from NS-18C · V28 · docs/architecture/routing.md

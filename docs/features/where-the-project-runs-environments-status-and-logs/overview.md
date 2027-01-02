@@ -2,7 +2,7 @@
 type: feature
 id: where-the-project-runs-environments-status-and-logs
 title: P3.22 · F110 Where the project runs, with environments, status and logs
-status: backlog
+status: done
 owner: Boris Tsekinovsky
 created: 2026-12-30
 provenance: "Created by an AI agent through MarkView from Second refresh of the wave, 2026-12-30: MarkView parity (deployments)"
@@ -21,6 +21,7 @@ understanding:
 schema: 1
 ui_change: yes
 priority: medium
+updated: 2027-01-01
 ---
 
 # P3.22 · F110 Where the project runs, with environments, status and logs
@@ -42,3 +43,7 @@ priority: medium
 ## Problem
 
 ## Scope
+
+## Preview
+
+[Open the HTML preview](preview/index.html)
