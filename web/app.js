@@ -224,6 +224,9 @@ function restoreInputs () {
   }
 }
 addEventListener('pagehide', saveInputs)
+addEventListener('online', () => {
+  if ($('login').hidden && view !== 'missing') refresh({ fresh: true })
+})
 
 function enterRoute (page, owner) {
   if (project !== page.project) workspace.reset()
@@ -293,6 +296,18 @@ const symbols = {
 }
 const viewTitles = { projects: 'Projects', work: 'Tasks', items: 'Work items', flows: 'Workflows', discovery: 'Discovery',
   computers: 'Computers', account: 'Profile', usage: 'AI usage', spending: 'Limits and costs', inbox: 'Waiting for you' }
+
+function destinationTitle (hash) {
+  try {
+    const p = nav.parse(hash)
+    if (p.project && p.facet) {
+      return workspace.FACETS.find(([id]) => id === p.facet)?.[2] ?? 'Project page'
+    }
+    return viewTitles[p.view] ?? 'This page'
+  } catch {
+    return 'This page'
+  }
+}
 
 function renderBreadcrumbs (page) {
   const trail = []
@@ -533,7 +548,18 @@ async function refresh ({ fresh = true } = {}) {
     }
     if (!error.outage) console.error(error)
     const message = outage.banner(error)
-    if (loading) $('destination').textContent = message
+    if (loading) {
+      const destLabel = destinationTitle(hash)
+      const heading = error.cause === 'offline' ? `${destLabel} is unavailable offline` : `${destLabel} could not be loaded`
+      $('stage').hidden = true
+      $('destination').hidden = false
+      $('destination').replaceChildren(
+        el('h2', { tabindex: '-1' }, heading),
+        el('p', {}, outage.reason(error)),
+        el('div', { class: 'actions' },
+          el('button', { type: 'button', onclick: () => visit({ fresh: true }) }, 'Try again'),
+          el('button', { type: 'button', class: 'plain', onclick: () => history.back() }, 'Go back')))
+    }
     $('connection').textContent = message
   } finally {
     rendering = false

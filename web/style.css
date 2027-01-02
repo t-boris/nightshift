@@ -81,27 +81,46 @@ aside { padding: 10px 12px; background: color-mix(in srgb, var(--bg-side) var(--
 #breadcrumbs :is(a, span):focus-visible { outline-offset: -1px; }
 #breadcrumbs svg { flex: none; }
 #breadcrumbs [aria-current] { color: var(--bright); font-weight: 600; }
+@property --tabs-fade-start { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --tabs-fade-end { syntax: "<length>"; inherits: false; initial-value: 0px; }
 #tabs {
   display: flex; align-items: center; flex: none; gap: 5px; overflow-x: auto;
+  scroll-padding-inline: 28px;
   padding: 5px 10px; border-bottom: 1px solid var(--line); background: var(--bg-side);
 }
-.tab { display: flex; flex: none; align-items: center; border: 1px solid transparent; border-radius: 8px; color: var(--text); }
+@supports (animation-timeline: scroll(self inline)) {
+  #tabs {
+    --tabs-fade: 2rem;
+    mask:
+      linear-gradient(#000, #000) no-clip subtract,
+      linear-gradient(to right, #000, transparent) 0 0 / var(--tabs-fade-start) 100% no-repeat no-clip,
+      linear-gradient(to right, transparent, #000) 100% 0 / var(--tabs-fade-end) 100% no-repeat no-clip;
+    animation: tabs-fade-in linear both, tabs-fade-out linear both;
+    animation-timeline: scroll(self inline);
+    animation-range: 0 var(--tabs-fade), calc(100% - var(--tabs-fade)) 100%;
+  }
+}
+@keyframes tabs-fade-in { to { --tabs-fade-start: var(--tabs-fade); } }
+@keyframes tabs-fade-out { from { --tabs-fade-end: var(--tabs-fade); } }
+.tab { display: flex; flex: 0 1 auto; min-width: 7.2rem; max-width: 15rem; align-items: center; border: 1px solid transparent; border-radius: 8px; color: var(--text); }
 .tab:hover { background: var(--bg-hover); }
 .tab[data-selected="true"] {
+  flex: 0 0 auto; max-width: 17rem;
   color: var(--bright); border-color: color-mix(in srgb, var(--blue) 55%, var(--line));
   background: color-mix(in srgb, var(--blue) 13%, var(--bg-side));
 }
 .tab a {
-  display: flex; align-items: center; gap: 7px; padding: 0 5px 0 10px; min-height: 34px; max-width: 16rem; border-radius: 6px;
-  font-size: 12px; color: inherit; text-decoration: none; white-space: nowrap;
+  display: flex; align-items: center; gap: 7px; flex: 1 1 auto; min-width: 0; padding: 0 5px 0 10px; min-height: 34px; border-radius: 6px;
+  font-size: 12px; color: inherit; text-decoration: none; white-space: nowrap; overflow: hidden;
 }
 .tab svg, .tab strong { flex: none; }
-.tab a span { overflow: hidden; text-overflow: ellipsis; }
+.tab a span { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .tab a svg { color: color-mix(in srgb, var(--blue) 70%, var(--bright)); }
-.tab button.close { display: grid; place-items: center; width: 30px; height: 30px; margin-right: 2px; padding: 0; border: none; border-radius: 6px; background: transparent; color: inherit; }
+.tab button.close { display: grid; place-items: center; flex: none; width: 30px; height: 30px; margin-right: 2px; padding: 0; border: none; border-radius: 6px; background: transparent; color: inherit; }
 .tab button.close:hover, .tab button.close:focus-visible { background: color-mix(in srgb, var(--text) 15%, transparent); color: var(--bright); }
 .tab:active { background: var(--bg-active); }
 #destination { margin: auto; width: min(28rem, 94%); padding: 24px; background: var(--bg-side); border: 1px solid var(--line); border-radius: 12px; text-align: center; }
+#destination .actions { justify-content: center; margin-top: 12px; }
 #waiting-page { display: grid; place-items: center; padding: 24px 16px; }
 #waiting-page .waiting-item { width: min(28rem, 100%); }
 #waiting-page .approval { margin: 0; padding: 18px 20px; border-radius: 12px; }
@@ -136,9 +155,15 @@ body { --muted-base: var(--dim); --ink-accent: color-mix(in srgb, var(--blue) 58
 #stage .ws-card:has(table) { overflow-x: auto; }
 #stage .ws-tabs button { min-height: 36px; }
 #stage .ws-tabs button[aria-selected="true"] { background: color-mix(in srgb, var(--blue) 13%, var(--bg-side)); font-weight: 600; }
+@media (max-width: 1080px) {
+  .tab { min-width: 6.4rem; max-width: 12.5rem; }
+  .tab[data-selected="true"] { max-width: 14.5rem; }
+}
 @media (max-width: 800px) {
   #tabs { padding: 4px 7px; }
-  .tab a { min-height: 40px; max-width: min(14rem, 68vw); }
+  .tab { min-width: 5.8rem; max-width: min(11.5rem, 52vw); }
+  .tab[data-selected="true"] { max-width: min(14rem, 72vw); }
+  .tab a { min-height: 40px; }
   .tab button.close { height: 38px; width: 38px; }
   #items:has(#item-detail h2) #item-detail, #flows:has(#flow-detail h2) #flow-detail { order: -1; }
   #stage .ws-tabs button { min-height: 40px; }
