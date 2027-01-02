@@ -24,22 +24,25 @@ export function resetImportState (projectId = null) {
 }
 
 /** Reusable F38 GitHub issue picker + URL importer with preview, criteria list and idempotent re-import notice. */
-export function githubImportPanel (projectId, { onImported, onClose, compact = false } = {}) {
+export function githubImportPanel (projectId, { onImported, onClose, compact = false, autoFocus = false } = {}) {
   const { el } = ui
   if (!projectId) return null
   if (ghImport.projectId !== projectId) resetImportState(projectId)
 
-  const container = el('section', { class: `ws-card gh-import${compact ? ' compact' : ''}`, 'aria-label': 'Import GitHub issue' })
+  const container = el('section', { class: `ws-card gh-import${compact ? ' compact' : ''}`, role: 'region', 'aria-label': 'Import GitHub issue', tabindex: '-1' })
+  let needsAutoFocus = Boolean(autoFocus)
 
   const drawPanel = () => {
-    const repoSelect = el('select', { 'aria-label': 'GitHub repository', disabled: ghImport.loading || !ghImport.repositories.length },
+    const activeBefore = document.activeElement
+    const activeKey = activeBefore && container.contains(activeBefore) ? (activeBefore.dataset?.ghFocus || '') : ''
+    const repoSelect = el('select', { 'aria-label': 'GitHub repository', 'data-gh-focus': 'repo', disabled: ghImport.loading || !ghImport.repositories.length },
       ...(ghImport.repositories.length
         ? ghImport.repositories.map(r => el('option', { value: r.id, selected: r.id === ghImport.repositoryId || null }, `${r.name} (${r.slug})`))
         : [el('option', { value: '' }, 'No bound GitHub repository')]))
     if (ghImport.repositoryId && ghImport.repositories.some(r => r.id === ghImport.repositoryId)) repoSelect.value = ghImport.repositoryId
     repoSelect.addEventListener('change', () => { ghImport.repositoryId = repoSelect.value; loadIssues() })
 
-    const searchInput = el('input', { type: 'search', value: ghImport.query, placeholder: 'Filter open issues by # or title', 'aria-label': 'Filter GitHub issues' })
+    const searchInput = el('input', { type: 'search', value: ghImport.query, placeholder: 'Filter open issues by # or title', 'aria-label': 'Filter GitHub issues', 'data-gh-focus': 'search' })
     searchInput.addEventListener('input', () => { ghImport.query = searchInput.value })
     const searchForm = el('form', { class: 'gh-import-bar' },
       repoSelect,
@@ -47,7 +50,7 @@ export function githubImportPanel (projectId, { onImported, onClose, compact = f
       el('button', { type: 'submit', class: 'plain', disabled: ghImport.loading }, icon('refresh-cw', 13), ghImport.loading ? ' Loading…' : ' Load issues'))
     searchForm.addEventListener('submit', event => { event.preventDefault(); loadIssues() })
 
-    const urlInput = el('input', { type: 'url', name: 'url', placeholder: 'https://github.com/owner/repo/issues/123', 'aria-label': 'GitHub issue URL', required: true })
+    const urlInput = el('input', { type: 'url', name: 'url', placeholder: 'https://github.com/owner/repo/issues/123', 'aria-label': 'GitHub issue URL', 'data-gh-focus': 'url', required: true })
     const urlForm = el('form', { class: 'gh-import-url' },
       field('Or paste a GitHub issue URL from a bound repository', urlInput),
       el('div', { class: 'actions' },
@@ -106,12 +109,21 @@ export function githubImportPanel (projectId, { onImported, onClose, compact = f
       el('div', { class: 'ws-row' },
         el('h3', {}, icon('download', 14), ' Import GitHub issue'),
         el('span', { class: 'grow' }),
-        onClose && el('button', { type: 'button', class: 'ib', title: 'Close import', 'aria-label': 'Close GitHub issue import', onclick: onClose }, icon('x', 14))),
+        onClose && el('button', { type: 'button', class: 'ib', title: 'Close import', 'aria-label': 'Close GitHub issue import', 'data-gh-focus': 'close', onclick: onClose }, icon('x', 14))),
       ...[ghImport.error && el('p', { class: 'error', role: 'alert' }, ghImport.error),
         ghImport.lastMessage && el('p', { class: 'note', role: 'status' }, ghImport.lastMessage)].filter(Boolean),
       searchForm,
       urlForm,
       ...[previewCard, issueList].filter(Boolean))
+
+    // Restore focus across async panel refreshes (e.g. when loadIssues finishes) and move focus into the panel on open.
+    if (activeKey) {
+      container.querySelector(`[data-gh-focus="${CSS.escape(activeKey)}"]`)?.focus({ preventScroll: true })
+    } else if (needsAutoFocus && container.isConnected) {
+      needsAutoFocus = false
+      const target = container.querySelector('[data-gh-focus="search"], [data-gh-focus="url"], select:not([disabled]), button')
+      target?.focus({ preventScroll: true })
+    }
   }
 
   const loadIssues = async () => {

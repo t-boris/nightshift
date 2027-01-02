@@ -164,6 +164,7 @@ input, select, textarea { display: block; width: 100%; margin-top: 3px; padding:
 input[type="range"] { padding: 0; border: 0; background: transparent; accent-color: var(--accent); }
 input[type="checkbox"], input[type="radio"] { display: inline-block; width: auto; margin: 0 6px 0 0; accent-color: var(--accent); vertical-align: middle; }
 input:focus, select:focus, textarea:focus { border-color: var(--blue); outline: none; }
+input:focus-visible, select:focus-visible, textarea:focus-visible { border-color: var(--blue); outline: 2px solid var(--blue); outline-offset: 1px; }
 ::placeholder { color: var(--dim); }
 button { padding: 4px 11px; border: 1px solid var(--badge); border-radius: 5px; background: var(--badge); color: var(--on-accent); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
 button:hover { filter: brightness(1.1); }

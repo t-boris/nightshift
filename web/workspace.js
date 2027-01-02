@@ -45,7 +45,7 @@ const DAY = 86400000
 // What is open: the Start menu, the form that starts a manager, the add forms, workbench state.
 const state = {
   start: false, manager: false, adding: false, addDevice: null, preparation: null, deleting: null, section: 'general',
-  importing: false, readinessLog: false, rechecking: false, selectedDeviceId: '', selectedRowId: '',
+  importing: false, importReturnFocus: '', readinessLog: false, rechecking: false, selectedDeviceId: '', selectedRowId: '',
   checkedItemIds: [],
   detailTab: 'details', narrowDetail: false, rowMenu: null, tableScrollTop: 0, actionError: '', actionNotice: ''
 }
@@ -77,8 +77,26 @@ export function setup (helpers) {
     if (state.start) { event.preventDefault(); state.start = false; render(); return }
     if (state.rowMenu) { event.preventDefault(); state.rowMenu = null; render(); return }
     if (state.narrowDetail) { event.preventDefault(); returnToRowList(); return }
-    if (state.importing) { event.preventDefault(); state.importing = false; render() }
+    if (state.importing) { event.preventDefault(); setImporting(false) }
   })
+}
+
+function setImporting (open, triggerFocus = '') {
+  if (open) {
+    state.importReturnFocus = triggerFocus || document.activeElement?.dataset?.focus || ''
+    state.importing = true
+    render().then(() => {
+      const target = document.querySelector('.gh-import [data-gh-focus="search"], .gh-import [data-gh-focus="url"], .gh-import select:not([disabled]), .gh-import button')
+      target?.focus({ preventScroll: true })
+    })
+  } else {
+    const back = state.importReturnFocus
+    state.importReturnFocus = ''
+    state.importing = false
+    render().then(() => {
+      if (back) document.querySelector(`[data-focus="${CSS.escape(back)}"]`)?.focus({ preventScroll: true })
+    })
+  }
 }
 
 function returnToRowList () {
@@ -106,7 +124,7 @@ export function reset () {
   deployments.reset()
   Object.assign(state, {
     start: false, manager: false, adding: false, addDevice: null, preparation: null, deleting: null, section: 'general',
-    importing: false, readinessLog: false, rechecking: false, selectedDeviceId: '', selectedRowId: '',
+    importing: false, importReturnFocus: '', readinessLog: false, rechecking: false, selectedDeviceId: '', selectedRowId: '',
     checkedItemIds: [],
     detailTab: 'details', narrowDetail: false, rowMenu: null, tableScrollTop: 0, actionError: '', actionNotice: ''
   })
@@ -183,7 +201,7 @@ function topBar (project, title, summary, { start = true, overviewActions = fals
   return el('div', { class: 'ws-top' },
     el('h1', {}, el('span', { class: 'crumb' }, `${project.name} /`), ` ${title}`), el('span', { class: 'grow' }),
     overviewActions && el('div', { class: 'ws-cmd-bar', role: 'toolbar', 'aria-label': 'Workbench commands' },
-      cmdIcon('download', 'Import GitHub issue', () => { state.importing = !state.importing; render() }, { active: state.importing, focusKey: 'wb-cmd-import' }),
+      cmdIcon('download', 'Import GitHub issue', () => setImporting(!state.importing, 'wb-cmd-import'), { active: state.importing, focusKey: 'wb-cmd-import' }),
       cmdIcon('workflow', 'Open Copilot Cockpit queue', () => ui.setFacet('cockpit'), { focusKey: 'wb-cmd-cockpit' }),
       cmdIcon('compass', 'Open Code X-Ray', () => ui.setFacet('xray'), { focusKey: 'wb-cmd-xray' }),
       cmdIcon('shield', 'Open End-to-End QA', () => ui.setFacet('qa'), { focusKey: 'wb-cmd-qa' }),
@@ -201,7 +219,7 @@ function topBar (project, title, summary, { start = true, overviewActions = fals
         summary.manager
           ? startItem('bot', 'Project manager', `${projects.managerState(summary.manager)} — open it`, () => ui.setFacet('agents'))
           : startItem('bot', 'Project manager…', "answers the questions of this project's agents", () => { state.manager = true; ui.setFacet('overview') }),
-        startItem('download', 'Import GitHub issue…', 'pick an open issue or paste its URL', () => { state.importing = true; ui.setFacet('overview') }),
+        startItem('download', 'Import GitHub issue…', 'pick an open issue or paste its URL', () => { state.importing = true; state.importReturnFocus = 'wb-cmd-import'; ui.setFacet('overview') }),
         startItem('play', 'New task…', 'on a repository of this project', () => { ui.setFacet('tasks'); setTimeout(() => $('instruction')?.focus(), 500) }),
         startItem('calendar-days', 'Call…', 'plan, record or write down a call or a note', () => ui.setFacet('discovery')),
         el('hr'),
@@ -503,8 +521,7 @@ function readinessStrip (project, workbench) {
         await scope.open(ui.api, project.id, { force: true })
       })
     }
-    state.importing = true
-    render()
+    setImporting(true, 'wb-next-action')
   }
 
   const repoText = r.repositories.length
@@ -561,7 +578,7 @@ function readinessStrip (project, workbench) {
         el('span', { class: `hint${device && !device.online ? ' error' : ''}` }, agentSummary)),
       el('div', { class: 'ws-readiness-cta' },
         el('div', { class: 'ws-row wrap' },
-          el('button', { type: 'button', onclick: runNext }, next.label),
+          el('button', { type: 'button', 'data-focus': 'wb-next-action', onclick: runNext }, next.label),
           el('button', {
             type: 'button', class: `ib${state.rechecking ? ' busy' : ''}`, title: 'Recheck readiness', 'aria-label': 'Recheck readiness',
             onclick: () => recheckProject(project.id)
@@ -823,7 +840,7 @@ function workbenchSection (project, workbench) {
         ? el('div', { class: 'wb-empty' },
           el('p', { class: 'hint' }, 'No work items or tasks in this project yet.'),
           el('div', { class: 'actions' },
-            el('button', { type: 'button', onclick: () => { state.importing = true; render() } }, icon('download', 13), ' Import GitHub issue'),
+            el('button', { type: 'button', 'data-focus': 'wb-empty-import', onclick: () => setImporting(true, 'wb-empty-import') }, icon('download', 13), ' Import GitHub issue'),
             el('button', { type: 'button', class: 'plain', onclick: () => ui.setFacet('tasks') }, icon('play', 13), ' New task')))
         : el('div', { class: 'ws-table-wrap', role: 'region', 'aria-label': 'Project queue', tabindex: '0' },
           el('table', { class: 'wb-table' },
@@ -920,8 +937,8 @@ function workbenchSection (project, workbench) {
           }
         }, icon('workflow', 13), state.checkedItemIds.length ? ` Launch ${state.checkedItemIds.length} in Cockpit` : ' Pilot queue'),
         el('button', {
-          type: 'button', class: 'plain',
-          onclick: () => { state.importing = !state.importing; render() }
+          type: 'button', class: 'plain', 'data-focus': 'wb-btn-import',
+          onclick: () => setImporting(!state.importing, 'wb-btn-import')
         }, icon('download', 13), ' Import issue'),
         el('button', {
           type: 'button', class: 'plain',
@@ -938,9 +955,11 @@ function overviewPage (project, summary, overview, { sharedTasks, workbench }) {
     readinessStrip(project, workbench),
     state.importing && work.githubImportPanel(project.id, {
       compact: true,
-      onClose: () => { state.importing = false; render() },
+      autoFocus: true,
+      onClose: () => setImporting(false),
       onImported: async res => {
         state.importing = false
+        state.importReturnFocus = ''
         await scope.open(ui.api, project.id, { force: true })
         state.selectedRowId = `item-${res.id}`
         state.detailTab = 'details'
