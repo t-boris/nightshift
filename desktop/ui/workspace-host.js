@@ -3,6 +3,7 @@
 // backed by a separate browser-approved user session (`desktop-session.json`) and never by device pairing.
 import * as nav from './shared/navigation.js'
 import * as workspace from './shared/workspace.js'
+import { pageHead, sectionOf } from './shared/layout.js'
 import * as projects from './shared/projects.js'
 import * as work from './shared/work.js'
 import * as flow from './shared/flow.js'
@@ -249,11 +250,9 @@ function renderProjectTasks (taskDetail) {
   }
   const list = overview?.tasks ?? []
   container.replaceChildren(
+    pageHead({ el }, { ...sectionOf('tasks'), actions: [
+      el('button', { type: 'button', class: 'plain', onclick: () => setFacet('cockpit') }, icon('play', 13), ' Open Cockpit')] }),
     el('section', { class: 'ws-card' },
-      el('div', { class: 'ws-row wrap' },
-        el('h3', {}, `Project tasks (${list.length})`),
-        el('span', { class: 'grow' }),
-        el('button', { type: 'button', class: 'plain', onclick: () => setFacet('cockpit') }, icon('workflow', 13), ' Open Cockpit')),
       list.length
         ? el('ul', { class: 'ws-list' }, list.slice(0, 50).map(t => el('li', {},
             el('div', { class: 'g' },
@@ -277,7 +276,7 @@ function showWorkspaceScreen () {
 
 function renderTopBar (page) {
   const current = overview?.projects?.find(p => p.id === page.project)
-  const facetTitle = workspace.FACETS.find(([id]) => id === page.facet)?.[2]
+  const facetTitle = sectionOf(page.facet)?.title
   const crumbs = ['Projects']
   if (current) crumbs.push(current.name)
   if (current && page.facet && page.facet !== 'overview') crumbs.push(facetTitle || page.facet)
@@ -285,7 +284,6 @@ function renderTopBar (page) {
   $('ws-account').textContent = authState?.account
     ? `${authState.account.name || authState.account.email || 'Signed in'}`
     : 'Signed in'
-  $('ws-all-projects').hidden = !current
   if (current?.color) document.documentElement.style.setProperty('--project', current.color)
   else document.documentElement.style.removeProperty('--project')
 }
@@ -449,6 +447,8 @@ const helpers = {
   facet: () => facet,
   chooseProject,
   setFacet,
+  // A task is written on the site; this window shows the tasks of the project and its Cockpit.
+  newTask: () => setFacet('tasks'),
   openObject,
   navigate,
   forget: () => {},
@@ -500,7 +500,6 @@ export function mountWorkspaceHost () {
     }
   })
 
-  $('ws-all-projects')?.addEventListener('click', () => { autoOpenedSingleProject = true; chooseProject('') })
   $('ws-refresh')?.addEventListener('click', () => refreshWorkspace({ fresh: true }))
   $('ws-open-browser')?.addEventListener('click', () => {
     if (authState?.site) {
@@ -528,6 +527,8 @@ export function mountWorkspaceHost () {
     const href = link.getAttribute('href') || ''
     if (href.startsWith('#/')) {
       event.preventDefault()
+      // Asking for the list of projects shows it, even when there is only one.
+      if (href === '#/projects') autoOpenedSingleProject = true
       navigate(href)
     } else if (href.startsWith('http://') || href.startsWith('https://')) {
       event.preventDefault()

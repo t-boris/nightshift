@@ -1,5 +1,6 @@
 // Work items with their evidence (F35, F52, F62, F63), GitHub issue import (F38), review and merge (F60, F61, F92) and usage (F27).
 import { icon } from './icons.js'
+import { PLACES, listHead } from './layout.js'
 import { agentInherited, workerAgents, workerFields } from './worker-settings.js'
 import { usageDashboard } from './usage.js'
 import * as xray from './xray.js'
@@ -306,11 +307,11 @@ function itemView (item) {
       item.project_id && ['ready', 'implementing'].includes(item.state) && el('button', {
         type: 'button', class: 'plain',
         onclick: () => { cockpit.preselectWorkItems([item.id]); ui.chooseProject(item.project_id, 'cockpit') }
-      }, icon('workflow', 12), ' Cockpit'),
+      }, icon('play', 12), ' Cockpit'),
       item.project_id && el('button', {
         type: 'button', class: 'plain',
         onclick: () => ui.chooseProject(item.project_id, 'qa')
-      }, icon('shield', 12), ' E2E QA')),
+      }, icon('circle-check', 12), ' E2E QA')),
     Object.entries(item.next).filter(([, m]) => m.length).map(([state, missing]) =>
       el('small', { class: 'block' }, `${NEXT[state]} needs: ${missing.join('; ')}`)),
     el('h3', {}, 'Acceptance criteria'),
@@ -391,40 +392,59 @@ function itemView (item) {
   ].flat().filter(Boolean)
 }
 
+/** What is being added beside the list of work items: 'new', 'import' or nothing. */
+let adding = null
+
+function newItemForm (repositories) {
+  const { el } = ui
+  return el('section', { class: 'ws-card' }, el('h2', {}, 'New work item'),
+    form('new-item', 'Create', [
+      field('Repository', el('select', { name: 'repositoryId', required: true }, repositories.map(r =>
+        el('option', { value: r.id }, r.git_address ? r.git_address.replace(/^https:\/\//, '').replace(/\.git$/, '') : r.name)))),
+      field('Kind', el('select', { name: 'kind' }, el('option', {}, 'feature'), el('option', {}, 'bug'))),
+      field('Title', el('input', { name: 'title', required: true, maxlength: 200 })),
+      field('Description', el('textarea', { name: 'description', rows: 3, maxlength: 20000 })),
+      field('First acceptance criterion', el('input', { name: 'criterion', maxlength: 2000 })),
+      field('Its check command (optional)', el('input', { name: 'checkCommand', maxlength: 2000 }))
+    ], async ({ criterion, checkCommand, ...values }) => {
+      const criteria = criterion ? [{ body: criterion, checkCommand }] : []
+      ui.openObject('item', (await post('/api/items', { ...values, criteria })).id)
+    }))
+}
+
 export async function renderItems (item) {
+  if (item) adding = null
   const selectedItem = item?.id
   const { el, api, draw } = ui
   const overview = ui.overview()
   const address = overview.project ? `/api/items?project=${encodeURIComponent(overview.project)}` : '/api/items'
   const items = overview.within((await api(address)).items)
   const repositories = overview.projectRepositories.filter(r => r.clones.length)
-  draw('item-list', [items, selectedItem, repositories.map(r => r.id)], () => {
+  const add = (kind, name, text, label) => el('button', {
+    type: 'button', class: kind === 'new' ? '' : 'plain', title: label, 'aria-label': label, 'aria-pressed': String(adding === kind), 'data-focus': `item-${kind}`,
+    onclick: () => {
+      adding = adding === kind ? null : kind
+      if (selectedItem) ui.openObject('item', null)
+      else ui.refresh()
+    }
+  }, icon(name, 14), ` ${text}`)
+  draw('item-list', [items, selectedItem, overview.project, adding], () => {
     $('item-list').replaceChildren(
-      el('h2', {}, 'Work items'),
-      el('p', { class: 'hint' }, 'A work item is something to build or fix, with what must be true when it is done. A workflow takes it through its steps; each agent step is a task.'),
+      listHead(ui, { ...PLACES.items, actions: [
+        add('new', 'plus', 'New item', 'New work item'),
+        overview.project ? add('import', 'download', 'Import', 'Import GitHub issue') : null] }),
       el('ul', { class: 'item-list' }, items.map(i => el('li', { class: i.id === selectedItem ? 'selected' : '' },
         el('button', { class: 'plain', onclick: () => ui.openObject('item', i.id) },
           `${i.github_issue ? `#${i.github_issue.number} · ` : ''}${i.kind} ${i.number}: ${i.title}`),
-        el('span', { class: 'badge' }, i.state)))),
-      ...[overview.project && githubImportPanel(overview.project, { onImported: res => ui.openObject('item', res.id) })].filter(Boolean),
-      el('h3', {}, 'New item'),
-      form('new-item', 'Create', [
-        field('Repository', el('select', { name: 'repositoryId', required: true }, repositories.map(r =>
-          el('option', { value: r.id }, r.git_address ? r.git_address.replace(/^https:\/\//, '').replace(/\.git$/, '') : r.name)))),
-        field('Kind', el('select', { name: 'kind' }, el('option', {}, 'feature'), el('option', {}, 'bug'))),
-        field('Title', el('input', { name: 'title', required: true, maxlength: 200 })),
-        field('Description', el('textarea', { name: 'description', rows: 3, maxlength: 20000 })),
-        field('First acceptance criterion', el('input', { name: 'criterion', maxlength: 2000 })),
-        field('Its check command (optional)', el('input', { name: 'checkCommand', maxlength: 2000 }))
-      ], async ({ criterion, checkCommand, ...values }) => {
-        const criteria = criterion ? [{ body: criterion, checkCommand }] : []
-        ui.openObject('item', (await post('/api/items', { ...values, criteria })).id)
-      }))
+        el('span', { class: 'badge' }, i.state)))))
   })
   const identity = item?.project_repository_id ?? item?.repository_id
   const projectDefaults = item && overview.projects.find(p => p.id === item.project_id)?.settings?.worker
-  draw('item-detail', [item, projectDefaults, item && ui.agentChoices(identity), item && ui.routingChoices(identity).map(o => o.textContent)], () => {
-    $('item-detail').replaceChildren(...(item ? itemView(item) : [el('p', { class: 'hint' }, 'Select a work item.')]))
+  draw('item-detail', [item, projectDefaults, item && ui.agentChoices(identity), item && ui.routingChoices(identity).map(o => o.textContent), !item && [adding, overview.project, repositories.map(r => r.id)]], () => {
+    $('item-detail').replaceChildren(...(item ? itemView(item) : [
+      adding === 'new' ? newItemForm(repositories)
+        : adding === 'import' && overview.project ? githubImportPanel(overview.project, { onImported: res => ui.openObject('item', res.id) })
+          : el('p', { class: 'hint empty' }, items.length ? 'Select a work item, or add one.' : 'No work item yet. Add one, or import a GitHub issue inside a project.')]))
   })
 }
 

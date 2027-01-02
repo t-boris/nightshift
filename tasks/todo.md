@@ -1703,3 +1703,41 @@ PR #90 merged at `47598db`. MarkView records the Stage 2 membership card as Done
 - Production reported `3eb14ae` and ready. Cockpit remains paused at step 25 of 43 and its production confirmation is false. Production promotion and the installed Mac executor update remain pending.
 - F79 requires an authenticated Linux agent turn and a native reboot. F83 requires an observed authenticated provider limit. The local protocol fixtures and container restart did not exercise those checks.
 - Logs are under `~/nightshift-p2-stage1/evidence/release-264e7d3/`.
+
+# One layout system for the site (2027-01-01)
+
+Owner's words: "make a refactoring of UI layout for the app... Too confusing now, no system". Routes, API and libraries do not change.
+
+What was confusing (read from every screen of a seeded stand at 1440 px):
+
+- 7 unlabelled icons at the top, 14 in one unlabelled list in a project; Cockpit and Workflows had the same icon.
+- The header of Overview repeated 8 entries of the left list. "Import GitHub issue" had four buttons on one screen; the project's name was written up to five times.
+- Money in four places with four names (Usage, Limits and costs, AI Usage, Settings / Costs).
+- Every screen had its own width, title and spacing. Create forms permanently filled the lists of Tasks, Work items and Workflows.
+
+Rules of the new layout (`web/layout.js` holds the one list of places):
+
+1. One door to a place. The top bar holds account-wide places, the left list holds the sections of the open project.
+2. The name in the navigation is the title of the page and the breadcrumb.
+3. Every page starts with the same head: title, one line on what it is for, its actions on the right.
+4. One page width. A screen with a list keeps its "New" button in the head of the list; the form opens when asked for.
+5. Overview summarises and leads to the sections; it does not repeat them.
+
+Steps:
+
+- [x] `web/layout.js`: places, groups of sections, `pageHead`; used by the site and the Mac window
+- [x] Top bar with names, account menu, AI usage and Limits and costs behind one entry with tabs
+- [x] Left list in groups with names, section menu on phones
+- [x] Overview without repeated navigation, figures that lead to their section
+- [x] Tasks, Work items, Workflows: create form on request
+- [x] One width and one head on every page
+- [x] Tests, screenshots at 1440, 1024 and 390 px, the Mac window
+
+Review:
+
+- One list of places (`web/layout.js`) feeds the left list, the breadcrumbs, page titles and the Mac window. `test/layout.test.mjs` opens every section and every account page and compares the title with that list.
+- Overview lost its row of 11 icons, the second list of tasks and the second list of repositories. Team tasks moved to Agents. Its five figures are links now.
+- Names are shown in the left list from 1100 px up; the owner's earlier choice (icons by default) stays one click away and is remembered. Fourteen icons without names were the main source of confusion.
+- The Mac window had two ways back to the projects and put the opened work item under the list; both are corrected.
+- Not changed: routes, API, data, the insides of X-Ray, Cockpit, E2E QA, Files and Deployments beyond their first heading.
+- Seen and left alone: pale yellow "needs you" text in Classic Light; the queue as cards beside the details at 1024 px.

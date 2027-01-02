@@ -1,5 +1,6 @@
 // Limits (F29), rates (F28) and subscriptions (F30).
 import { field, form, dollars } from './work.js'
+import { PLACES, moneyTabs, pageHead } from './layout.js'
 
 const $ = id => document.getElementById(id)
 let ui = null
@@ -207,6 +208,6 @@ export async function renderSpending () {
   const [{ budgets }, rates, statement] = await Promise.all(
     [api('/api/budgets'), api('/api/rates'), api(`/api/statement?period=${month}`)])
   draw('spending', [budgets, rates, statement, proposal, ui.overview().repositories.map(r => r.id)], () => {
-    $('spending').replaceChildren(budgetsView(budgets), ratesView(rates), subscriptionsView(statement), costsView(statement))
+    $('spending').replaceChildren(pageHead(ui, { ...PLACES.spending, tabs: moneyTabs(ui, 'spending') }), budgetsView(budgets), ratesView(rates), subscriptionsView(statement), costsView(statement))
   })
 }

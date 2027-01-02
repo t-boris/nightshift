@@ -4,6 +4,7 @@
 import { field, form, starterLabel } from './work.js'
 import * as calendar from './calendar.js'
 import { icon } from './icons.js'
+import { PLACES, pageHead, sectionOf } from './layout.js'
 import { swatch } from './projects.js'
 
 let ui
@@ -352,7 +353,7 @@ function callsPage (project, spaces, proposals, total, now) {
   const decide = (line, status) => act(() => send(`/api/candidates/${line.id}`, { status }, 'PATCH'))
   const panelNode = panelOf(project.id)
   return [
-    el('div', { class: 'ws-top' }, el('h1', {}, el('span', { class: 'crumb' }, `${project.name} /`), ' Calls'), el('span', { class: 'grow' }), ...actionsOf()),
+    pageHead(ui, { ...sectionOf('discovery'), actions: actionsOf() }),
     panelNode && el('div', { class: 'ws-panel' }, panelNode),
     el('div', { class: 'ws-card cal-card' }, calendarOf(spaces, now)),
     el('div', { class: 'ws-cols' },
@@ -393,7 +394,7 @@ function discoveryPage (ideas, now) {
     return row
   }
   return [
-    el('div', { class: 'ws-top' }, icon('lightbulb', 17), el('h1', {}, 'Discovery', el('span', { class: 'crumb' }, '  before there is a project'))),
+    pageHead(ui, PLACES.discovery),
     chosenDay && el('p', { class: 'hint' }, `Only ${dayName(chosenDay)}. `,
       el('button', { type: 'button', class: 'plain', onclick: () => { chosenDay = null; ui.refresh() } }, 'Show every day')),
     el('div', { class: 'cal-split' },
@@ -578,10 +579,10 @@ function callPage (space, now) {
     transcribing: space.recordings.filter(r => ['queued', 'transcribing'].includes(r.state)).length }, now)
   const fresh = !space.recordings.length && !space.sources.length
   return [
-    el('div', { class: 'ws-top' },
-      el('button', { type: 'button', class: 'plain', onclick: () => openCall(null) },
-        icon('chevron-left', 14), ui.overview().project ? ' Calls' : ' Discovery'),
-      el('h1', {}, space.title), el('span', { class: `ws-chip ${kind}`.trim() }, text), el('span', { class: 'grow' }), moveControls(space), removeButton(space, { label: true })),
+    pageHead(ui, {
+      title: space.title, badge: el('span', { class: `ws-chip ${kind}`.trim() }, text),
+      actions: [moveControls(space), removeButton(space, { label: true })]
+    }),
     el('div', { class: 'ws-card' },
       el('p', { class: 'hint' }, [venueName(space.venue), whenOf({ ...space, heard: space.recordings.filter(r => !['failed', 'expired'].includes(r.state)).length }), owner ? `in ${owner.name}` : 'no project']
         .filter(Boolean).join(' · ') + `. Private. A recording stays on the computer that made it and is removed once transcribed, at the latest after ${space.retention_hours} hours. Deleting the call erases what was said in it here and on the computer; a work item made from it keeps the line it was made from, without the quotation.`),

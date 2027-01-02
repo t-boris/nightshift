@@ -106,7 +106,7 @@ export function renderPage (project, rerender) {
 
   const envCard = el('section', { class: 'ws-card', 'aria-label': 'Environments and revision verification' },
     el('div', { class: 'ws-row wrap' },
-      el('h2', {}, icon('activity', 15), ' Environments & Revision Verification (F110)'),
+      el('h2', {}, 'Environments'),
       el('span', { class: 'grow' }),
       el('label', { class: 'check' }, logsCb, ' Attach redacted probe logs')),
     state.error && el('p', { class: 'error', role: 'alert' }, state.error),

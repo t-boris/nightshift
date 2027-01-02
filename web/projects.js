@@ -1,6 +1,7 @@
 // Projects: what the owner has of each, drawn as cards when no project is chosen. The pieces that the workspace of a
 // chosen project shares with the cards (what a project is doing, the add forms) live here too.
 import { icon } from './icons.js'
+import { PLACES, pageHead } from './layout.js'
 import * as work from './work.js'
 
 let ui
@@ -133,15 +134,14 @@ export async function renderProjects () {
   draw('ws-cards', [cards, requests, everything.filter(r => !r.project_id).map(r => r.id), adding, devices.map(d => [d.id, d.name])], () => {
     const unassigned = everything.filter(r => !r.project_id)
     $('projects').replaceChildren(...[
-      el('div', { class: 'ws-top' }, el('h1', {}, 'Projects'), el('span', { class: 'grow' }),
-        el('button', { class: 'plain', onclick: () => { adding = !adding; ui.refresh() } }, icon('plus', 14), ' Add project')),
+      pageHead(ui, { ...PLACES.projects, actions: [
+        el('button', { type: 'button', onclick: () => { adding = !adding; ui.refresh() } }, icon('plus', 14), ' Add project')] }),
       adding && el('section', { class: 'ws-panel' }, el('b', {}, 'Add a project'),
         el('p', { class: 'hint' }, 'A project holds the repositories that belong together, and the computers, agents and costs that go with them.'),
         addProjectForm(id => { adding = false; ui.chooseProject(id, 'overview') })),
-      el('div', { class: 'ws-grid' }, ...projects.map(p => projectCard(p, overview)),
-        el('button', { class: 'ws-project-card add', onclick: () => { adding = true; ui.refresh() } },
-          icon('plus', 22), el('span', {}, 'Add project'))),
-      el('p', { class: 'hint' }, 'Open a project to work inside it: its repositories, computers, agents, tasks, work items, workflows, calls and costs.'),
+      projects.length
+        ? el('div', { class: 'ws-grid' }, projects.map(p => projectCard(p, overview)))
+        : !adding && el('p', { class: 'hint' }, 'No project yet. Add one to keep repositories, computers, agents and costs together.'),
       unassigned.length
         ? el('section', {}, el('h2', {}, 'Repositories without a project'),
           el('ul', { class: 'item-list' }, unassigned.map(r => repositoryRow(r, projects))))

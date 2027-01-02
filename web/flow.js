@@ -1,6 +1,7 @@
 // Workflows and their runs (F53).
 import { rolePicker } from './roles.js'
 import { icon } from './icons.js'
+import { PLACES, listHead, sectionOf } from './layout.js'
 import { agentInherited, launchDetails, multiWorkerFields, summarizeStepSettings, workerAgents, workerFields } from './worker-settings.js'
 import { field, form, dollars } from './work.js'
 
@@ -503,6 +504,9 @@ function importer (projectId) {
     preview)
 }
 
+/** Whether the form of a new workflow is open over the list. */
+let adding = false
+
 export async function renderFlows ({ kind, id, detail }) {
   const selected = { [kind]: id }
   const { el, api, draw } = ui
@@ -520,7 +524,7 @@ export async function renderFlows ({ kind, id, detail }) {
     : runs.filter(r => !overview.everything.find(x => x.id === r.repository_id)?.project_id)
   const defaultId = overview.projects.find(p => p.id === overview.project)?.default_workflow_id
   const stateOf = w => w.unpublished ? 'unpublished' : w.version ? `v${w.version}` : 'draft'
-  draw('flow-list', [workflows, library, shown, selected, inProject, defaultId, pendingImport], () => {
+  draw('flow-list', [workflows, library, shown, selected, inProject, defaultId, pendingImport, adding], () => {
     const row = (kind, id, text, badge) => el('li', { class: selected[kind] === id ? 'selected' : '' },
       el('button', { class: 'plain', onclick: () => ui.openObject(kind, id) }, text),
       badge && el('span', { class: 'badge' }, badge))
@@ -534,23 +538,30 @@ export async function renderFlows ({ kind, id, detail }) {
       editing = null
     }))
     $('flow-list').replaceChildren(...[
+      listHead(ui, { ...(inProject ? sectionOf('flows') : PLACES.flows), actions: [!inProject && el('button', {
+        type: 'button', 'aria-pressed': String(adding), 'data-focus': 'new-workflow', onclick: () => {
+          adding = !adding
+          ui.refresh()
+        }
+      }, icon('plus', 14), ' New')] }),
+      adding && !inProject && form('new-workflow', 'Create', [
+        field('Name', el('input', { name: 'name', required: true, maxlength: 100 })),
+        field('Start from', el('select', { name: 'from' }, el('option', { value: 'example' }, 'plan, implement, test, review, two approvals'), el('option', { value: 'empty' }, 'empty')))
+      ], async ({ name, from }) => {
+        const { id } = await send('/api/workflows', { name, definition: from === 'example' ? EXAMPLE : { steps: [] } })
+        adding = false
+        ui.openObject('workflow', id)
+      }),
       (inProject || shown.length > 0) && el('h2', {}, inProject ? 'Runs' : 'Runs outside projects'),
       (inProject || shown.length > 0) && el('ul', { class: 'item-list' }, shown.map(r => row('run', r.id, `${r.number}: ${r.item}`, r.awaits_owner ? 'needs you' : r.status))),
       inProject && !shown.length && el('p', { class: 'hint' }, 'No run in this project yet.'),
-      el('h2', {}, inProject ? 'Workflows of the project' : 'Workflows'),
+      (inProject || shown.length > 0) && el('h2', {}, inProject ? 'Workflows of the project' : 'Workflows'),
       el('ul', { class: 'item-list' }, workflows.map(w => row('workflow', w.id, w.name, w.id === defaultId ? `Default · ${stateOf(w)}` : stateOf(w)))),
       !workflows.length && el('p', { class: 'hint' }, inProject
         ? 'No workflow in this project yet. Add one from the library below, or import a file.'
         : 'No workflow yet.'),
       fromLibrary,
       inProject && !library.length && el('p', { class: 'hint' }, 'The library is empty. Templates are made under Workflows at the top of the site.'),
-      !inProject && form('new-workflow', 'Create', [
-        field('Name', el('input', { name: 'name', required: true, maxlength: 100 })),
-        field('Start from', el('select', { name: 'from' }, el('option', { value: 'example' }, 'plan, implement, test, review, two approvals'), el('option', { value: 'empty' }, 'empty')))
-      ], async ({ name, from }) => {
-        const { id } = await send('/api/workflows', { name, definition: from === 'example' ? EXAMPLE : { steps: [] } })
-        ui.openObject('workflow', id)
-      }),
       importer(inProject ? overview.project : null)].filter(Boolean))
   })
   draw('flow-detail', [detail, editMode, editing, armed.id, pendingExport, inProject, overview.projects.map(p => p.id), selected.workflow && items.map(i => [i.id, i.state])], () => {

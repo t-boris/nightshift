@@ -929,7 +929,7 @@ test('7. Real Web UI AND Mac Tauri Embedded Workspace: every Wave 1 surface open
   try {
     // Part A: Real Website (`web/app.js`)
     const webWin = await browser.openWindow({ url: `/#/projects/${projectId}/overview`, cookie: alice })
-    await webWin.waitFor(`return !document.getElementById('stage').hidden && document.getElementById('projects').textContent.includes('Overview') && document.getElementById('project-context').textContent.includes('Wave 1 Pilot Project')`, 'web project overview')
+    await webWin.waitFor(`return !document.getElementById('stage').hidden && document.getElementById('projects').textContent.includes('Overview') && document.querySelectorAll('#breadcrumbs li')[1]?.textContent.includes('Wave 1 Pilot Project')`, 'web project overview')
 
     for (const [facet, expectedText] of surfaces) {
       await webWin.eval(`location.hash = '#/projects/${projectId}/${facet}'`)
@@ -950,9 +950,11 @@ test('7. Real Web UI AND Mac Tauri Embedded Workspace: every Wave 1 surface open
       }
       assert.deepEqual(await webWin.eval(STRAY_TEXT), [], `web surface ${facet} draws a stray null, undefined or false`)
     }
-    // The work item list holds the F38 GitHub import card: nothing is previewed and no issue is loaded yet.
+    // Work items opens the F38 GitHub import card on request: nothing is previewed and no issue is loaded yet.
     await webWin.eval(`location.hash = '#/projects/${projectId}/items'`)
-    await webWin.waitFor(`return !document.getElementById('items').hidden && document.getElementById('items').textContent.includes('Import GitHub issue')`, 'web work items with the GitHub import card')
+    await webWin.waitFor(`return !document.getElementById('items').hidden && !!document.querySelector('[data-focus="item-import"]')`, 'web work items')
+    await webWin.eval(`document.querySelector('[data-focus="item-import"]').click()`)
+    await webWin.waitFor(`return !!document.querySelector('#item-detail .gh-import')`, 'web work items with the GitHub import card')
     assert.deepEqual(await webWin.eval(STRAY_TEXT), [], 'the GitHub import card draws a stray null, undefined or false')
     const webErrors = await webWin.eval(`return __harness.errors`)
     assert.deepEqual(webErrors, [], `unexpected web console errors: ${webErrors}`)

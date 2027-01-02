@@ -372,7 +372,7 @@ test('F92 + Mac CLI + Workbench UI: verifies PR/branch/SHA, red CI, 4 identities
       const readinessText = document.querySelector('.ws-readiness')?.textContent || ''
       const headers = [...document.querySelectorAll('.wb-table thead th')].map(th => th.textContent.trim())
       const rows = [...document.querySelectorAll('.wb-table tbody tr')].map(tr => tr.textContent)
-      const iconBtns = [...document.querySelectorAll('.ws-cmd-bar .ib, .wb-row-actions .ib')]
+      const iconBtns = [...document.querySelectorAll('.ws-readiness .ib, .wb-row-actions .ib')]
       const missingA11y = iconBtns.filter(b => !b.getAttribute('aria-label') || !b.getAttribute('title')).length
       return { readinessText, headers, rowCount: rows.length, hasRedCi: rows.some(r => r.includes('Red CI')), hasManual: rows.some(r => r.includes('Existing manual work item')), missingA11y }
     `)
@@ -383,7 +383,7 @@ test('F92 + Mac CLI + Workbench UI: verifies PR/branch/SHA, red CI, 4 identities
     assert.equal(uiCheck.missingA11y, 0, 'Every workbench icon button has both aria-label and title')
 
     // Open readiness log panel
-    await win.eval(`document.querySelector('[data-focus="wb-cmd-log"]').click()`)
+    await win.eval(`document.querySelector('[data-focus="wb-log"]').click()`)
     await win.waitFor(`return !!document.querySelector('.ws-readiness-log')`, 'readiness log opened')
 
     // Select the #21 row and verify distinct identities + full title + inline Log tab
@@ -406,7 +406,9 @@ test('F92 + Mac CLI + Workbench UI: verifies PR/branch/SHA, red CI, 4 identities
     await win.waitFor(`return !document.querySelector('.ws-workbench')?.classList.contains('narrow-detail') && document.activeElement?.dataset?.rowId === arg`, 'focus returned to selected row', 10000, rowId)
 
     // F38 inline import error display for foreign repository URL
-    await win.eval(`document.querySelector('[data-focus="wb-cmd-import"]').click()`)
+    await win.eval(`document.querySelector('[data-focus="ws-start"]').click()`)
+    await win.waitFor(`return !!document.querySelector('.ws-start-menu')`, 'Start menu opened')
+    await win.eval(`[...document.querySelectorAll('.ws-start-menu button')].find(b => b.textContent.includes('Import GitHub issue')).click()`)
     await win.waitFor(`return !!document.querySelector('.gh-import-url input[name="url"]')`, 'import panel opened')
     await win.eval(`
       const input = document.querySelector('.gh-import-url input[name="url"]')

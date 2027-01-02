@@ -38,7 +38,7 @@ header .spacer, #status-bar .spacer { flex: 1; }
 .tool span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .tool:hover { background: var(--bg-hover); color: var(--bright); }
 .tool[aria-current="page"], .tool[aria-pressed="true"], .tool[aria-expanded="true"] { background: var(--bg-active); color: var(--blue); }
-.tool[aria-current="page"] span { position: static; width: auto; height: auto; clip-path: none; font-size: 11px; font-weight: 600; }
+#views .tool span { position: static; width: auto; height: auto; clip-path: none; font-size: 12px; font-weight: 500; }
 
 /* Theme popover */
 .popover { position: fixed !important; top: 52px; right: 10px; z-index: 20 !important; width: 320px; max-height: calc(100dvh - 70px); overflow: auto; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-banner); box-shadow: 0 6px 28px rgba(0, 0, 0, .4); }
@@ -53,6 +53,27 @@ header .spacer, #status-bar .spacer { flex: 1; }
 .swatches { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 12px; }
 .swatch { width: 20px; height: 20px; padding: 0; border: 2px solid transparent; border-radius: 99px; }
 .swatch[aria-pressed="true"] { border-color: var(--bright); }
+
+/* The account menu opens over the page from the header. */
+#account-menu { position: fixed; inset: 52px 10px auto auto; min-width: 13rem; margin: 0; color: var(--text); }
+#account-menu:not(:popover-open) { display: none; }
+#account-menu a.row { text-decoration: none; }
+
+/* Every page has one width and starts with the same head. */
+body { --page: 86rem; }
+.page-head, .list-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 14px; margin-bottom: 14px; }
+.page-title { flex: 1 1 16rem; min-width: 0; }
+.page-title h1 { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0; color: var(--bright); font-size: 17px; font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
+.page-title p { margin: 2px 0 0; color: var(--dim); font-size: 12px; }
+.page-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.page-actions:empty { display: none; }
+.page-actions button { display: inline-flex; align-items: center; gap: 5px; }
+.list-head { gap: 8px; }
+.list-head .page-title { flex-basis: 100%; }
+.page-tabs { display: flex; flex: 1 0 100%; gap: 4px; border-bottom: 1px solid var(--line); }
+.page-tabs a { padding: 8px 12px; border-bottom: 2px solid transparent; color: var(--text); font-size: 12px; font-weight: 500; text-decoration: none; }
+.page-tabs a:hover { background: var(--bg-hover); }
+.page-tabs a[aria-current="page"] { border-bottom-color: var(--blue); color: var(--bright); font-weight: 600; }
 
 /* Views */
 main { flex: 1; min-height: 0; overflow: auto; padding: 14px; }
@@ -140,9 +161,7 @@ body { --muted-base: var(--dim); --ink-accent: color-mix(in srgb, var(--blue) 58
 #stage .note.offline { border-left-color: var(--orange); }
 #stage #task-error:not(:empty) { padding: 8px; border-left: 3px solid var(--red); background: var(--bg-banner); }
 #stage #tasks:empty::before { display: block; content: 'No tasks to show.'; color: var(--dim); padding: 8px 0; }
-#project-context { font-size: 12px; font-weight: 600; color: var(--bright); max-width: 14rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 800px) {
-  #project-context { max-width: 22vw; }
   header .group { flex-shrink: 1; }
   #project-nav a, #project-nav.collapsed a { min-height: 34px; }
   #stage input, #stage select, #stage textarea { max-width: 100%; }
@@ -276,8 +295,9 @@ tbody tr:hover, table tr:hover td { background: var(--bg-hover); }
 strong.code { font: 600 1.3rem var(--mono); letter-spacing: .15em; color: var(--bright); }
 
 /* Pages of one column */
-#usage > *, #spending > * { max-width: 70rem; margin-left: auto; margin-right: auto; }
+#projects > *, #usage > *, #spending > *, #discovery-page { width: 100%; max-width: var(--page); margin-left: auto; margin-right: auto; }
 #usage, #spending { overflow: auto; }
+#spending form { max-width: 40rem; }
 
 /* Projects: the stage with the left list, the workspace */
 .menu { position: absolute; z-index: 40; top: calc(100% + 6px); left: 0; display: flex; flex-direction: column; min-width: 17rem; max-width: calc(100vw - 16px); padding: 5px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-side); box-shadow: 0 12px 36px rgb(0 0 0 / .5); }
@@ -304,8 +324,12 @@ strong.code { font: 600 1.3rem var(--mono); letter-spacing: .15em; color: var(--
 #project-nav .title .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #project-nav .sub { margin: 3px 8px 12px 42px; color: var(--dim); font-size: 11px; overflow-wrap: anywhere; }
 #project-nav h4 { margin: 14px 8px 5px; color: var(--dim); font-size: 10px; font-weight: 700; letter-spacing: 1.2px; text-transform: uppercase; }
-#project-nav hr { display: none; width: 26px; margin: 6px 0; border: 0; border-top: 1px solid var(--line); }
 #project-nav .grow { flex: 1; }
+#project-nav .nav-group { display: flex; flex: none; flex-direction: column; }
+#project-nav .nav-group h4 { margin-top: 12px; }
+#project-nav .nav-menu { display: none; align-items: center; gap: 9px; min-height: 40px; padding: 6px 10px; border: 1px solid var(--line); background: var(--bg); color: var(--bright); font-size: 13px; }
+#project-nav.collapsed .nav-group { align-items: center; }
+#project-nav.collapsed .nav-group + .nav-group { margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--line); }
 #project-nav a, #project-nav .nav-toggle { position: relative; display: flex; align-items: center; gap: 9px; padding: 7px 8px; border: 0; border-radius: 7px; background: none; color: var(--text); font-size: 12px; font-weight: 400; text-align: left; text-decoration: none; }
 #project-nav a:hover, #project-nav .nav-toggle:hover { background: var(--bg-hover); filter: none; }
 #project-nav a[aria-current="true"] { background: var(--bg-active); color: var(--bright); box-shadow: inset 3px 0 0 var(--project, var(--accent)); }
@@ -318,7 +342,6 @@ strong.code { font: 600 1.3rem var(--mono); letter-spacing: .15em; color: var(--
 #project-nav.collapsed .title { margin-bottom: 8px; padding: 0; }
 #project-nav.collapsed .title .name, #project-nav.collapsed .sub, #project-nav.collapsed h4, #project-nav.collapsed .label { display: none; }
 #project-nav.collapsed .ws-letter { width: 36px; height: 36px; border-radius: 9px; font-size: 15px; }
-#project-nav.collapsed hr { display: block; }
 #project-nav.collapsed a, #project-nav.collapsed .nav-toggle { justify-content: center; width: 38px; height: 36px; padding: 0; }
 #project-nav.collapsed a[aria-current="true"] { box-shadow: inset 2px 0 0 var(--project, var(--accent)); }
 #project-nav.collapsed a em { display: none; }
@@ -333,12 +356,8 @@ strong.code { font: 600 1.3rem var(--mono); letter-spacing: .15em; color: var(--
 }
 
 #projects { overflow: auto; }
-#projects > * { width: 100%; max-width: 62rem; margin-left: auto; margin-right: auto; }
 #projects > section:not(.ws-card) { margin-bottom: 18px; }
 #projects input { max-width: 30rem; }
-.ws-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-bottom: 14px; }
-.ws-top h1 { margin: 0; color: var(--bright); font-size: 17px; font-weight: 700; min-width: 0; overflow-wrap: anywhere; }
-.ws-top .crumb { color: var(--dim); font-weight: 400; }
 .ws-start { display: inline-flex; align-items: center; gap: 6px; }
 .ws-start-wrap { position: relative; flex: none; }
 .ws-start-menu { right: 0; left: auto; min-width: min(20rem, calc(100vw - 24px)); max-width: calc(100vw - 24px); }
@@ -352,8 +371,6 @@ strong.code { font: 600 1.3rem var(--mono); letter-spacing: .15em; color: var(--
 .ws-counts b { color: var(--bright); font-size: 16px; }
 .ws-counts span { color: var(--dim); font-size: 10px; }
 .ws-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-.ws-project-card.add { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 9rem; border: 1px dashed var(--line); background: none; color: var(--dim); font-weight: 400; }
-.ws-project-card.add:hover { color: var(--blue); filter: none; }
 .ws-card { margin-bottom: 12px; }
 .ws-card h3 { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
 .live-lines { max-height: 16rem; overflow: auto; padding: 4px 2px; }
@@ -376,6 +393,8 @@ strong.code { font: 600 1.3rem var(--mono); letter-spacing: .15em; color: var(--
 .ws-panel { margin-bottom: 14px; border-color: var(--blue); }
 .ws-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: 10px; margin-bottom: 12px; }
 .ws-tile { display: flex; flex-direction: column; gap: 2px; padding: 11px 13px; border: 1px solid var(--line); border-radius: 10px; background: color-mix(in srgb, var(--bg-side) 92%, transparent); }
+a.ws-tile { text-decoration: none; }
+a.ws-tile:hover { border-color: var(--blue); }
 .ws-tile small { display: flex; align-items: center; gap: 6px; }
 .ws-tile strong { color: var(--bright); font-size: 22px; line-height: 1.2; }
 .ws-tile span { color: var(--dim); font-size: 11px; }
@@ -426,14 +445,22 @@ strong.code { font: 600 1.3rem var(--mono); letter-spacing: .15em; color: var(--
 .ws-add-repository summary { margin-bottom: 8px; }
 .ws-card > form:not(.ws-form), .ws-add-repository form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin: 0; }
 .ws-card > form:not(.ws-form) > label, .ws-add-repository form > label { flex: 1 1 11rem; margin: 0; color: var(--dim); font-size: 11px; }
+#projects .ws-card button { flex-shrink: 0; }
 .ws-card > select { margin-top: 10px; }
 @media (max-width: 800px) {
   #stage { flex-direction: column; flex: 1 0 auto; }
-  #project-nav, #project-nav.collapsed { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 2px; width: auto; padding: 8px 10px; overflow: auto; border-right: 0; border-bottom: 1px solid var(--line); }
-  #project-nav .title, #project-nav .sub, #project-nav h4, #project-nav hr, #project-nav.collapsed hr, #project-nav .grow, #project-nav .nav-toggle { display: none; }
-  #project-nav a, #project-nav.collapsed a { width: auto; height: auto; padding: 6px 8px; justify-content: flex-start; }
-  #project-nav.collapsed .label { display: inline; }
-  #project-nav a em, #project-nav.collapsed a em.hot { display: none; }
+  /* One button names the open section; the whole list opens under it. */
+  #project-nav, #project-nav.collapsed { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px; width: auto; padding: 6px 10px; overflow: visible; border-right: 0; border-bottom: 1px solid var(--line); }
+  #project-nav :is(.title, .sub, .grow, .nav-toggle, .nav-group) { display: none; }
+  #project-nav .nav-menu { display: flex; flex: 1; }
+  #project-nav .nav-menu .grow { display: block; }
+  #project-nav a.back, #project-nav.collapsed a.back { width: auto; margin: 0; padding: 6px 8px; }
+  #project-nav.menu-open .nav-group { display: grid; flex: 1 0 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; }
+  #project-nav.menu-open .nav-group h4 { display: block; grid-column: 1 / -1; margin: 8px 8px 2px; }
+  #project-nav.collapsed .nav-group + .nav-group { margin: 0; padding: 0; border: 0; }
+  #project-nav .nav-group a, #project-nav.collapsed .nav-group a { justify-content: flex-start; width: auto; height: auto; min-height: 40px; padding: 6px 8px; }
+  #project-nav.collapsed .nav-group .label { display: inline; }
+  #project-nav.collapsed a em.hot { display: none; }
   #project-nav.collapsed a:hover::after, #project-nav.collapsed a:focus-visible::after { content: none; }
   .ws-field { grid-template-columns: 1fr; }
   .menu { position: fixed; top: 52px; left: 8px; right: 8px; max-width: none; }
@@ -484,10 +511,14 @@ strong.code { font: 600 1.3rem var(--mono); letter-spacing: .15em; color: var(--
 .login-switch:hover { filter: none; text-decoration: underline; }
 #page-error { flex: none; margin: 0; padding: 6px 12px; background: var(--bg-banner); border-bottom: 1px solid var(--line); }
 
+/* The form of a new task has its pane only while it is open. */
+#app:not(.composing) { grid-template-columns: var(--left) 5px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+#app:not(.composing) > :is(#new-task, .resizer.right) { display: none; }
+
 /* Narrow windows drop the right pane under the middle one; phones become one column. */
 @media (max-width: 1150px) {
   #app { grid-template-columns: var(--left) 5px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 45%); }
-  #app > aside:first-child, #app > .resizer.left { grid-row: 1 / 3; }
+  #app.composing > :is(aside:first-child, .resizer.left) { grid-row: 1 / 3; }
   #app > .resizer.right { display: none; }
   #new-task { grid-column: 3; border-top: 1px solid var(--line); }
 }
@@ -496,9 +527,13 @@ strong.code { font: 600 1.3rem var(--mono); letter-spacing: .15em; color: var(--
   main { overflow: visible; padding: 10px; }
   header { position: sticky; top: 0; z-index: 10; gap: 3px; padding: 0 6px; background: var(--bg-side); }
   .brand { font-size: 0; gap: 0; padding: 0 5px; margin: 0; }
-  .tool[aria-current="page"] span { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
   #app, #items, #flows { display: flex; flex-direction: column; padding: 0; overflow: visible; }
   #app > *, #items > *, #flows > * { overflow: visible; }
+  #app.composing > #new-task { order: -2; }
+  /* What runs now comes before the list, and the title with New task before both. */
+  #app > aside:first-child, #app > aside:first-child > section { display: contents; }
+  #task-head { order: -3; padding: 10px 10px 0; }
+  #app :is(#task-search, #tasks, #tasks + p) { width: auto; margin: 0 10px 10px; }
   #work { order: -1; overflow: hidden !important; }
   #work-body { overflow: visible; padding: 10px; }
   .resizer { display: none; }
@@ -506,14 +541,15 @@ strong.code { font: 600 1.3rem var(--mono); letter-spacing: .15em; color: var(--
   #status-bar { position: sticky; bottom: 0; }
 }
 
-/* Keep every destination and the project's name visible on small phones. */
+/* The places keep their names on a second row of the header. */
+@media (max-width: 800px) {
+  body > header { flex-wrap: wrap; height: auto; padding: 5px 8px; gap: 4px; }
+  #views { order: 1; flex: 0 0 100%; }
+  #views .tool { flex: 1 1 0; flex-direction: column; gap: 1px; height: 42px; padding: 0 2px; }
+  #views .tool span { font-size: 10px; }
+  body > header .tool { min-width: 36px; min-height: 36px; }
+}
 @media (max-width: 540px) {
-  body > header { flex-wrap: wrap; height: auto; min-height: 47px; padding: 5px 8px; gap: 4px; }
-  #project-context { flex: 1; max-width: none; padding-left: 6px; }
-  #project-context:not([hidden]) + .spacer { display: none; }
-  #views { order: 1; flex: 0 0 100%; justify-content: space-between; }
-  #views .tool { flex: 1; }
-  body > header .tool { min-width: 36px; height: 36px; }
   .ws-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ws-tabs button { justify-content: center; }
 }
@@ -683,11 +719,9 @@ strong.code { font: 600 1.3rem var(--mono); letter-spacing: .15em; color: var(--
 
 /* Calls, Discovery and the calendar */
 #discovery { overflow: auto; }
-#discovery-page { width: 100%; max-width: 74rem; margin: 0 auto; }
-#discovery-page .ws-top > svg { flex: none; color: var(--dim); }
-#discovery-page .grow, .ws-top .grow { flex: 1; }
-.ws-top .cal-action { display: inline-flex; align-items: center; gap: 5px; }
-.ws-top .cal-action.on { border-color: var(--blue); color: var(--blue); }
+#discovery-page .grow { flex: 1; }
+.cal-action { display: inline-flex; align-items: center; gap: 5px; }
+.cal-action.on { border-color: var(--blue); color: var(--blue); }
 .ws-chip.wait, .ws-chip.run, .ws-chip.ok { background: color-mix(in srgb, currentColor 14%, transparent); }
 
 .usage-dashboard { display: grid; gap: 14px; min-width: 0; }
@@ -786,7 +820,6 @@ strong.code { font: 600 1.3rem var(--mono); letter-spacing: .15em; color: var(--
 .proposal .g small { display: block; color: var(--dim); }
 .proposal .kind { flex: none; margin-top: 2px; padding: 0 6px; border-radius: 5px; background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--dim); font-size: 10px; letter-spacing: 0.05em; text-transform: uppercase; }
 @media (max-width: 800px) {
-  #discovery-page .ws-top { flex-wrap: wrap; }
   .cal-action { white-space: nowrap; }
   .cal-split, .cal-split.call { grid-template-columns: minmax(0, 1fr); }
   /* A week does not fit 390 px: it is as wide as it needs to be and the card scrolls sideways. */
@@ -944,7 +977,7 @@ strong.code { font: 600 1.3rem var(--mono); letter-spacing: .15em; color: var(--
 }
 
 /* Agent role library */
-.roles-page { container-type: inline-size; max-width: 70rem; margin: 0 auto 20px; }
+.roles-page { container-type: inline-size; max-width: var(--page); margin: 0 auto 20px; }
 .role-heading { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .role-heading :is(h2,h3) { font-size: 15px; margin: 0 auto 0 0; overflow-wrap: anywhere; }
 .role-heading select, .role-form .actions select { width: auto; max-width: 100%; flex: 0 1 13rem; }
@@ -1029,19 +1062,6 @@ strong.code { font: 600 1.3rem var(--mono); letter-spacing: .15em; color: var(--
 
 /* Wave 1 · Compact project workbench, readiness strip, F38 import & F92 delivery */
 #projects { container-name: ws-main; container-type: inline-size; }
-#projects > .ws-workbench, #projects > .ws-readiness, #projects > .ws-top, #projects > .gh-import { max-width: 86rem; }
-.ws-cmd-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; max-width: 100%; }
-.ws-cmd-bar .ib { min-width: 30px; min-height: 30px; }
-@container ws-main (max-width: 700px) {
-  .ws-top .grow { display: none; }
-  .ws-top h1 { flex: 1 1 auto; }
-  .ws-top .ws-cmd-bar { order: 3; flex: 1 0 100%; }
-}
-@media (max-width: 680px) {
-  .ws-top .grow { display: none; }
-  .ws-top h1 { flex: 1 1 auto; }
-  .ws-top .ws-cmd-bar { order: 3; flex: 1 0 100%; }
-}
 .ws-readiness-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 14px; align-items: start; }
 .ws-readiness-cell { display: grid; gap: 3px; min-width: 0; }
 .ws-readiness-cell small { display: flex; align-items: center; gap: 5px; color: var(--dim); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }

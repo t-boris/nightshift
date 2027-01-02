@@ -102,3 +102,5 @@ label.check { display: inline-flex; width: auto; margin: 0; gap: 2px; }
 #ws-content > section[hidden] { display: none; }
 #ws-content #items, #ws-content #flows { display: grid; grid-template-columns: minmax(14rem, 20rem) minmax(0, 1fr); gap: 12px; }
 #ws-content #items[hidden], #ws-content #flows[hidden] { display: none; }
+/* The columns here have a fixed share: the handle between them would take the place of the second one. */
+#ws-content .resizer { display: none; }

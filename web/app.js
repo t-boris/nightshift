@@ -20,6 +20,7 @@ import * as deployments from './deployments.js'
 import { agentInherited, workerAgents, workerFields, launchDetails } from './worker-settings.js'
 import { setupAppearance } from './appearance.js'
 import { icon } from './icons.js'
+import { PLACES, listHead, pageHead, sectionOf } from './layout.js'
 
 const $ = id => document.getElementById(id)
 const POLL_MS = 1500
@@ -42,6 +43,8 @@ let currentHash = location.hash
 let tabs, panel
 let rendering = false, again = ''
 let loading = true
+// The form of a new task is beside the list only while it is asked for.
+let composing = false, askedToCompose = false
 
 const rendered = {}
 
@@ -154,9 +157,6 @@ const screen = () => view === 'projects' && project ? workspace.BORROWED[facet] 
 function renderProjectColor () {
   const current = overview.projects.find(p => p.id === overview.project)
   const color = current?.color
-  $('project-context').hidden = !current
-  $('project-context').textContent = current?.name ?? ''
-  $('project-context').title = current?.name ?? ''
   if (color) document.documentElement.style.setProperty('--project', color)
   else document.documentElement.style.removeProperty('--project')
 }
@@ -177,6 +177,7 @@ function visit ({ fresh = false } = {}) {
   if (fromMissing) view = 'work'
   clearTimeout(searching)
   inbox.toggle(false)
+  $('account-menu').hidePopover?.()
   pageError(null)
   alertLine('')
   // Only show "Opening…" on initial load or when leaving Not found; in-app moves keep the stage visible and preserve focus.
@@ -267,14 +268,13 @@ function show (signedIn) {
   $('app').hidden = !signedIn || here !== 'work'
   $('account').hidden = !signedIn || view !== 'account'
   $('pair-approval').hidden = !signedIn || view !== 'pair'
-  $('sign-out').hidden = !signedIn
-  $('open-account').hidden = !signedIn
+  $('open-menu').hidden = !signedIn
   $('items').hidden = !signedIn || here !== 'items'
   $('usage').hidden = !signedIn || here !== 'usage'
   $('views').hidden = !signedIn
   $('open-inbox').hidden = !signedIn
-  if (!signedIn) { inbox.hide(); $('project-context').hidden = true }
-  $('breadcrumbs').hidden = !signedIn || ['missing', 'pair'].includes(view)
+  if (!signedIn) { inbox.hide(); $('account-menu').hidePopover?.() }
+  if (!signedIn || ['missing', 'pair'].includes(view)) $('breadcrumbs').hidden = true
   $('project-nav').hidden = !signedIn || !(view === 'projects' && project)
   $('projects').hidden = !signedIn || here !== 'projects'
   $('computers').hidden = !signedIn || here !== 'computers'
@@ -282,10 +282,10 @@ function show (signedIn) {
   $('flows').hidden = !signedIn || here !== 'flows'
   $('discovery').hidden = !signedIn || here !== 'discovery'
   $('spending').hidden = !signedIn || here !== 'spending'
-  $('open-account').setAttribute('aria-pressed', String(view === 'account'))
+  $('open-menu').setAttribute('aria-pressed', String(view === 'account'))
   $('status-bar').hidden = !signedIn
   for (const button of $('views').querySelectorAll('button')) {
-    button.setAttribute('aria-current', button.dataset.view === view ? 'page' : 'false')
+    button.setAttribute('aria-current', button.dataset.view === (view === 'spending' ? 'usage' : view) ? 'page' : 'false')
   }
 }
 
@@ -294,16 +294,14 @@ const symbols = {
   conversation: 'messages-square', xrayRun: 'compass', cockpitBatch: 'workflow', discussionThread: 'messages-square',
   qaRun: 'shield', prototype: 'code', environmentObservation: 'activity'
 }
-const viewTitles = { projects: 'Projects', work: 'Tasks', items: 'Work items', flows: 'Workflows', discovery: 'Discovery',
-  computers: 'Computers', account: 'Profile', usage: 'AI usage', spending: 'Limits and costs', inbox: 'Waiting for you' }
 
 function destinationTitle (hash) {
   try {
     const p = nav.parse(hash)
     if (p.project && p.facet) {
-      return workspace.FACETS.find(([id]) => id === p.facet)?.[2] ?? 'Project page'
+      return sectionOf(p.facet)?.title ?? 'Project page'
     }
-    return viewTitles[p.view] ?? 'This page'
+    return PLACES[p.view]?.title ?? 'This page'
   } catch {
     return 'This page'
   }
@@ -314,7 +312,7 @@ function renderBreadcrumbs (page) {
   const add = (name, target) => trail.push({ name, href: nav.address(target) })
   const current = overview.projects.find(p => p.id === page.project)
   const origin = overview.projects.find(p => p.id === page.origin?.project)
-  const facetTitle = id => workspace.FACETS.find(([facet]) => facet === id)?.[2]
+  const facetTitle = id => sectionOf(id)?.title
   const sectionTitle = section => section && section[0].toUpperCase() + section.slice(1)
   if (current) {
     add('Projects', { view: 'projects' })
@@ -322,7 +320,7 @@ function renderBreadcrumbs (page) {
     if (page.facet !== 'overview') add(facetTitle(page.facet), { project: current.id, facet: page.facet })
     if (page.section) add(sectionTitle(page.section), page)
   } else {
-    add(viewTitles[page.view], { view: page.view, origin: origin && page.origin })
+    add(PLACES[page.view].title, { view: page.view, origin: origin && page.origin })
     if (page.device) {
       const computer = overview.devices.find(d => d.id === page.device)
       if (computer) add(computer.name, { view: 'computers', device: computer.id, origin: origin && page.origin })
@@ -340,6 +338,8 @@ function renderBreadcrumbs (page) {
     href: nav.address(page.origin), label: [origin.name, page.origin.facet !== 'overview' && facetTitle(page.origin.facet),
       sectionTitle(page.origin.section)].filter(Boolean).join(' / ')
   }
+  // A page of the top level says where it is by its title; a trail of one step would only repeat it.
+  $('breadcrumbs').hidden = trail.length < 2 && !from
   draw('breadcrumbs', [trail, from], () => $('breadcrumbs').replaceChildren(
     el('ol', {}, trail.map(({ name, href }, index) => el('li', {}, index > 0 && icon('chevron-right', 12),
       index === trail.length - 1 ? el('span', { 'aria-current': 'page', title: name }, name) : el('a', { href, title: name }, name)))),
@@ -480,7 +480,11 @@ async function refresh ({ fresh = true } = {}) {
     if (hash !== currentHash) return
     renderProjectColor()
     renderOverview()
-    if (entering && screen() === 'work') restoreDraft()
+    if (entering && screen() === 'work') {
+      restoreDraft()
+      // What was typed and not sent, or a list with nothing in it, shows the form without asking.
+      compose(askedToCompose || Boolean(!selected && ($('instruction').value || !overview.tasks.length)))
+    }
     const here = screen()
     if (here === 'computers') await computers.renderComputers(page.detail)
     if (view === 'projects') {
@@ -505,7 +509,9 @@ async function refresh ({ fresh = true } = {}) {
     loading = false
     if (entering) {
       restoreInputs()
-      placeFocus(page)
+      if (askedToCompose && screen() === 'work') $('instruction').focus({ preventScroll: true })
+      else placeFocus(page)
+      askedToCompose = false
       if (!sectionOnly) window.scrollTo(0, 0)
       if (query.has('inbox')) { inbox.toggle(true); query.delete('inbox') }
     }
@@ -526,7 +532,6 @@ async function refresh ({ fresh = true } = {}) {
     if (error.status === 404) {
       if (!loading) saveInputs()
       tabs?.close(hash)
-      $('project-context').hidden = true
       document.documentElement.style.removeProperty('--project')
       view = 'missing'
       project = ''
@@ -1243,8 +1248,9 @@ async function showAccount () {
     } catch (error) { pageError(error.message) }
   }
   $('account').replaceChildren(
+    pageHead({ el }, PLACES.account),
     el('section', {},
-      el('h2', {}, 'Profile'),
+      el('h2', {}, 'Name and email'),
       el('form', { id: 'profile-form' },
         field('Name', 'profile-name', { value: account.name, required: true, maxlength: 100 }),
         field('Email', 'profile-email', { type: 'email', value: account.email ?? '' }),
@@ -1314,7 +1320,33 @@ async function showAccount () {
   })
 }
 
-$('open-account').addEventListener('click', () => open(view === 'account' ? 'work' : 'account'))
+$('open-account').addEventListener('click', () => open('account'))
+
+/** Show or close the form of a new task beside the list. */
+function compose (shown) {
+  composing = shown
+  $('app').classList.toggle('composing', shown)
+  $('task-head').replaceChildren(listHead({ el }, { ...(project ? sectionOf('tasks') : PLACES.work), actions: [
+    el('button', { type: 'button', 'data-focus': 'new-task', 'aria-expanded': String(shown), 'aria-controls': 'new-task', onclick: () => {
+      compose(!composing)
+      if (composing) $('instruction').focus()
+      else $('task-head').querySelector('button').focus()
+    } }, icon('plus', 14), ' New task')] }))
+}
+$('close-task').addEventListener('click', () => {
+  compose(false)
+  $('task-head').querySelector('button').focus()
+})
+
+/** Open the form of a new task of the project that is open, from any of its sections. */
+function newTask () {
+  if (screen() === 'work' && !selected) {
+    compose(true)
+    return $('instruction').focus()
+  }
+  askedToCompose = true
+  setFacet('tasks')
+}
 
 const draftFields = ['repository', 'task-computer', 'task-labels', 'agent', 'instruction', 'investigate', 'test-command', 'base-ref', 'priority']
 function saveDraft () {
@@ -1429,6 +1461,7 @@ const helpers = {
   facet: () => facet,
   chooseProject,
   setFacet,
+  newTask,
   openObject, navigate,
   forget: (kind, id) => tabs.close({ kind, id }),
   panel: () => panel,
