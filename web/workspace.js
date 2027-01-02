@@ -76,8 +76,8 @@ export function setup (helpers) {
     // Said, so that a screen under the menu does not also treat the key as its own.
     if (state.start) { event.preventDefault(); state.start = false; render(); return }
     if (state.rowMenu) { event.preventDefault(); state.rowMenu = null; render(); return }
-    if (state.narrowDetail) { event.preventDefault(); returnToRowList(); return }
-    if (state.importing) { event.preventDefault(); setImporting(false) }
+    if (state.importing) { event.preventDefault(); setImporting(false); return }
+    if (state.narrowDetail) { event.preventDefault(); returnToRowList() }
   })
 }
 
@@ -86,7 +86,11 @@ function setImporting (open, triggerFocus = '') {
     state.importReturnFocus = triggerFocus || document.activeElement?.dataset?.focus || ''
     state.importing = true
     render().then(() => {
-      const target = document.querySelector('.gh-import [data-gh-focus="search"], .gh-import [data-gh-focus="url"], .gh-import select:not([disabled]), .gh-import button')
+      const panel = document.querySelector('.gh-import')
+      const target = panel?.querySelector('[data-gh-focus="search"]')
+        || panel?.querySelector('[data-gh-focus="url"]')
+        || panel?.querySelector('select:not([disabled])')
+        || panel?.querySelector('button')
       target?.focus({ preventScroll: true })
     })
   } else {

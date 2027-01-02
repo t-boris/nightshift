@@ -121,7 +121,10 @@ export function githubImportPanel (projectId, { onImported, onClose, compact = f
       container.querySelector(`[data-gh-focus="${CSS.escape(activeKey)}"]`)?.focus({ preventScroll: true })
     } else if (needsAutoFocus && container.isConnected) {
       needsAutoFocus = false
-      const target = container.querySelector('[data-gh-focus="search"], [data-gh-focus="url"], select:not([disabled]), button')
+      const target = container.querySelector('[data-gh-focus="search"]')
+        || container.querySelector('[data-gh-focus="url"]')
+        || container.querySelector('select:not([disabled])')
+        || container.querySelector('button')
       target?.focus({ preventScroll: true })
     }
   }
