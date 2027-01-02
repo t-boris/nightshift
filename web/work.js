@@ -71,7 +71,7 @@ export function githubImportPanel (projectId, { onImported, onClose, compact = f
           el('b', {}, `#${issue.number} ${issue.title}`),
           el('small', {}, [
             issue.author ? `@${issue.author}` : null,
-            issue.checklistCount ? `${issue.checklistCount} checklist ${issue.checklistCount === 1 ? 'criterion' : 'criteria'}` : null,
+            issue.checklistCount ? `${issue.checklistCount} ${issue.checklistCount === 1 ? 'criterion' : 'criteria'}` : null,
             ...(issue.labels ?? []).map(l => `[${l}]`)
           ].filter(Boolean).join(' · '))),
         issue.imported && el('span', { class: 'ws-chip ok' }, `Item #${issue.imported.number}`),
@@ -94,7 +94,7 @@ export function githubImportPanel (projectId, { onImported, onClose, compact = f
       p.preview.labels?.length > 0 && el('div', { class: 'label-pills' }, p.preview.labels.map(l => el('span', { class: 'ws-chip' }, l))),
       p.preview.description && el('p', { class: 'instruction' }, p.preview.description.slice(0, 600) + (p.preview.description.length > 600 ? '…' : '')),
       p.preview.criteria?.length > 0 && el('div', {},
-        el('strong', {}, `Checklist criteria (${p.preview.criteria.length})`),
+        el('strong', {}, `Criteria (${p.preview.criteria.length})`),
         el('ul', {}, p.preview.criteria.map(c => el('li', {}, c.body)))),
       p.preview.limits?.length > 0 && el('ul', { class: 'import-warning' }, p.preview.limits.map(w => el('li', {}, w))),
       el('div', { class: 'actions' },

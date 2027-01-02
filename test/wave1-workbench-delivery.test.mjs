@@ -3,7 +3,7 @@
 import test, { after, before } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createBrowser } from './dom-harness.mjs'
@@ -231,6 +231,108 @@ test('F38: selected GitHub issue import extracts criteria/labels/source, rejects
   assert.equal(detail.criteria.length, 2, 'criteria preserved without duplicates')
   assert.equal(detail.github_issue.number, 12)
   assert.equal(detail.github_issue.url, 'https://github.com/example-fixture/team/issues/12')
+})
+
+test('F38 (BUG-035): numbered acceptance criteria of a real issue body are previewed and imported in order, an empty section is flagged, and repeat or concurrent imports do not duplicate', async () => {
+  const issue = (number, title, body) => ghState.issues.set(`example-fixture/team#${number}`, {
+    _slug: 'example-fixture/team',
+    number,
+    title,
+    body,
+    state: 'open',
+    html_url: `https://github.com/example-fixture/team/issues/${number}`,
+    user: { login: 'issue-reporter' },
+    labels: [],
+    updated_at: '2027-01-02T04:00:00Z'
+  })
+  // The body of t-boris/nightshift#103 as GitHub returned it: eight numbered criteria under "## Acceptance criteria".
+  issue(103, 'Show the build revision in the packaged Mac app and its bundled CLI',
+    readFileSync(new URL('./fixtures/github-issue-103.md', import.meta.url), 'utf8'))
+  issue(104, 'Criteria written as prose', '## Acceptance criteria\n\nIt should just work.\n\n- and it should be fast')
+  issue(105, 'Numbered lists that are not criteria', '## Steps to reproduce\n\n1. Open the page\n2. Press the button\n\n## How to verify\n\n1. Build it')
+
+  try {
+    const counts = Object.fromEntries((await api(owner, `projects/${projectId}/github-issues`)).body.issues.map(i => [i.number, i.checklistCount]))
+    assert.equal(counts[103], 8, 'the list counts the numbered criteria')
+    assert.equal(counts[104], 0)
+    assert.equal(counts[105], 0)
+
+    const previewOf = async number => {
+      const res = await api(owner, `projects/${projectId}/github-issues/preview`, 'POST', { repositoryId: logicalRepoId, number })
+      assert.equal(res.status, 200, JSON.stringify(res.body))
+      return res.body.preview
+    }
+    const p103 = await previewOf(103)
+    assert.equal(p103.criteria.length, 8)
+    assert.ok(p103.criteria.every(c => c.checked === false))
+    assert.match(p103.criteria[0].body, /^The app window shows the 40-character commit/)
+    assert.match(p103.criteria[7].body, /^The revision fits in the narrowest supported app window/)
+    assert.deepEqual(p103.limits, [], 'a section that yields criteria shows no note')
+
+    // A section that yields nothing is said so in the preview, and a body without such a section is not blamed.
+    const p104 = await previewOf(104)
+    assert.deepEqual(p104.criteria, [])
+    assert.equal(p104.limits.length, 1)
+    assert.match(p104.limits[0], /"Acceptance criteria" section, but no criteria could be read from it/)
+    const p105 = await previewOf(105)
+    assert.deepEqual(p105.criteria, [])
+    assert.deepEqual(p105.limits, [])
+
+    // The same previews on the real page: the numbered criteria are listed, and an empty section is a visible note.
+    const browser = createBrowser({ baseUrl: service.url })
+    try {
+      const win = await browser.openWindow({ url: `/#/projects/${projectId}/overview`, cookie: owner })
+      await win.waitFor(`return !!document.querySelector('[data-focus="wb-cmd-import"]')`, 'workbench with the import command')
+      await win.eval(`document.querySelector('[data-focus="wb-cmd-import"]').click()`)
+      await win.waitFor(`return !!document.querySelector('.gh-import-url input[name="url"]')`, 'import panel opened')
+      const previewOnPage = async number => {
+        await win.eval(`
+          document.querySelector('.gh-import-url input[name="url"]').value = arg
+          document.querySelector('.gh-import-url button[type="submit"]').click()
+        `, `https://github.com/example-fixture/team/issues/${number}`)
+        await win.waitFor(`return document.querySelector('.import-preview h3')?.textContent.startsWith('Preview: #' + arg + ' ')`, `preview of #${number} drawn`, 10000, String(number))
+        return win.eval(`
+          const card = document.querySelector('.import-preview')
+          return {
+            text: card.textContent,
+            criteria: [...card.querySelectorAll('ul:not(.import-warning) li')].map(li => li.textContent),
+            warnings: [...card.querySelectorAll('.import-warning li')].map(li => li.textContent)
+          }
+        `)
+      }
+      const page103 = await previewOnPage(103)
+      assert.match(page103.text, /Criteria \(8\)/)
+      assert.equal(page103.criteria.length, 8)
+      assert.match(page103.criteria[0], /^The app window shows the 40-character commit/)
+      assert.deepEqual(page103.warnings, [])
+      const page104 = await previewOnPage(104)
+      assert.doesNotMatch(page104.text, /Criteria \(/)
+      assert.equal(page104.warnings.length, 1)
+      assert.match(page104.warnings[0], /"Acceptance criteria" section, but no criteria could be read from it/)
+    } finally {
+      await browser.close()
+    }
+
+    // Import from two accounts at once: one work item, eight criteria, in the order written, unchecked.
+    const [a, b] = await Promise.all([
+      api(owner, `projects/${projectId}/github-issues/import`, 'POST', { url: 'https://github.com/example-fixture/team/issues/103' }),
+      api(guest, `projects/${projectId}/github-issues/import`, 'POST', { repositoryId: logicalRepoId, number: 103 })
+    ])
+    assert.deepEqual([a.status, b.status].sort(), [200, 201], JSON.stringify([a.body, b.body]))
+    assert.equal(a.body.id, b.body.id)
+    const again = await api(owner, `projects/${projectId}/github-issues/import`, 'POST', { url: 'https://github.com/example-fixture/team/issues/103' })
+    assert.equal(again.status, 200)
+    assert.equal(again.body.id, a.body.id)
+    const { rows: sources } = await service.app.pool.query(
+      'SELECT 1 FROM work_item_source WHERE project_id = $1 AND issue_number = 103', [projectId])
+    assert.equal(sources.length, 1)
+    const detail = (await api(owner, `items/${a.body.id}`)).body
+    assert.equal(detail.criteria.length, 8, JSON.stringify(detail.criteria))
+    assert.deepEqual(detail.criteria.map(c => c.body), p103.criteria.map(c => c.body), 'the criteria are the ones previewed, in order')
+    assert.equal(detail.github_issue.number, 103)
+  } finally {
+    for (const number of [103, 104, 105]) ghState.issues.delete(`example-fixture/team#${number}`)
+  }
 })
 
 test('F92 + Mac CLI + Workbench UI: verifies PR/branch/SHA, red CI, 4 identities, 2nd-member confirmation, merge reconciliation, readiness strip, narrow-screen return and F33 navigation', async () => {

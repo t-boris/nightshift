@@ -426,27 +426,81 @@ export async function itemDetail (pool, accountId, itemId) {
   return { ...item, ...proof, tasks: tasks.rows, notes: notes.rows, events: events.rows, next }
 }
 
-/** Extract GitHub Markdown checklist items (`- [ ] ...` / `* [x] ...`), ignoring fenced code blocks. */
+// The patterns run on a line without trailing whitespace (`trimEnd`): a lazy `(.+?)\s*$` or a `\s+#+$` takes
+// quadratic time on a long run of spaces, and the body of an issue comes from outside.
+const CHECKBOX_ITEM = /^\s*[-*+]\s+\[([ xX])\]\s+(.+)$/
+const NUMBERED_ITEM = /^\s*\d{1,9}[.)]\s+(?:\[([ xX])\]\s+)?(.+)$/
+const LIST_ITEM = /^([ \t]*)(?:[-*+]|\d{1,9}[.)])\s+/
+const ATX_HEADING = /^ {0,3}(#{1,6})(?:[ \t]+(.*))?$/
+
+/** `Title ##` is `Title`: a closing run of `#` counts only after a space, or when nothing else is left of the text. */
+function withoutClosingHashes (text) {
+  let end = text.length
+  while (end > 0 && text[end - 1] === '#') end--
+  const closing = end < text.length && (end === 0 || text[end - 1] === ' ' || text[end - 1] === '\t')
+  return closing ? text.slice(0, end).trimEnd() : text
+}
+
+/** The level and the lower-case name of a Markdown `#` heading line, without emphasis, a closing `#` run or a colon. */
+function atxHeading (line) {
+  const match = ATX_HEADING.exec(line)
+  if (!match) return null
+  const name = withoutClosingHashes((match[2] ?? '').trim()).replace(/[*_]/g, '').trim().replace(/:$/, '')
+  return { level: match[1].length, name: name.trim().replace(/\s+/g, ' ').toLowerCase() }
+}
+
+/**
+ * Extract acceptance criteria from a GitHub issue body, ignoring fenced code blocks (F38, BUG-035):
+ * - checklist items (`- [ ] ...` / `* [x] ...`) anywhere in the body, with their checked state;
+ * - the top-level numbered items (`1.` or `1)`) of a section whose `#` heading is "Acceptance criteria",
+ *   in the order written and unchecked, unless the item is a task item (`1. [x] ...`). The section runs to the
+ *   next heading of the same or a higher level. Numbered lists anywhere else, and lists nested inside another
+ *   list item, are not criteria.
+ * `acceptanceSection` says whether such a section exists and how many criteria were taken from it, so that an
+ * empty section can be shown to the person instead of an empty list.
+ */
 export function extractChecklistCriteria (markdown) {
   const criteria = []
   let fence = null
   let truncated = false
+  let sectionLevel = 0 // the level of the open "Acceptance criteria" heading, 0 outside the section
+  let sectionFound = false
+  let sectionCount = 0
+  let parentIndent = null // indent of the outermost list item in view; a deeper item belongs to it
   for (const rawLine of String(markdown ?? '').split(/\r?\n/)) {
-    const fenceMatch = /^\s*(`{3,}|~{3,})/.exec(rawLine)
+    const line = rawLine.trimEnd()
+    const fenceMatch = /^\s*(`{3,}|~{3,})/.exec(line)
     if (fenceMatch) {
       if (!fence) fence = fenceMatch[1][0]
       else if (fenceMatch[1][0] === fence) fence = null
       continue
     }
     if (fence) continue
-    const match = /^\s*[-*+]\s+\[([ xX])\]\s+(.+?)\s*$/.exec(rawLine)
+    const heading = atxHeading(line)
+    if (heading) {
+      if (sectionLevel && heading.level <= sectionLevel) sectionLevel = 0
+      if (!sectionLevel && heading.name === 'acceptance criteria') { sectionLevel = heading.level; sectionFound = true }
+      parentIndent = null
+      continue
+    }
+    let nested = false
+    if (sectionLevel) {
+      const item = LIST_ITEM.exec(line)
+      if (item) {
+        const indent = item[1].replace(/\t/g, '    ').length
+        nested = parentIndent !== null && indent > parentIndent
+        if (!nested) parentIndent = indent
+      }
+    }
+    const match = CHECKBOX_ITEM.exec(line) ?? (sectionLevel && !nested ? NUMBERED_ITEM.exec(line) : null)
     if (!match) continue
     const body = match[2].trim().slice(0, 2000)
     if (!body) continue
     if (criteria.length >= 50) { truncated = true; break }
-    criteria.push({ body, checked: match[1].toLowerCase() === 'x' })
+    criteria.push({ body, checked: match[1]?.toLowerCase() === 'x' })
+    if (sectionLevel) sectionCount++
   }
-  return { criteria, truncated }
+  return { criteria, truncated, acceptanceSection: { found: sectionFound, count: sectionCount } }
 }
 
 async function boundGitHubRepositories (db, projectId) {
@@ -513,8 +567,11 @@ function mapGitHubIssue (raw, slug, number, overrideKind) {
   const labels = [...new Set((Array.isArray(raw.labels) ? raw.labels : [])
     .map(l => typeof l === 'string' ? l.trim() : String(l?.name ?? '').trim())
     .filter(Boolean))].slice(0, 30)
-  const { criteria, truncated } = extractChecklistCriteria(rawBody)
-  if (truncated) limits.push('More than 50 checklist items were found; only the first 50 will be imported.')
+  const { criteria, truncated, acceptanceSection } = extractChecklistCriteria(rawBody)
+  if (truncated) limits.push('More than 50 criteria were found; only the first 50 will be imported.')
+  else if (acceptanceSection.found && acceptanceSection.count === 0) {
+    limits.push('The issue has an "Acceptance criteria" section, but no criteria could be read from it, so none will be imported from it. Write them as a numbered list (1. …) or as checkboxes (- [ ] …).')
+  }
   const inferredKind = labels.some(l => l.toLowerCase() === 'bug') ? 'bug' : 'feature'
   const kind = overrideKind === 'bug' || overrideKind === 'feature' ? overrideKind : inferredKind
   const sourceUrl = String(raw.html_url || `https://github.com/${slug}/issues/${number}`)
