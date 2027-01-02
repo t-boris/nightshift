@@ -29,7 +29,17 @@ main { background: color-mix(in srgb, var(--bg) var(--solid), transparent); }
 #message.note { color: var(--green); }
 .destinations { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 label.check { display: inline-flex; width: auto; margin: 0; gap: 2px; }
-#home { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#home { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The revision this app was built from. It sits at the end of the status bar, so no other control moves for it (#103). */
+#build { display: inline-flex; flex: none; align-items: center; gap: 6px; }
+#build[hidden], #build-full[hidden] { display: none; }
+#build-chip { height: 16px; min-width: 0; padding: 0 6px; border: 1px solid var(--line); border-radius: 4px; background: transparent; color: var(--text); font: 10px/14px ui-monospace, SFMono-Regular, Menlo, monospace; cursor: pointer; }
+#build-chip:hover { background: var(--bg-hover); color: var(--bright); }
+#build-chip:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+#build.is-dirty #build-chip { border-color: var(--yellow); color: var(--yellow); }
+#build-full { width: 27em; height: 16px; padding: 0 4px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--text); font: 10px/14px ui-monospace, SFMono-Regular, Menlo, monospace; }
+#build-note { min-width: 0; color: var(--dim); }
+#build.is-dirty #build-note { color: var(--yellow); }
 
 .terminal { height: 50vh; overflow: auto; padding: 10px 12px; border: 1px solid #333; border-radius: 8px; background: #111; color: #d4d4d4; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
 .terminal .step { margin: 0 0 8px; }

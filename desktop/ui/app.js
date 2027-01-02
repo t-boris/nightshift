@@ -1,6 +1,7 @@
 // Settings window of the menu bar app. It only calls the executor program and shows what it answers.
 import { icon } from './shared/icons.js'
 import { describeRule } from './rules.js'
+import { buildView, copyBuild } from './build.js'
 const { invoke } = window.__TAURI__.core
 const $ = id => document.getElementById(id)
 const REFRESH_MS = 2000
@@ -104,6 +105,7 @@ function render () {
   }
   $('clean').disabled = !kept.some(w => w.state === 'finished')
   $('home').textContent = `State: ${s.home}`
+  renderBuild(s.build)
   renderReadiness(s, usable)
   renderRecordings(s, usable)
   $('concierge').checked = Boolean(s.concierge)
@@ -111,6 +113,38 @@ function render () {
   renderCentre()
   renderConcierge(tools ?? [])
 }
+
+/** The revision this app was built from: a short form to read, the full value to copy, and a mark when it is not a clean commit. */
+let shownBuild = null
+function renderBuild (build) {
+  const view = buildView(build)
+  const key = JSON.stringify(view)
+  if (key === shownBuild) return
+  shownBuild = key
+  $('build').hidden = !view
+  if (!view) return
+  $('build').classList.toggle('is-dirty', view.dirty)
+  $('build-chip').textContent = view.text
+  $('build-chip').title = view.title
+  $('build-chip').setAttribute('aria-label', view.damaged ? view.title : `Build revision ${view.text}. Copy the full revision`)
+  $('build-note').textContent = view.dirty ? 'uncommitted changes' : view.damaged ? 'cannot be read' : ''
+  $('build-full').hidden = true
+  $('build-full').value = view.copy ?? ''
+}
+
+$('build-chip').addEventListener('click', async () => {
+  const view = buildView(status?.build)
+  const result = await copyBuild(view, navigator.clipboard)
+  if (result === 'copied') {
+    $('build-note').textContent = 'copied'
+    setTimeout(() => { shownBuild = null; renderBuild(status?.build) }, 1500)
+  } else if (result === 'manual') {
+    // The window may not write to the clipboard: show the whole value, selected, to copy by hand.
+    $('build-full').hidden = false
+    $('build-full').focus()
+    $('build-full').select()
+  }
+})
 
 function renderReadiness (s, usable) {
   const repos = s.repositories ?? []

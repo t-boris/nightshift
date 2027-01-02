@@ -28,6 +28,7 @@ struct Runtime {
 
 struct Items {
     status: MenuItem<tauri::Wry>,
+    revision: MenuItem<tauri::Wry>,
     toggle: MenuItem<tauri::Wry>,
     pause: MenuItem<tauri::Wry>,
     recording: MenuItem<tauri::Wry>,
@@ -325,6 +326,12 @@ fn refresh(app: &AppHandle) {
         "Ready, waiting for work".to_string()
     };
     let _ = items.status.set_text(&line);
+    // The revision the package was built from, as the executor inside it reads it: the window shows the same value.
+    let _ = items.revision.set_text(match status["build"]["label"].as_str() {
+        Some(label) => format!("Revision {label}"),
+        None if status["build"]["damaged"].is_string() => "Revision unknown: the build information is damaged".to_string(),
+        None => "Revision: not a packaged build".to_string(),
+    });
     let _ = items.toggle.set_text(if running { "Stop executor" } else { "Start executor" });
     let _ = items.pause.set_text(if paused { "Resume new work" } else { "Pause new work" });
     if let Some(tray) = app.tray_by_id("main") {
@@ -407,6 +414,7 @@ fn main() {
             app.manage(Runtime { node, cli: locate_cli(&handle), path });
 
             let status = MenuItem::with_id(app, "status", "Starting…", false, None::<&str>)?;
+            let revision = MenuItem::with_id(app, "revision", "Revision …", false, None::<&str>)?;
             let toggle = MenuItem::with_id(app, "toggle", "Start executor", true, None::<&str>)?;
             let pause = MenuItem::with_id(app, "pause", "Pause new work", true, None::<&str>)?;
             let cockpit = MenuItem::with_id(app, "cockpit", "Open Cockpit", true, None::<&str>)?;
@@ -420,6 +428,7 @@ fn main() {
                 app,
                 &[
                     &status,
+                    &revision,
                     &PredefinedMenuItem::separator(app)?,
                     &toggle,
                     &pause,
@@ -434,7 +443,7 @@ fn main() {
                     &quit,
                 ],
             )?;
-            app.manage(Items { status, toggle, pause, recording, watch, call_yes, call_no });
+            app.manage(Items { status, revision, toggle, pause, recording, watch, call_yes, call_no });
 
             TrayIconBuilder::with_id("main")
                 .icon(Image::from_bytes(include_bytes!("../icons/tray.png"))?)

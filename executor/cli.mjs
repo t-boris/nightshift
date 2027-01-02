@@ -22,6 +22,7 @@ import { git, gitAddress, inspectRepository, publishTaskBranch, removeWorktree }
 import { githubRepository } from './ci.mjs'
 import { measure } from './stats.mjs'
 import { featureAvailable, unavailableWords } from './system.mjs'
+import { readBuildInfo } from './build-info.mjs'
 import { appDirectory, commitOf, installedDirectory, installService, lingerNote, lingering, removeService, restartService, serviceInstalled, servicePlan, serviceRunning, siteVersion, update } from './install.mjs'
 import { acquireLock, ensureHome, readJson, runningPid, writeJson } from './state.mjs'
 import { destinationsOf, exclude, reconcile, setWorkspace, workspaceOf } from './workspace.mjs'
@@ -115,6 +116,15 @@ function worktrees () {
   })
 }
 
+/** What the package says about itself. A damaged file is reported, never hidden: the status must still answer. */
+function packageBuild () {
+  try {
+    return readBuildInfo(appDirectory())
+  } catch (error) {
+    return { damaged: error.message }
+  }
+}
+
 async function readStatus (withTools) {
   const pairing = readJson(files.pairing, null)
   const pid = runningPid(home)
@@ -129,6 +139,8 @@ async function readStatus (withTools) {
   return {
     home,
     logPath: join(home, 'executor.log'),
+    // The revision this package was built from (null for a checkout). The window and the menu bar show it.
+    build: packageBuild(),
     running: pid,
     paired: pairing && { site: pairing.site, name: pairing.name, revoked: pairing.revoked === true },
     connected: Boolean(pid && status.connected),
@@ -710,15 +722,30 @@ const commands = {
   async version (args) {
     const pairing = readJson(files.pairing, null)
     const directory = appDirectory()
-    const here = await commitOf(directory)
+    // A package carries the revision it was built from and is not asked anything else. A checkout asks Git.
+    const built = readBuildInfo(directory)
+    const here = built ? built.commit : await commitOf(directory)
+    const dirty = built ? built.dirty : null
     const site = pairing ? await siteVersion(pairing.site).catch(() => null) : null
     const managed = directory === (existsSync(installedDirectory(home)) ? realpathSync(installedDirectory(home)) : null)
-    if (args.includes('--json')) return console.log(JSON.stringify({ commit: here, installed: managed, site: site?.commit ?? null, siteRevision: site?.revision ?? null }))
-    console.log(`This computer: ${here?.slice(0, 7) ?? 'not a Git checkout'}${managed ? ' (made by the installer)' : ` (${directory})`}`)
+    // A build of uncommitted changes is never "the same" as a commit, even when its commit is the one the site runs.
+    const known = site && here ? (site.commit ? site.commit === here : Boolean(site.revision && here.startsWith(site.revision))) : null
+    const same = known === null ? null : known && !dirty
+    if (args.includes('--json')) {
+      return console.log(JSON.stringify({
+        commit: here, dirty, source: built ? 'package' : here ? 'git' : null, installed: managed,
+        site: site?.commit ?? null, siteRevision: site?.revision ?? null, sameAsSite: same
+      }))
+    }
+    const where = built ? 'built into this app' : managed ? 'made by the installer' : directory
+    console.log(`This computer: ${built?.label ?? here?.slice(0, 7) ?? 'not a Git checkout'} (${where})`)
+    if (dirty) console.log('This app was built from a tree with changes that were not committed. It is not that commit')
     if (site) {
-      const same = site.commit ? site.commit === here : site.revision && here?.startsWith(site.revision)
       console.log(`The site:      ${site.revision ?? site.commit?.slice(0, 7) ?? 'did not say'}${same ? ' - the same' : ''}`)
-      if (!same) console.log(managed ? 'Run `update` to move this computer to it' : 'This copy is not the installer\'s: update it with Git yourself')
+      if (!same) {
+        console.log(built ? 'Install the app that was built from the revision the site runs'
+          : managed ? 'Run `update` to move this computer to it' : 'This copy is not the installer\'s: update it with Git yourself')
+      }
     }
   },
 
