@@ -1,5 +1,6 @@
 import { billingOn, fundingBlock, limitReason } from './plan-limits.mjs'
 // Which waiting task a computer takes next, with which agent, and why (F19, F21).
+import { agentsWithSkillNames } from './device-row.mjs'
 import { reserve } from './budget.mjs'
 import { agentReason, AGENT_MODES, closedReason, managerBlock, revisionOnClone } from './routing.mjs'
 
@@ -11,7 +12,8 @@ const MAX_PAGES = 10
 /** The device row, locked, with whether the local time of its owner is inside the working hours. */
 export async function lockDevice (db, deviceId) {
   const { rows: [device] } = await db.query(
-    `SELECT *, CASE
+    `SELECT id, account_id, name, labels, paused, accepting_work, slots, hours_from, hours_to, hours_zone, allowed_agents,
+       stats, concierge_settings, allow_rules, project_rules, ${agentsWithSkillNames('agents')} AS agents, CASE
        WHEN hours_from IS NULL THEN true
        WHEN hours_from <= hours_to THEN (now() AT TIME ZONE hours_zone)::time BETWEEN hours_from AND hours_to
        ELSE (now() AT TIME ZONE hours_zone)::time >= hours_from OR (now() AT TIME ZONE hours_zone)::time <= hours_to

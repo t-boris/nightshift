@@ -426,3 +426,8 @@ person's computer", my own assumption, where the owner wanted the opposite.
 - Run the whole suite in a pristine checkout before a candidate leaves a step (BUG-020, BUG-021). Three steps ran only the tests of the files they touched and passed. The full run found a lint that fails on a Wave 1 file and a test that needs a generated folder. The second one passed locally only because an earlier test file in the same process had made the folder; CI runs the files in four shards, so the file order of a laptop run proves nothing. Repeat the run of the shard that holds a new test, in a fresh checkout that has only had `npm ci`.
 - A test helper that is kinder than the platform hides the bug it exists to catch. The DOM harness skipped null and undefined in append and replaceChildren, a browser draws them as text, and the GitHub import card showed "null" on the site with every test green. A lint that reads call sites cannot see a value that is null only at run time; assert on the rendered text as well.
 - Code that generates a folder other processes read must never remove it. `rm -rf` then copy is a race for every second process; write only what changed, by rename, and remove only what is no longer wanted.
+
+### Running costs
+
+- What is asked every second is part of the design, not a detail. One wide JSON column in the row that every request of a computer reads was most of the database traffic and took the site down through the provider's monthly allowance. Name the columns of a query that runs on a timer, and test what leaves the database (`test/egress.test.mjs`).
+- Before a release, look at the allowance that is left with the database provider. Health checks are green until the moment the provider stops the database.

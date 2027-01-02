@@ -42,6 +42,8 @@ const REQUEST_MS = Number(process.env.NIGHTSHIFT_REQUEST_MS) || 10000
 const VOICE_MS = Number(process.env.NIGHTSHIFT_VOICE_MS) || 2000
 const XRAY_MS = Number(process.env.NIGHTSHIFT_XRAY_MS) || 1500
 const TOOLS_MS = Number(process.env.NIGHTSHIFT_TOOLS_MS) || 1000
+// Over WebSocket the service says when there is work of these kinds. This look is for a message that was lost.
+const SWEEP_MS = Number(process.env.NIGHTSHIFT_SWEEP_MS) || 30000
 const RECORDING_MS = Number(process.env.NIGHTSHIFT_RECORDING_MS) || 3000
 
 /** The owner's pause switch: a file, so the menu app and the command line share it with a running executor. */
@@ -279,8 +281,9 @@ export class ExecutorClient {
     this.#timers.push(setInterval(() => { if (this.#welcomed) this.#requests().catch(() => {}) }, REQUEST_MS))
     // Over WebSocket the service says when there is sound to take. Over plain requests it has to be asked.
     this.#timers.push(setInterval(() => { if (this.#welcomed && this.#transport === 'https') this.#voice() }, VOICE_MS))
-    this.#timers.push(setInterval(() => { if (this.#welcomed) this.#xray() }, XRAY_MS))
-    this.#timers.push(setInterval(() => { if (this.#welcomed) this.#tools() }, TOOLS_MS))
+    this.#timers.push(setInterval(() => { if (this.#welcomed && this.#transport === 'https') this.#xray() }, XRAY_MS))
+    this.#timers.push(setInterval(() => { if (this.#welcomed && this.#transport === 'https') this.#tools() }, TOOLS_MS))
+    this.#timers.push(setInterval(() => { if (this.#welcomed) { this.#xray(); this.#tools() } }, SWEEP_MS))
     // Recordings are expired and erased whether or not the service can be reached.
     this.#timers.push(setInterval(() => this.#recordings(), RECORDING_MS))
     while (!this.#stopped) {
@@ -727,6 +730,8 @@ export class ExecutorClient {
       this.#send({ type: 'availability', accepting })
       this.log(accepting ? 'Accepting new work again' : 'Paused: running work continues, nothing new starts')
       this.#status()
+      // What was announced during the pause was not taken, and is not announced again.
+      if (accepting) { this.#xray(); this.#tools() }
     }
     for (const slot of this.#running.values()) {
       if (!slot.runner) continue

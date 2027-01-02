@@ -11,6 +11,7 @@ import { repositoryDefaults, resolveWorkerSettings, settingsForAgent, workerSett
 import { roleOptions, snapshot, scopedRole } from './roles.mjs'
 import { ruleFor, sanitizeApprovalDetail, scopedRule, scopeLabels } from './rules.mjs'
 import { conciergeMode } from './agents.mjs'
+import { agentsWithSkillNames } from './device-row.mjs'
 
 const text = (value, name, max) => {
   if (typeof value !== 'string' || !value.trim()) throw new HttpError(400, `${name} is required`)
@@ -762,7 +763,7 @@ export const starterName = generation => `(SELECT account.name FROM account WHER
 export async function overview (pool, accountId) {
   const [devices, repositories, tasks, active, concierges, conversations, projectRepositories] = await Promise.all([
     // Presence comes from the database, so the answer is the same whichever instance holds the connection.
-    pool.query(`SELECT id, name, platform, created_at, revoked_at, last_seen_at, transport, agents, concierge_settings,
+    pool.query(`SELECT id, name, platform, created_at, revoked_at, last_seen_at, transport, ${agentsWithSkillNames('agents')} AS agents, concierge_settings,
                   allow_rules, coalesce(project_rules, '[]'::jsonb) AS project_rules, stats, note, labels, workspace_settings,
                   accepting_work AS accepting, slots, hours_from, hours_to, hours_zone, allowed_agents, paused,
                   (SELECT count(*)::int FROM attempt a WHERE a.device_id = device.id AND a.state = 'open') AS load, (revoked_at IS NULL AND coalesce(connected_until > now(), false)) AS online

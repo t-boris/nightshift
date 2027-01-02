@@ -17,6 +17,7 @@ import * as discussions from './shared/discussions.js'
 import * as files from './shared/files.js'
 import * as deployments from './shared/deployments.js'
 import { icon } from './shared/icons.js'
+import { pollDelay } from './shared/pace.js'
 
 const $ = id => document.getElementById(id)
 const invoke = (...args) => window.__TAURI__.core.invoke(...args)
@@ -328,6 +329,14 @@ async function checkAuthStatus () {
   return true
 }
 
+// Requests that failed one after another, so that a site in trouble is asked less often.
+let failures = 0
+
+// A window that comes back into view is brought up to date at once.
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && active && authState?.signedIn) refreshWorkspace()
+})
+
 export async function refreshWorkspace ({ fresh = true } = {}) {
   clearTimeout(pollTimer)
   if (!active) return
@@ -387,7 +396,9 @@ export async function refreshWorkspace ({ fresh = true } = {}) {
     if (here === 'work' || selectedTaskId) renderProjectTasks(page.kind === 'task' ? page.detail : null)
 
     showWorkspaceScreen()
+    failures = 0
   } catch (error) {
+    failures = error.status >= 400 && error.status < 500 ? 0 : failures + 1
     if (error.status === 401) {
       rawOverview = null
       overview = null
@@ -406,7 +417,7 @@ export async function refreshWorkspace ({ fresh = true } = {}) {
       again = false
       pollTimer = setTimeout(() => refreshWorkspace({ fresh: true }), 0)
     } else if (active && authState?.signedIn) {
-      pollTimer = setTimeout(() => refreshWorkspace({ fresh: true }), POLL_MS)
+      pollTimer = setTimeout(() => refreshWorkspace({ fresh: true }), pollDelay(POLL_MS, { hidden: document.hidden, failures }))
     }
   }
 }
