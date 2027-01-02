@@ -133,6 +133,8 @@ export async function capturePage ({
     '--disable-component-update',
     '--metrics-recording-only',
     '--mute-audio',
+    '--use-mock-keychain',
+    '--password-store=basic',
     'about:blank'
   ]
 
@@ -413,6 +415,6 @@ export async function capturePage ({
         }, 1200))
       ])
     }
-    rmSync(profile, { recursive: true, force: true })
+    try { rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }) } catch {}
   }
 }
