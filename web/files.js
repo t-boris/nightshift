@@ -320,7 +320,7 @@ export function renderPage (project, rerender) {
 
     const captureCard = el('section', { class: 'ws-card' },
       el('h3', {}, 'Capture UI Preview on test data'),
-      el('p', { class: 'hint' }, 'Runs only against allowlisted origins on your own Mac. Forbidden origins are refused.'),
+      el('p', { class: 'hint' }, 'Captures a real rendered screenshot via a local headless Chromium/Chrome browser in a throw-away profile, restricted strictly to allowlisted origins. Fails closed if no browser is installed.'),
       el('div', { class: 'ws-fields' },
         el('label', {}, 'Target URL', urlIn),
         el('label', {}, 'Route', routeIn),

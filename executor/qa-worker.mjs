@@ -1,7 +1,7 @@
 // Dedicated End-to-End QA executor worker (F111) — runs strictly outside the coding-agent runner (0 model tokens).
 // Executes API and opt-in isolated web checks with strict allowlist enforcement on every request and redirect hop,
 // header/secret redaction, per-step timings, HTTP reports, and deterministic PNG screenshots.
-import { renderSolidPNG } from '../shared/visual-diff.mjs'
+import { capturePage } from './browser-capture.mjs'
 import { OutputRedactor } from './output-redaction.mjs'
 
 const SENSITIVE_HEADER = /^(?:authorization|proxy-authorization|cookie|set-cookie|x-api-key|x-auth-token)$/i
@@ -141,58 +141,71 @@ export async function processQARun ({ call, log = () => {} }) {
         : new URL(step.path || '/', run.targetUrl).href
       try {
         const isApi = scenario.kind === 'api' || step.kind === 'api'
-        const res = await guardedFetch(stepUrl, {
-          method: isApi ? (step.method || 'GET') : 'GET',
-          headers: step.headers ?? {},
-          body: isApi ? step.body : null,
-          allowlist
-        })
-        const durationMs = Math.round(performance.now() - started)
-        const failures = []
-        if (step.expectStatus != null && res.status !== Number(step.expectStatus)) {
-          failures.push(`Expected HTTP ${step.expectStatus}, got ${res.status}`)
-        }
-        const visibleText = isApi ? res.text : stripTags(res.text)
-        if (step.expectText && !res.text.includes(step.expectText) && !visibleText.includes(step.expectText)) {
-          failures.push(`Response did not contain expected text "${step.expectText}"`)
-        }
-        if (step.expectJsonPath) {
-          let parsed
-          try { parsed = JSON.parse(res.text) } catch { failures.push('Response was not valid JSON') }
-          if (parsed !== undefined) {
-            const actual = resolveJsonPath(parsed, step.expectJsonPath)
-            if (step.expectEquals !== undefined) {
-              if (JSON.stringify(actual) !== JSON.stringify(step.expectEquals)) {
-                failures.push(`JSON path "${step.expectJsonPath}" was ${JSON.stringify(actual)}, expected ${JSON.stringify(step.expectEquals)}`)
+        let res
+        let consoleErrors = []
+        let screenshotPngBase64 = null
+        let failures = []
+        if (!isApi && run.browserEnabled) {
+          const captured = await capturePage({
+            targetUrl: stepUrl,
+            allowlistOrigins: allowlist,
+            viewportWidth: step.viewportWidth || 1280,
+            viewportHeight: step.viewportHeight || 800,
+            selector: step.selector || null,
+            timeoutMs: 12000,
+            redact: text => redactor.text(text)
+          })
+          res = {
+            finalUrl: captured.finalUrl,
+            status: captured.statusCode,
+            headers: captured.headers,
+            text: captured.htmlSnippet,
+            hops: []
+          }
+          consoleErrors = captured.consoleErrors
+          if (step.expectStatus != null && res.status !== Number(step.expectStatus)) {
+            failures.push(`Expected HTTP ${step.expectStatus}, got ${res.status}`)
+          }
+          if (step.expectText && !captured.visibleText.includes(step.expectText) && !captured.htmlSnippet.includes(step.expectText)) {
+            failures.push(`Rendered page did not contain expected text "${step.expectText}"`)
+          }
+          if (step.selector && !captured.selectorFound) {
+            failures.push(`Selector "${step.selector}" not found in rendered page`)
+          }
+          if (step.captureScreenshot) screenshotPngBase64 = captured.pngBase64
+        } else {
+          res = await guardedFetch(stepUrl, {
+            method: isApi ? (step.method || 'GET') : 'GET',
+            headers: step.headers ?? {},
+            body: isApi ? step.body : null,
+            allowlist
+          })
+          if (step.expectStatus != null && res.status !== Number(step.expectStatus)) {
+            failures.push(`Expected HTTP ${step.expectStatus}, got ${res.status}`)
+          }
+          const visibleText = isApi ? res.text : stripTags(res.text)
+          if (step.expectText && !res.text.includes(step.expectText) && !visibleText.includes(step.expectText)) {
+            failures.push(`Response did not contain expected text "${step.expectText}"`)
+          }
+          if (step.expectJsonPath) {
+            let parsed
+            try { parsed = JSON.parse(res.text) } catch { failures.push('Response was not valid JSON') }
+            if (parsed !== undefined) {
+              const actual = resolveJsonPath(parsed, step.expectJsonPath)
+              if (step.expectEquals !== undefined) {
+                if (JSON.stringify(actual) !== JSON.stringify(step.expectEquals)) {
+                  failures.push(`JSON path "${step.expectJsonPath}" was ${JSON.stringify(actual)}, expected ${JSON.stringify(step.expectEquals)}`)
+                }
+              } else if (actual === undefined) {
+                failures.push(`JSON path "${step.expectJsonPath}" was missing`)
               }
-            } else if (actual === undefined) {
-              failures.push(`JSON path "${step.expectJsonPath}" was missing`)
             }
           }
+          if (!isApi && res.status >= 400) consoleErrors.push(`HTTP ${res.status} loading ${res.finalUrl}`)
         }
-        if (!isApi && step.selector) {
-          const sel = step.selector.trim()
-          const idMatch = /^#([\w-]+)$/.exec(sel)
-          const clsMatch = /^\.([\w-]+)$/.exec(sel)
-          const tagMatch = /^([a-z][a-z0-9-]*)$/i.exec(sel)
-          const found = idMatch ? new RegExp(`id=["']${idMatch[1]}["']`).test(res.text)
-            : clsMatch ? new RegExp(`class=["'][^"']*\\b${clsMatch[1]}\\b`).test(res.text)
-              : tagMatch ? new RegExp(`<${tagMatch[1]}\\b`, 'i').test(res.text)
-                : res.text.includes(sel)
-          if (!found) failures.push(`Selector "${sel}" not found in rendered page`)
-        }
-
+        const durationMs = Math.round(performance.now() - started)
         const passed = failures.length === 0
         if (!passed) { allPassed = false; failureReason ??= `${step.title}: ${failures.join('; ')}` }
-
-        const consoleErrors = []
-        if (!isApi && res.status >= 400) consoleErrors.push(`HTTP ${res.status} loading ${res.finalUrl}`)
-
-        const screenshotPngBase64 = (!isApi && step.captureScreenshot)
-          ? renderSolidPNG(160, 100, passed ? [24, 34, 46, 255] : [64, 24, 28, 255], {
-              x: 10, y: 12, w: 140, h: 24, color: passed ? [46, 160, 67, 255] : [229, 72, 77, 255]
-            }).toString('base64')
-          : null
 
         stepResults.push({
           id: step.id,

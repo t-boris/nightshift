@@ -184,8 +184,9 @@ export async function requestRepoRead (pool, accountId, projectId, input = {}, {
 
   if (onQueued) onQueued()
 
-  // Wait briefly for the online Mac executor to complete interactive tree/search/blob reads.
-  const deadline = Date.now() + Math.max(0, Math.min(waitMs, 10000))
+  // Wait briefly for the online Mac executor to complete interactive tree/search/blob/preview reads.
+  const defaultCap = kind === 'preview_capture' ? 20000 : 10000
+  const deadline = Date.now() + Math.max(0, Math.min(waitMs, defaultCap))
   while (Date.now() < deadline) {
     const job = await getReadJob(pool, accountId, created.id)
     if (['succeeded', 'failed', 'blocked'].includes(job.status)) return job
@@ -257,6 +258,8 @@ export async function finishReadJob (pool, deviceId, jobId, body = {}) {
     let savedSnapshotId = null
     if (status === 'succeeded' && job.kind === 'preview_capture' && body.result?.pngBase64) {
       const p = job.params ?? {}
+      const decoded = decodePNG(body.result.pngBase64)
+      if (!decoded) throw new HttpError(400, 'Preview capture did not return a valid PNG image.')
       savedSnapshotId = newId('snap')
       await db.query(
         `INSERT INTO ui_preview_snapshot (
@@ -264,7 +267,7 @@ export async function finishReadJob (pool, deviceId, jobId, body = {}) {
            viewport_width, viewport_height, revision_sha, seed_key, png_base64, console_errors
          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
         [savedSnapshotId, job.project_id, p.workItemId || null, p.prototypeId || null, job.initiator_account_id,
-          p.label || 'capture', p.route || '/', p.viewportWidth || 1440, p.viewportHeight || 900,
+          p.label || 'capture', p.route || '/', decoded.width || p.viewportWidth || 1440, decoded.height || p.viewportHeight || 900,
           body.result.observedSha || job.resolved_sha, p.seedKey || 'default',
           body.result.pngBase64, JSON.stringify(body.result.consoleErrors ?? [])])
     }

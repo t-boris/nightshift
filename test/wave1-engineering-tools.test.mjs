@@ -22,7 +22,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createBrowser } from './dom-harness.mjs'
 import { createDatabase, Executor, Service, until } from './helpers.mjs'
-import { encodePNG } from '../shared/visual-diff.mjs'
+import { decodePNG, encodePNG } from '../shared/visual-diff.mjs'
+import { capturePage, findBrowserBinary } from '../executor/browser-capture.mjs'
 import { siteApi, siteAuthPoll, siteAuthStart, siteSignOut, siteStatus } from '../executor/site-session.mjs'
 
 // BUG-020: an absent optional element must draw nothing. A browser turns null, undefined and false that are passed to
@@ -51,7 +52,9 @@ const targetState = {
   healthReady: true,
   healthStatus: 200,
   flakyStatus: 500,
-  pageVariant: 'before'
+  pageVariant: 'before',
+  pageComment: 'c1',
+  pageConsoleError: ''
 }
 
 const api = (cookie, path, method = 'GET', body, headers = {}) =>
@@ -127,7 +130,12 @@ before(async () => {
       return res.end(JSON.stringify({ ok: targetState.flakyStatus === 200 }))
     }
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
-    res.end(`<!doctype html><html><body><h1>Wave 1 Preview (${targetState.pageVariant})</h1></body></html>`)
+    const bg = targetState.pageVariant === 'after' ? '#132a13' : '#161b22'
+    const accent = targetState.pageVariant === 'after' ? '#e5484d' : '#58a6ff'
+    const errScript = targetState.pageConsoleError
+      ? `<script>console.error(${JSON.stringify(targetState.pageConsoleError)})</script>`
+      : ''
+    res.end(`<!doctype html><html><head><title>Preview ${targetState.pageVariant}</title><style>body{margin:0;padding:24px;background:${bg};color:#fff;font:20px sans-serif}.box{width:220px;height:80px;background:${accent}}</style></head><body><!-- ${targetState.pageComment} --><h1>Wave 1 Preview (${targetState.pageVariant})</h1><div id="hero" class="box"></div>${errScript}</body></html>`)
   })
   await new Promise(resolve => targetServer.listen(0, '127.0.0.1', resolve))
   targetPort = targetServer.address().port
@@ -672,27 +680,114 @@ test('4. Files/Docs by SHA, Safe HTML Prototype & UI Preview with Visual Diff (F
   assert.match(csp, /sandbox allow-scripts/i)
   assert.doesNotMatch(csp, /allow-same-origin/i)
 
-  // UI Preview capture on allowlisted test server vs forbidden origin + before/after visual diff
+  // BUG-027: Missing local browser MUST fail closed (never emit a fake colour-block PNG)
   const baseUrl = `http://127.0.0.1:${targetPort}`
+  const prevBrowserBin = process.env.NIGHTSHIFT_BROWSER_BIN
+  try {
+    process.env.NIGHTSHIFT_BROWSER_BIN = 'none'
+    await assert.rejects(
+      () => capturePage({ targetUrl: baseUrl, allowlistOrigins: [baseUrl], viewportWidth: 640, viewportHeight: 400 }),
+      err => err.code === 'NO_BROWSER' && /Chrome|Chromium/i.test(err.message)
+    )
+  } finally {
+    if (prevBrowserBin === undefined) delete process.env.NIGHTSHIFT_BROWSER_BIN
+    else process.env.NIGHTSHIFT_BROWSER_BIN = prevBrowserBin
+  }
+
+  // UI Preview capture on allowlisted test server vs forbidden origin + before/after visual diff
   const forbiddenCapture = await api(alice, `projects/${projectId}/files/read`, 'POST', {
     kind: 'preview_capture', projectRepositoryId: logicalRepoId, deviceId: deviceA, resolvedSha: shaV1,
     targetUrl: `http://127.0.0.1:${roguePort}`, allowlistOrigins: [baseUrl], route: '/', label: 'forbidden'
   })
   assert.ok(forbiddenCapture.status >= 400 || forbiddenCapture.body.status !== 'succeeded', 'forbidden origin must be refused')
 
-  targetState.pageVariant = 'before'
-  const capBefore = await api(alice, `projects/${projectId}/files/read`, 'POST', {
-    kind: 'preview_capture', projectRepositoryId: logicalRepoId, deviceId: deviceA, resolvedSha: shaV1,
-    targetUrl: baseUrl, allowlistOrigins: [baseUrl], route: '/', label: 'before', seedKey: 'seed-a'
-  })
-  assert.equal(capBefore.body.status, 'succeeded', JSON.stringify(capBefore.body))
+  if (findBrowserBinary()) {
+    // Off-allowlist redirect during real CDP capture MUST be blocked by CDP Fetch allowlist
+    const redirCapture = await api(alice, `projects/${projectId}/files/read`, 'POST', {
+      kind: 'preview_capture', projectRepositoryId: logicalRepoId, deviceId: deviceA, resolvedSha: shaV1,
+      targetUrl: `${baseUrl}/redirect-evil`, allowlistOrigins: [baseUrl], route: '/redirect-evil', label: 'redir',
+      viewportWidth: 640, viewportHeight: 400
+    })
+    assert.equal(redirCapture.body.status, 'blocked', JSON.stringify(redirCapture.body))
+    assert.match(redirCapture.body.reason, /allowlist/i)
 
-  targetState.pageVariant = 'after'
-  const capAfter = await api(alice, `projects/${projectId}/files/read`, 'POST', {
-    kind: 'preview_capture', projectRepositoryId: logicalRepoId, deviceId: deviceA, resolvedSha: shaV1,
-    targetUrl: baseUrl, allowlistOrigins: [baseUrl], route: '/', label: 'after', seedKey: 'seed-a'
-  })
-  assert.equal(capAfter.body.status, 'succeeded', JSON.stringify(capAfter.body))
+    // Real rendered screenshot at exact viewport (640x400), plus HTML-comment-only change MUST produce 0 pixel diff!
+    targetState.pageVariant = 'before'
+    targetState.pageComment = 'comment-one'
+    targetState.pageConsoleError = ''
+    const capBefore = await api(alice, `projects/${projectId}/files/read`, 'POST', {
+      kind: 'preview_capture', projectRepositoryId: logicalRepoId, deviceId: deviceA, resolvedSha: shaV1,
+      targetUrl: baseUrl, allowlistOrigins: [baseUrl], route: '/', label: 'before', seedKey: 'seed-a',
+      viewportWidth: 640, viewportHeight: 400
+    })
+    assert.equal(capBefore.body.status, 'succeeded', JSON.stringify(capBefore.body))
+    const decodedBefore = decodePNG(capBefore.body.result.pngBase64)
+    assert.equal(decodedBefore?.width, 640, 'captured screenshot must match exact viewport width (not viewport/8)')
+    assert.equal(decodedBefore?.height, 400, 'captured screenshot must match exact viewport height (not viewport/8)')
+
+    targetState.pageComment = 'comment-two-invisible-only'
+    const capSameVisual = await api(alice, `projects/${projectId}/files/read`, 'POST', {
+      kind: 'preview_capture', projectRepositoryId: logicalRepoId, deviceId: deviceA, resolvedSha: shaV1,
+      targetUrl: baseUrl, allowlistOrigins: [baseUrl], route: '/', label: 'before-comment-only', seedKey: 'seed-a',
+      viewportWidth: 640, viewportHeight: 400
+    })
+    assert.equal(capSameVisual.body.status, 'succeeded', JSON.stringify(capSameVisual.body))
+    const cmpComment = await api(alice, `projects/${projectId}/previews/compare`, 'POST', {
+      beforeId: capBefore.body.result.snapshotId, afterId: capSameVisual.body.result.snapshotId
+    })
+    assert.equal(cmpComment.status, 200)
+    assert.equal(cmpComment.body.diff.diffPixels, 0, 'HTML-comment-only change must NOT alter rendered pixels')
+    assert.equal(cmpComment.body.diff.matched, true)
+
+    // Visible UI change + real console.error captured in consoleErrors
+    targetState.pageVariant = 'after'
+    targetState.pageConsoleError = 'Preview runtime boom'
+    const capAfter = await api(alice, `projects/${projectId}/files/read`, 'POST', {
+      kind: 'preview_capture', projectRepositoryId: logicalRepoId, deviceId: deviceA, resolvedSha: shaV1,
+      targetUrl: baseUrl, allowlistOrigins: [baseUrl], route: '/', label: 'after', seedKey: 'seed-a',
+      viewportWidth: 640, viewportHeight: 400
+    })
+    assert.equal(capAfter.body.status, 'succeeded', JSON.stringify(capAfter.body))
+    assert.ok(capAfter.body.result.consoleErrors.some(e => e.includes('Preview runtime boom')),
+      `expected real console error, got ${JSON.stringify(capAfter.body.result.consoleErrors)}`)
+    const cmpVisual = await api(alice, `projects/${projectId}/previews/compare`, 'POST', {
+      beforeId: capBefore.body.result.snapshotId, afterId: capAfter.body.result.snapshotId
+    })
+    assert.equal(cmpVisual.status, 200)
+    assert.ok(cmpVisual.body.diff.diffPixels > 0 && cmpVisual.body.diff.matched === false, 'real visual change must produce pixel diff')
+    targetState.pageConsoleError = ''
+
+    // Opt-in Web QA run with browserEnabled=true captures a real viewport PNG & verifies rendered DOM
+    const webRealSc = await api(alice, `projects/${projectId}/qa/scenarios`, 'POST', {
+      name: 'Real CDP Web Check',
+      kind: 'web',
+      targetUrl: baseUrl,
+      allowlistOrigins: [baseUrl],
+      browserEnabled: true,
+      steps: [{ kind: 'web', title: 'Render hero', path: '/', expectStatus: 200, selector: '#hero', expectText: 'Wave 1 Preview (after)', captureScreenshot: true }]
+    })
+    assert.equal(webRealSc.status, 201)
+    const webRealRun = await api(alice, `projects/${projectId}/qa/runs`, 'POST', {
+      scenarioId: webRealSc.body.id, deviceId: deviceA, browserEnabled: true
+    }, { 'idempotency-key': 'qa-web-real-cdp-1' })
+    assert.equal(webRealRun.status, 201)
+    const webRealDone = await until(async () => {
+      const r = (await api(alice, `qa/runs/${webRealRun.body.id}`)).body
+      return !['queued', 'running'].includes(r.status) && r
+    }, 'real CDP web QA run', 25000)
+    assert.equal(webRealDone.status, 'passed', JSON.stringify(webRealDone))
+    const qaShot = decodePNG(webRealDone.stepResults[0]?.screenshotPngBase64)
+    assert.equal(qaShot?.width, 1280)
+    assert.equal(qaShot?.height, 800)
+  } else {
+    // Headless CI host without Chrome/Chromium MUST fail closed with clear browser-missing reason
+    const noBrowserCap = await api(alice, `projects/${projectId}/files/read`, 'POST', {
+      kind: 'preview_capture', projectRepositoryId: logicalRepoId, deviceId: deviceA, resolvedSha: shaV1,
+      targetUrl: baseUrl, allowlistOrigins: [baseUrl], route: '/', label: 'no-browser', seedKey: 'seed-a'
+    })
+    assert.equal(noBrowserCap.body.status, 'failed')
+    assert.match(noBrowserCap.body.reason, /Chrome|Chromium/i)
+  }
 
   // Also test deterministic visual diff on two labeled PNG snapshots with known pixel delta
   const snap1 = await api(alice, `projects/${projectId}/previews/snapshots`, 'POST', {

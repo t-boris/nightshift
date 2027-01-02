@@ -7,7 +7,7 @@ import { repositoryAddress } from '../shared/address.mjs'
 import { isExcludedRepoPath, normalizeRepoPath, resolveRepoRelativePath } from '../shared/document-files.mjs'
 import { markdownSkeleton, splitMarkdown } from '../shared/markdown-chunker.mjs'
 import { sha256 } from '../shared/protocol.mjs'
-import { renderSolidPNG } from '../shared/visual-diff.mjs'
+import { capturePage } from './browser-capture.mjs'
 import { gitAddress } from './git.mjs'
 import { OutputRedactor } from './output-redaction.mjs'
 import { verifyCommit } from './xray/git-reader.mjs'
@@ -107,42 +107,35 @@ export async function processRepoReadJob ({ pairing, call, log = () => {}, repos
 
     if (job.kind === 'preview_capture') {
       const allowlist = Array.isArray(params.allowlistOrigins) ? params.allowlistOrigins : []
-      let current = String(params.targetUrl || '')
-      for (let hop = 0; hop <= 5; hop++) {
-        const origin = new URL(current).origin
-        if (!allowlist.includes(origin)) {
-          await finish('blocked', { reason: `Forbidden origin ${origin} rejected by UI Preview allowlist.` })
-          return true
-        }
-        const res = await fetch(current, { method: 'GET', redirect: 'manual', signal: AbortSignal.timeout(8000) })
-        if (res.status >= 300 && res.status < 400 && res.headers.get('location')) {
-          current = new URL(res.headers.get('location'), current).href
-          continue
-        }
-        const html = await res.text()
-        const title = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1]?.trim() || params.route || '/'
-        const consoleErrors = res.status >= 400 ? [`HTTP ${res.status} on ${current}`] : []
-        // Encode a deterministic visual fingerprint from HTML length & content hash so before/after diffs are real & reproducible.
-        const hashByte = parseInt(sha256(html).slice(0, 2), 16)
-        const w = Math.min(320, Math.max(80, Math.round((params.viewportWidth || 1440) / 8)))
-        const h = Math.min(240, Math.max(60, Math.round((params.viewportHeight || 900) / 8)))
-        const png = renderSolidPNG(w, h, [22, 26, 33, 255], {
-          x: 8, y: 8, w: Math.max(20, w - 16), h: Math.max(16, Math.round(h / 3)),
-          color: res.status < 400 ? [45, Math.min(220, 100 + (hashByte % 110)), 180, 255] : [229, 72, 77, 255]
+      const targetUrl = String(params.targetUrl || '')
+      try {
+        const captured = await capturePage({
+          targetUrl,
+          allowlistOrigins: allowlist,
+          viewportWidth: params.viewportWidth || 1440,
+          viewportHeight: params.viewportHeight || 900,
+          timeoutMs: 12000,
+          redact: text => redactor.text(text)
         })
         await finish('succeeded', {
           result: {
-            finalUrl: current,
-            statusCode: res.status,
-            title: redactor.text(title),
+            finalUrl: captured.finalUrl,
+            statusCode: captured.statusCode,
+            title: captured.title || params.route || '/',
             observedSha: job.resolvedSha,
-            consoleErrors,
-            pngBase64: png.toString('base64')
+            consoleErrors: captured.consoleErrors,
+            width: captured.width,
+            height: captured.height,
+            pngBase64: captured.pngBase64
           }
         })
-        return true
+      } catch (err) {
+        if (err.blockedOrigin) {
+          await finish('blocked', { reason: redactor.text(err.message) })
+        } else {
+          await finish('failed', { reason: redactor.text(err.message || 'UI Preview capture failed.') })
+        }
       }
-      await finish('failed', { reason: 'Too many redirects while capturing UI preview.' })
       return true
     }
 

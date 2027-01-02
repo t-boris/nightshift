@@ -590,7 +590,7 @@ export async function createApp ({
       fields: ['kind', 'resolvedSha', 'path', 'query', 'targetUrl', 'allowlistOrigins', 'route', 'label', 'seedKey', 'viewportWidth', 'viewportHeight', 'waitMs']
     }, async ({ response, account, params, body }) =>
       json(response, 200, await files.requestRepoRead(pool, account, params.project, body, {
-        waitMs: body.waitMs !== undefined ? Number(body.waitMs) : 6000,
+        waitMs: body.waitMs !== undefined ? Number(body.waitMs) : (body.kind === 'preview_capture' ? 15000 : 6000),
         onQueued: () => channel.tick()
       }))),
     route('GET', '/api/repo-reads/:repoReadJob', {}, async ({ response, account, params }) =>
