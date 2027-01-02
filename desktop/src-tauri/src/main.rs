@@ -39,6 +39,14 @@ struct Items {
 #[derive(Default)]
 struct Last(Mutex<Value>);
 
+#[derive(Default)]
+struct InitialPage(Mutex<Option<String>>);
+
+#[tauri::command]
+fn initial_page(state: State<InitialPage>) -> Option<String> {
+    state.0.lock().unwrap().take()
+}
+
 #[derive(Serialize)]
 struct CliResult {
     code: i32,
@@ -381,14 +389,16 @@ fn menu_action(app: &AppHandle, id: &str) {
 }
 
 fn main() {
+    let open_workspace = std::env::args().any(|arg| arg == "--open-workspace");
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(Last::default())
+        .manage(InitialPage(Mutex::new(if open_workspace { Some("workspace".to_string()) } else { None })))
         .invoke_handler(tauri::generate_handler![
-            cli, start_executor, pick_folder, pick_file, open_site,
+            cli, start_executor, pick_folder, pick_file, open_site, initial_page,
             site_auth_status, site_auth_start, site_auth_poll, site_sign_out, site_api
         ])
-        .setup(|app| {
+        .setup(move |app| {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
@@ -440,6 +450,9 @@ fn main() {
                 })
                 .build(app)?;
 
+            if open_workspace {
+                show_settings(&handle);
+            }
             std::thread::spawn(move || {
                 refresh(&handle);
                 // Nothing works before pairing, so the first thing shown is where to do it.

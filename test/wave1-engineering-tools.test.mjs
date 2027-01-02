@@ -998,6 +998,7 @@ test('7. Real Web UI AND Mac Tauri Embedded Workspace: every Wave 1 surface open
     const macWin = await browser.openWindow({
       mode: 'desktop',
       tauriHandler: async (cmd, args) => {
+        if (cmd === 'initial_page') return null
         if (cmd === 'site_auth_status') return siteStatus(execA.home)
         if (cmd === 'site_auth_start') return siteAuthStart(execA.home, args?.site)
         if (cmd === 'site_auth_poll') return siteAuthPoll(execA.home)

@@ -36,6 +36,7 @@ let facet = ''
 let route = null
 let panel = null
 let selectedTaskId = null
+let autoOpenedSingleProject = false
 const rendered = {}
 
 const AGENT_NAMES = { codex: 'Codex', claude: 'Claude Code', copilot: 'GitHub Copilot', antigravity: 'Antigravity', cline: 'Cline' }
@@ -352,7 +353,13 @@ export async function refreshWorkspace ({ fresh = true } = {}) {
       result = await api('/api/overview')
       rawOverview = result
     }
-    const page = await nav.resolve(parsed, result, api)
+    let targetParsed = parsed
+    if (currentHash === '#/projects' && !autoOpenedSingleProject && Array.isArray(result.projects) && result.projects.length === 1) {
+      autoOpenedSingleProject = true
+      currentHash = nav.address({ project: result.projects[0].id, facet: 'overview' })
+      targetParsed = nav.parse(currentHash)
+    }
+    const page = await nav.resolve(targetParsed, result, api)
     const prevProject = project
     view = page.view
     project = page.project
@@ -493,7 +500,7 @@ export function mountWorkspaceHost () {
     }
   })
 
-  $('ws-all-projects')?.addEventListener('click', () => chooseProject(''))
+  $('ws-all-projects')?.addEventListener('click', () => { autoOpenedSingleProject = true; chooseProject('') })
   $('ws-refresh')?.addEventListener('click', () => refreshWorkspace({ fresh: true }))
   $('ws-open-browser')?.addEventListener('click', () => {
     if (authState?.site) {
@@ -509,6 +516,7 @@ export function mountWorkspaceHost () {
     overview = null
     project = ''
     facet = ''
+    autoOpenedSingleProject = false
     authState = { ...(authState ?? {}), signedIn: false, account: null, pending: null }
     showAuthGate()
   })
@@ -536,6 +544,11 @@ export function mountWorkspaceHost () {
   window.__TAURI__?.event?.listen?.('open-project-workspace', () => {
     document.querySelector('[data-show="workspace"]')?.click()
   })
+
+  // Launch flag `--open-workspace` opens the embedded Project Workspace directly on startup.
+  invoke('initial_page').then(page => {
+    if (page === 'workspace') document.querySelector('[data-show="workspace"]')?.click()
+  }).catch(() => {})
 }
 
 if (typeof document !== 'undefined' && $('ws-signin-form')) {
