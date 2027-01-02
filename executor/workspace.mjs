@@ -182,7 +182,6 @@ export async function addToWorkspace (home, { kind, url, name, folder }, github 
         // Only remove the directory we created, and only if nothing else was added there.
         try { rmdirSync(parent) } catch {}
       }
-      if (madeParent) rmSync(parent, { recursive: true, force: true })
       throw new Error((error.stderr || error.message).trim().split('\n').slice(-3).join(' '))
     }
   }

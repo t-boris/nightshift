@@ -39,6 +39,13 @@ import * as questions from './questions.mjs'
 import * as tasks from './tasks.mjs'
 import { usage } from './usage.mjs'
 import * as work from './work.mjs'
+import * as workbench from './workbench.mjs'
+import * as xray from './xray.mjs'
+import * as cockpit from './cockpit.mjs'
+import * as discussions from './discussions.mjs'
+import * as qa from './qa.mjs'
+import * as files from './files.mjs'
+import * as deployments from './deployments.mjs'
 import { roleRoutes } from './roles.mjs'
 import * as workflows from './workflow.mjs'
 
@@ -59,6 +66,14 @@ const COCKPIT = {
   '/calendar.js': ['web/calendar.js', 'text/javascript; charset=utf-8'],
   '/style.css': ['web/style.css', 'text/css; charset=utf-8'],
   '/projects.js': ['web/projects.js', 'text/javascript; charset=utf-8'],
+  '/project-scope.js': ['web/project-scope.js', 'text/javascript; charset=utf-8'],
+  '/xray-projections.js': ['web/xray-projections.js', 'text/javascript; charset=utf-8'],
+  '/xray.js': ['web/xray.js', 'text/javascript; charset=utf-8'],
+  '/cockpit.js': ['web/cockpit.js', 'text/javascript; charset=utf-8'],
+  '/qa.js': ['web/qa.js', 'text/javascript; charset=utf-8'],
+  '/discussions.js': ['web/discussions.js', 'text/javascript; charset=utf-8'],
+  '/files.js': ['web/files.js', 'text/javascript; charset=utf-8'],
+  '/deployments.js': ['web/deployments.js', 'text/javascript; charset=utf-8'],
   '/workspace.js': ['web/workspace.js', 'text/javascript; charset=utf-8'],
   '/inbox.js': ['web/inbox.js', 'text/javascript; charset=utf-8'],
   '/computers.js': ['web/computers.js', 'text/javascript; charset=utf-8'],
@@ -374,6 +389,269 @@ export async function createApp ({
       json(response, 200, await projectMembers.acceptInvitation(pool, account, body))),
     route('GET', '/api/projects/:project/member-usage', { action: 'member' }, async ({ response, account, params }) =>
       json(response, 200, await projectMembers.memberUsage(pool, account, params.project))),
+    route('PATCH', '/api/projects/:project/default-workflow', {
+      action: 'member', json: true, body: { defaultWorkflowId: 'workflow' }
+    }, async ({ response, account, params, body }) =>
+      json(response, 200, await projects.changeDefaults(pool, account, params.project, body))),
+    route('GET', '/api/projects/:project/history', { action: 'member' }, async ({ response, account, params }) =>
+      json(response, 200, await projects.projectActivity(pool, account, params.project))),
+    route('GET', '/api/projects/:project/xray', { action: 'member' }, async ({ response, account, params }) =>
+      json(response, 200, await xray.getWorkspace(pool, githubApp, account, params.project))),
+    route('PUT', '/api/projects/:project/xray/preferences', {
+      action: 'analyze', json: true, body: { projectRepositoryId: 'repository', deviceId: 'device' },
+      fields: ['defaultView', 'revisionByRepo', 'filters']
+    }, async ({ response, account, params, body }) =>
+      json(response, 200, await xray.savePreferences(pool, account, params.project, body))),
+    route('GET', '/api/projects/:project/xray/grants', { action: 'member' }, async ({ response, account, params }) =>
+      json(response, 200, await xray.listGrants(pool, account, params.project))),
+    route('POST', '/api/projects/:project/xray/grants', {
+      action: 'member', json: true,
+      body: { deviceId: 'device', projectRepositoryId: 'repository', repositoryId: 'repository' },
+      fields: ['grantee', 'expiresAt']
+    }, async ({ response, account, params, body }) =>
+      json(response, 201, await xray.createGrant(pool, account, params.project, body))),
+    route('POST', '/api/xray/grants/:xrayGrant/revoke', { json: true, fields: ['reason'] }, async ({ response, account, params, body }) => {
+      const result = await xray.revokeGrant(pool, account, params.xrayGrant, body)
+      channel.tick()
+      return json(response, 200, result)
+    }),
+    route('POST', '/api/projects/:project/xray/prepare-requests', {
+      action: 'analyze', json: true, body: { projectRepositoryId: 'repository', deviceId: 'device' },
+      fields: ['selectorKind', 'selectorValue', 'resolvedSha', 'mode']
+    }, async ({ response, account, params, body }) => {
+      const result = await xray.requestPrepare(pool, account, params.project, body)
+      return json(response, result.existing ? 200 : 201, result)
+    }),
+    route('POST', '/api/xray/prepare-requests/:xrayPrepare/answer', { json: true, fields: ['approve', 'reason'] }, async ({ response, account, params, body }) =>
+      json(response, 200, await xray.answerPrepareRequest(pool, account, params.xrayPrepare, body))),
+    route('POST', '/api/projects/:project/xray/resolve', {
+      action: 'analyze', json: true,
+      body: { projectRepositoryId: 'repository', deviceId: 'device', taskId: 'task', workItemId: 'item' },
+      fields: ['selectorKind', 'selectorValue', 'baseSha', 'headSha']
+    }, async ({ response, account, params, body }) =>
+      json(response, 200, await xray.resolveSelection(pool, githubApp, account, params.project, body))),
+    route('POST', '/api/projects/:project/xray/runs', {
+      action: 'analyze', json: EXCHANGE_BODY_LIMIT,
+      body: { projectRepositoryId: 'repository', deviceId: 'device', taskId: 'task', workItemId: 'item' },
+      fields: ['selection', 'kind', 'selectorKind', 'selectorValue', 'resolvedSha', 'baseSha', 'headSha', 'prNumber', 'prUrl', 'workflows', 'qaLinks', 'qaScenarios']
+    }, async ({ response, account, params, key, body }) => {
+      const result = await xray.createRun(pool, account, params.project, key, body)
+      channel.tick()
+      return json(response, result.existing ? 200 : 201, result)
+    }),
+    route('GET', '/api/xray/runs/:xrayRun', { action: 'analyze' }, async ({ response, account, params }) =>
+      json(response, 200, await xray.getRun(pool, account, params.xrayRun))),
+    route('POST', '/api/xray/runs/:xrayRun/share', { json: true, fields: ['shared'] }, async ({ response, account, params, body }) =>
+      json(response, 200, await xray.shareRun(pool, account, params.xrayRun, body))),
+    route('POST', '/api/xray/runs/:xrayRun/cancel', { action: 'cancel' }, async ({ response, account, params }) => {
+      const result = await xray.cancelRun(pool, account, params.xrayRun)
+      channel.tick()
+      return json(response, 200, result)
+    }),
+    route('GET', '/api/xray/runs/:xrayRun/evidence', { action: 'analyze', queryFields: ['path', 'line', 'endLine'] }, async ({ response, account, params, search }) =>
+      json(response, 200, await xray.readEvidence(pool, account, params.xrayRun, {
+        path: search.get('path'), line: search.get('line'), endLine: search.get('endLine')
+      }))),
+    route('POST', '/api/projects/:project/xray/findings', {
+      action: 'analyze', json: true,
+      body: { projectRepositoryId: 'repository', xrayRunId: 'xrayRun', workItemId: 'item', taskId: 'task' },
+      fields: ['headSha', 'kind', 'severity', 'rule', 'title', 'detail', 'filePath', 'blob', 'startLine', 'endLine', 'symbol', 'prNumber']
+    }, async ({ response, account, params, body }) =>
+      json(response, 201, await xray.createFinding(pool, account, params.project, body))),
+    route('PATCH', '/api/xray/findings/:xrayFinding', { action: 'member', json: true, fields: ['status'] }, async ({ response, account, params, body }) =>
+      json(response, 200, await xray.updateFinding(pool, account, params.xrayFinding, body))),
+    route('POST', '/api/projects/:project/xray/review-marks', {
+      action: 'analyze', json: true, body: { projectRepositoryId: 'repository', taskId: 'task', workItemId: 'item' },
+      fields: ['headSha', 'filePath', 'verdict', 'note']
+    }, async ({ response, account, params, body }) =>
+      json(response, 200, await xray.saveReviewMark(pool, account, params.project, body))),
+    route('GET', '/api/tasks/:task/xray-evidence', { action: 'member' }, async ({ response, account, params }) =>
+      json(response, 200, await xray.listTaskEvidence(pool, account, params.task))),
+    // Wave 1 Step 5: Copilot Cockpit sequential plans, Launch Preview, pilot queue (concurrency = 1), selective retry.
+    route('GET', '/api/projects/:project/cockpit', { action: 'member' }, async ({ response, account, params }) =>
+      json(response, 200, await cockpit.getWorkspace(pool, account, params.project))),
+    route('POST', '/api/projects/:project/cockpit/plans', {
+      action: 'member', json: EXCHANGE_BODY_LIMIT,
+      body: { 'steps[].workItemId': 'item', 'steps[].workflowId': 'workflow' },
+      fields: ['name', 'description', 'budgetUsd', 'steps']
+    }, async ({ response, account, params, body }) =>
+      json(response, 201, await cockpit.savePlan(pool, account, params.project, null, body))),
+    route('PUT', '/api/projects/:project/cockpit/plans/:cockpitPlan', {
+      action: 'member', json: EXCHANGE_BODY_LIMIT,
+      body: { 'steps[].workItemId': 'item', 'steps[].workflowId': 'workflow' },
+      fields: ['name', 'description', 'budgetUsd', 'steps']
+    }, async ({ response, account, params, body }) =>
+      json(response, 200, await cockpit.savePlan(pool, account, params.project, params.cockpitPlan, body))),
+    route('POST', '/api/projects/:project/cockpit/preview', {
+      action: 'member', json: EXCHANGE_BODY_LIMIT,
+      body: { planId: 'cockpitPlan', deviceId: 'device', workflowId: 'workflow', 'workItemIds[]': 'item', 'steps[].workItemId': 'item', 'steps[].workflowId': 'workflow' },
+      fields: ['agent', 'budgetUsd', 'stepType', 'instruction', 'testCommand', 'steps']
+    }, async ({ response, account, params, body }) =>
+      json(response, 200, await cockpit.previewLaunch(pool, account, params.project, body))),
+    route('POST', '/api/projects/:project/cockpit/batches', {
+      action: 'member', json: EXCHANGE_BODY_LIMIT,
+      body: { planId: 'cockpitPlan', deviceId: 'device', workflowId: 'workflow', 'workItemIds[]': 'item', 'steps[].workItemId': 'item', 'steps[].workflowId': 'workflow' },
+      fields: ['agent', 'budgetUsd', 'stepType', 'instruction', 'testCommand', 'steps']
+    }, async ({ response, account, params, key, body }) => {
+      const result = await cockpit.startBatch(pool, account, params.project, key, body)
+      channel.tick()
+      return json(response, result.existing ? 200 : 201, result)
+    }),
+    route('GET', '/api/cockpit/batches/:cockpitBatch', { action: 'member' }, async ({ response, account, params }) =>
+      json(response, 200, await cockpit.getBatch(pool, account, params.cockpitBatch))),
+    route('POST', '/api/cockpit/batches/:cockpitBatch/pause', { action: 'member' }, async ({ response, account, params }) =>
+      json(response, 200, await cockpit.pauseBatch(pool, account, params.cockpitBatch))),
+    route('POST', '/api/cockpit/batches/:cockpitBatch/resume', { action: 'member' }, async ({ response, account, params }) => {
+      const result = await cockpit.resumeBatch(pool, account, params.cockpitBatch)
+      channel.tick()
+      return json(response, 200, result)
+    }),
+    route('POST', '/api/cockpit/batches/:cockpitBatch/stop', { action: 'member' }, async ({ response, account, params }) => {
+      const result = await cockpit.stopBatch(pool, account, params.cockpitBatch)
+      channel.tick()
+      return json(response, 200, result)
+    }),
+    route('POST', '/api/cockpit/batches/:cockpitBatch/retry', {
+      json: true, fields: ['stepKey', 'confirmReconciled']
+    }, async ({ response, account, params, body }) => {
+      const result = await cockpit.retryBatchStep(pool, account, params.cockpitBatch, body)
+      channel.tick()
+      return json(response, 200, result)
+    }),
+    // Wave 1 Step 5: Project & Task Discussions (decisions, open questions, idempotent message -> work item).
+    route('GET', '/api/projects/:project/discussions', {
+      action: 'member', query: { workItemId: 'item' }
+    }, async ({ response, account, params, search }) =>
+      json(response, 200, await discussions.listThreads(pool, account, params.project, { workItemId: search.get('workItemId') }))),
+    route('POST', '/api/projects/:project/discussions', {
+      action: 'member', json: true, body: { workItemId: 'item' }, fields: ['title', 'scope', 'body']
+    }, async ({ response, account, params, body }) =>
+      json(response, 201, await discussions.createThread(pool, account, params.project, body))),
+    route('GET', '/api/discussions/:discussionThread', { action: 'member' }, async ({ response, account, params }) =>
+      json(response, 200, await discussions.getThread(pool, account, params.discussionThread))),
+    route('POST', '/api/discussions/:discussionThread/messages', {
+      action: 'member', json: true, fields: ['body']
+    }, async ({ response, account, params, body }) =>
+      json(response, 201, await discussions.postMessage(pool, account, params.discussionThread, body))),
+    route('POST', '/api/discussions/:discussionThread/items', {
+      action: 'member', json: true, body: { messageId: 'discussionMessage' }, fields: ['kind', 'body', 'resolution', 'status', 'resolved']
+    }, async ({ response, account, params, body }) =>
+      json(response, 201, await discussions.addItem(pool, account, params.discussionThread, body))),
+    route('PATCH', '/api/discussion-items/:discussionItem', {
+      action: 'member', json: true, fields: ['status', 'resolution']
+    }, async ({ response, account, params, body }) =>
+      json(response, 200, await discussions.updateItem(pool, account, params.discussionItem, body))),
+    route('POST', '/api/discussion-messages/:discussionMessage/convert', {
+      action: 'member', json: true, body: { repositoryId: 'repository' }, fields: ['kind', 'title']
+    }, async ({ response, account, params, body }) => {
+      const result = await discussions.convertMessageToWorkItem(pool, account, params.discussionMessage, body)
+      return json(response, result.existing ? 200 : 201, result)
+    }),
+    // Wave 1 Step 5: End-to-End QA (F111 — web & API scenarios, replay, bug creation, Playwright regression export).
+    route('GET', '/api/projects/:project/qa', { action: 'member' }, async ({ response, account, params }) =>
+      json(response, 200, await qa.getWorkspace(pool, account, params.project))),
+    route('POST', '/api/projects/:project/qa/scenarios', {
+      action: 'member', json: EXCHANGE_BODY_LIMIT,
+      body: { workItemId: 'item', projectRepositoryId: 'repository' },
+      fields: ['name', 'kind', 'targetUrl', 'allowlistOrigins', 'steps', 'browserEnabled']
+    }, async ({ response, account, params, body }) =>
+      json(response, 201, await qa.saveScenario(pool, account, params.project, null, body))),
+    route('PUT', '/api/projects/:project/qa/scenarios/:qaScenario', {
+      action: 'member', json: EXCHANGE_BODY_LIMIT,
+      body: { workItemId: 'item', projectRepositoryId: 'repository' },
+      fields: ['name', 'kind', 'targetUrl', 'allowlistOrigins', 'steps', 'browserEnabled']
+    }, async ({ response, account, params, body }) =>
+      json(response, 200, await qa.saveScenario(pool, account, params.project, params.qaScenario, body))),
+    route('POST', '/api/projects/:project/qa/runs', {
+      action: 'member', json: true,
+      body: { scenarioId: 'qaScenario', deviceId: 'device', environmentId: 'projectEnvironment', workItemId: 'item' },
+      fields: ['targetUrl', 'expectedSha', 'browserEnabled']
+    }, async ({ response, account, params, key, body }) => {
+      const result = await qa.startRun(pool, account, params.project, key, body)
+      channel.tick()
+      return json(response, result.existing ? 200 : 201, result)
+    }),
+    route('GET', '/api/qa/runs/:qaRun', { action: 'member' }, async ({ response, account, params }) =>
+      json(response, 200, await qa.getRun(pool, account, params.qaRun))),
+    route('POST', '/api/qa/runs/:qaRun/bug', {
+      action: 'member', json: true, body: { expectedProjectId: 'project' }
+    }, async ({ response, account, params, body }) => {
+      const result = await qa.createBugFromRun(pool, account, params.qaRun, body)
+      return json(response, result.existing ? 200 : 201, result)
+    }),
+    route('GET', '/api/qa/runs/:qaRun/export-playwright', { action: 'member' }, async ({ response, account, params }) =>
+      json(response, 200, await qa.exportRegression(pool, account, params.qaRun))),
+    // Wave 1 Step 5: Files & Docs by SHA, safe HTML Prototypes, and UI Preview with visual diff (F111).
+    route('GET', '/api/projects/:project/files', { action: 'member' }, async ({ response, account, params }) =>
+      json(response, 200, await files.getWorkspace(pool, account, params.project))),
+    route('POST', '/api/projects/:project/files/read', {
+      action: 'member', json: true,
+      body: { projectRepositoryId: 'repository', deviceId: 'device', workItemId: 'item', prototypeId: 'prototype' },
+      fields: ['kind', 'resolvedSha', 'path', 'query', 'targetUrl', 'allowlistOrigins', 'route', 'label', 'seedKey', 'viewportWidth', 'viewportHeight', 'waitMs']
+    }, async ({ response, account, params, body }) =>
+      json(response, 200, await files.requestRepoRead(pool, account, params.project, body, {
+        waitMs: body.waitMs !== undefined ? Number(body.waitMs) : (body.kind === 'preview_capture' ? 15000 : 6000),
+        onQueued: () => channel.tick()
+      }))),
+    route('GET', '/api/repo-reads/:repoReadJob', {}, async ({ response, account, params }) =>
+      json(response, 200, await files.getReadJob(pool, account, params.repoReadJob))),
+    route('POST', '/api/projects/:project/prototypes', {
+      action: 'member', json: EXCHANGE_BODY_LIMIT,
+      body: { workItemId: 'item' },
+      fields: ['title', 'revisionSha', 'htmlBundle', 'seedData', 'routes', 'roles']
+    }, async ({ response, account, params, body }) =>
+      json(response, 201, await files.createPrototype(pool, account, params.project, body))),
+    route('GET', '/api/prototypes/:prototype', { action: 'member' }, async ({ response, account, params }) =>
+      json(response, 200, await files.getPrototype(pool, account, params.prototype))),
+    route('GET', '/api/prototypes/:prototype/frame', { action: 'member' }, async ({ response, account, params }) => {
+      const proto = await files.getPrototype(pool, account, params.prototype)
+      return sendFile(response, { name: `${proto.id}.html`, mime: 'text/html', body: Buffer.from(proto.sandboxedHtml, 'utf8') }, { shared: false })
+    }),
+    route('POST', '/api/projects/:project/previews/snapshots', {
+      action: 'member', json: EXCHANGE_BODY_LIMIT,
+      body: { workItemId: 'item', prototypeId: 'prototype' },
+      fields: ['label', 'route', 'viewportWidth', 'viewportHeight', 'revisionSha', 'seedKey', 'pngBase64', 'consoleErrors']
+    }, async ({ response, account, params, body }) =>
+      json(response, 201, await files.saveSnapshot(pool, account, params.project, body))),
+    route('POST', '/api/projects/:project/previews/compare', {
+      action: 'member', json: true,
+      body: { beforeId: 'uiSnapshot', afterId: 'uiSnapshot' },
+      fields: ['threshold', 'maxDiffPixelRatio']
+    }, async ({ response, account, params, body }) =>
+      json(response, 200, await files.compareSnapshots(pool, account, params.project, body))),
+    // Wave 1 Step 5: Deployments, Environments, Revision Verification & Health/Logs (F110).
+    route('GET', '/api/projects/:project/deployments', { action: 'member' }, async ({ response, account, params }) =>
+      json(response, 200, await deployments.getWorkspace(pool, account, params.project))),
+    route('POST', '/api/projects/:project/environments', {
+      action: 'member', json: true,
+      body: { readerDeviceId: 'device', projectRepositoryId: 'repository' },
+      fields: ['name', 'kind', 'baseUrl', 'versionPath', 'healthPath', 'expectedSha', 'requiredChecks', 'logAllowed']
+    }, async ({ response, account, params, body }) =>
+      json(response, 201, await deployments.saveEnvironment(pool, account, params.project, null, body))),
+    route('PUT', '/api/projects/:project/environments/:projectEnvironment', {
+      action: 'member', json: true,
+      body: { readerDeviceId: 'device', projectRepositoryId: 'repository' },
+      fields: ['name', 'kind', 'baseUrl', 'versionPath', 'healthPath', 'expectedSha', 'requiredChecks', 'logAllowed']
+    }, async ({ response, account, params, body }) =>
+      json(response, 200, await deployments.saveEnvironment(pool, account, params.project, params.projectEnvironment, body))),
+    route('POST', '/api/environments/:projectEnvironment/observe', {
+      action: 'member', json: true,
+      body: { workItemId: 'item', taskId: 'task' },
+      fields: ['expectedSha', 'includeLogs', 'waitMs']
+    }, async ({ response, account, params, body }) =>
+      json(response, 200, await deployments.requestObservation(pool, account, params.projectEnvironment, body, {
+        waitMs: body.waitMs !== undefined ? Number(body.waitMs) : 6000,
+        onQueued: () => channel.tick()
+      }))),
+    route('GET', '/api/environment-observations/:environmentObservation', { action: 'member' }, async ({ response, account, params }) =>
+      json(response, 200, await deployments.getObservation(pool, account, params.environmentObservation))),
+    // Desktop Mac workspace browser sign-in approval (separate user session, never device pairing).
+    route('GET', '/api/desktop-auth/:desktopAuth', {}, async ({ response, account, params }) =>
+      json(response, 200, await auth.pendingDesktopAuth(pool, account, params.desktopAuth))),
+    route('POST', '/api/desktop-auth/:desktopAuth/approve', {}, async ({ response, account, params }) => {
+      await auth.approveDesktopAuth(pool, account, params.desktopAuth)
+      return json(response, 200, {})
+    }),
     route('GET', '/api/projects/:project/shared-tasks', { action: 'member' }, async ({ response, account, params }) =>
       json(response, 200, await projectMembers.sharedTasks(pool, account, params.project))),
     route('GET', '/api/projects/:project/members', { action: 'member' }, async ({ response, account, params }) =>
@@ -402,6 +680,25 @@ export async function createApp ({
     route('POST', '/api/projects/:project/prepare', { action: 'member', json: true, body: { deviceId: 'device' } },
       async ({ response, account, params, body }) =>
         json(response, 200, await projects.prepare(pool, account, params.project, body.deviceId))),
+    route('GET', '/api/projects/:project/workbench', { action: 'member' },
+      async ({ response, account, params }) =>
+        json(response, 200, await workbench.projectWorkbench(pool, githubApp, account, params.project))),
+    route('GET', '/api/projects/:project/github-issues', {
+      action: 'member', query: { repositoryId: 'repository' }, queryFields: ['state', 'q']
+    }, async ({ response, account, params, search }) =>
+      json(response, 200, await work.listGitHubIssues(pool, githubApp, account, params.project, {
+        repositoryId: search.get('repositoryId'), state: search.get('state') ?? 'open', q: search.get('q') ?? ''
+      }))),
+    route('POST', '/api/projects/:project/github-issues/preview', {
+      action: 'member', json: true, body: { repositoryId: 'repository' }, fields: ['url', 'number']
+    }, async ({ response, account, params, body }) =>
+      json(response, 200, await work.previewGitHubIssue(pool, githubApp, account, params.project, body))),
+    route('POST', '/api/projects/:project/github-issues/import', {
+      action: 'member', json: true, body: { repositoryId: 'repository' }, fields: ['url', 'number', 'kind']
+    }, async ({ response, account, params, body }) => {
+      const result = await work.importGitHubIssue(pool, githubApp, account, params.project, body)
+      return json(response, result.existing ? 200 : 201, result)
+    }),
     route('POST', '/api/pairing-codes', { own: 'a pairing code for a computer of the caller' }, async ({ response, account }) =>
       json(response, 201, await auth.createPairingCode(pool, account))),
     route('GET', '/api/pair-requests/:pairRequest', {}, async ({ response, account, params }) =>
@@ -518,6 +815,10 @@ export async function createApp ({
       json(response, 200, await work.bugFromEvidence(pool, account, params.evidence))),
     route('POST', '/api/tasks/:task/pull-request', { json: true, fields: ['url'] }, async ({ response, account, params, body }) =>
       json(response, 200, await delivery.attachPullRequest(pool, githubApp, account, params.task, body))),
+    route('POST', '/api/tasks/:task/pull-request/sync', { action: 'member' }, async ({ response, account, params }) =>
+      json(response, 200, await delivery.syncPullRequest(pool, githubApp, account, params.task))),
+    route('POST', '/api/tasks/:task/confirm-merge', { action: 'member', json: true, fields: ['headCommit', 'note'] }, async ({ response, account, params, body }) =>
+      json(response, 200, await delivery.confirmMerge(pool, account, params.task, body))),
     ...[
       ['review', ['verdict', 'headCommit', 'note']],
       ['refresh', []],
@@ -647,19 +948,19 @@ export async function createApp ({
     }),
     route('GET', '/api/runs/:run', { action: 'member' }, async ({ response, account, params }) =>
       json(response, 200, await workflows.runDetail(pool, account, params.run))),
-    route('POST', '/api/runs/:run/stop', {}, async ({ response, account, params }) => {
+    route('POST', '/api/runs/:run/stop', { action: 'member' }, async ({ response, account, params }) => {
       const result = await workflows.stopRun(pool, account, params.run)
       channel.tick()
       return json(response, 200, result)
     }),
-    route('POST', '/api/runs/:run/steps/:step', { json: true, values: { step: /^[\w-]+$/ }, fields: ['approve'] }, async ({ response, account, params, body }) => {
+    route('POST', '/api/runs/:run/steps/:step', { action: 'member', json: true, values: { step: /^[\w-]+$/ }, fields: ['approve'] }, async ({ response, account, params, body }) => {
       const result = await workflows.decide(pool, account, params.run, params.step, body)
       channel.tick()
       return json(response, 200, result)
     }),
     route('GET', '/api/diagnostics', { own: "the caller's own computers and limits" }, async ({ response, account }) =>
       json(response, 200, await diagnostics(pool, account))),
-    route('GET', '/api/usage', { query: { project: 'project' }, queryFields: ['group', 'key', 'from', 'to', 'bucket', 'metric', 'detail', 'offset'] }, async ({ response, account, search }) =>
+    route('GET', '/api/usage', { action: 'member', query: { project: 'project' }, queryFields: ['group', 'key', 'from', 'to', 'bucket', 'metric', 'detail', 'offset'] }, async ({ response, account, search }) =>
       json(response, 200, await usage(pool, account, {
         group: search.get('group'), key: search.get('key'), project: search.get('project'), from: search.get('from'), to: search.get('to'),
         bucket: search.get('bucket') ?? undefined, metric: search.get('metric') ?? undefined, detail: search.get('detail'), offset: search.get('offset')
@@ -714,8 +1015,8 @@ export async function createApp ({
     }),
     route('GET', '/api/tasks/:task', {}, async ({ response, account, params }) =>
       json(response, 200, await tasks.taskDetail(pool, account, params.task))),
-    route('POST', '/api/tasks/:task/cancel', {}, async ({ response, account, params }) => {
-      const result = await tasks.cancelTask(pool, account, params.task, activity.person(account))
+    route('POST', '/api/tasks/:task/cancel', { action: 'cancel' }, async ({ response, account, params }) => {
+      const result = await tasks.cancelVisibleTask(pool, account, params.task)
       channel.tick()
       return json(response, 200, result)
     }),
@@ -772,7 +1073,11 @@ export async function createApp ({
       // revocation during streaming never reaches a device handler (MCP and call-notice handlers also lock the device row).
       const deviceId = await auth.requireDevice(pool, request)
       const transcript = path.match(/^\/api\/executor\/recordings\/([\w-]+)\/transcript$/)
-      const body = await readBody(request, exchange || transcript || path === '/api/executor/agents' || /^\/api\/executor\/calls\/[\w-]+\/files$/.test(path) ? EXCHANGE_BODY_LIMIT : BODY_LIMIT)
+      const xrayFinish = path.match(/^\/api\/executor\/xray\/([\w-]+)\/finish$/)
+      const qaFinish = path.match(/^\/api\/executor\/qa\/([\w-]+)\/finish$/)
+      const repoReadFinish = path.match(/^\/api\/executor\/repo-reads\/([\w-]+)\/finish$/)
+      const deployFinish = path.match(/^\/api\/executor\/deployments\/([\w-]+)\/finish$/)
+      const body = await readBody(request, exchange || transcript || xrayFinish || qaFinish || repoReadFinish || deployFinish || path === '/api/executor/agents' || /^\/api\/executor\/calls\/[\w-]+\/files$/.test(path) ? EXCHANGE_BODY_LIMIT : BODY_LIMIT)
       if (path.startsWith('/api/executor/tasks') || path === '/api/executor/workspace') {
         return computerRequest(request, response, path, deviceId, body)
       }
@@ -818,6 +1123,34 @@ export async function createApp ({
       const reading = path.match(/^\/api\/executor\/analyses\/([\w-]+)$/)
       if (reading && method === 'POST') {
         return json(response, 200, await discovery.finishAnalysis(pool, deviceId, reading[1], body))
+      }
+      if (path === '/api/executor/xray/claim' && method === 'POST') {
+        return json(response, 200, await xray.claimRun(pool, deviceId, leaseSeconds))
+      }
+      const xrayRenew = path.match(/^\/api\/executor\/xray\/([\w-]+)\/renew$/)
+      if (xrayRenew && method === 'POST') {
+        return json(response, 200, await xray.renewRun(pool, deviceId, xrayRenew[1], body, leaseSeconds))
+      }
+      if (xrayFinish && method === 'POST') {
+        return json(response, 200, await xray.finishRun(pool, deviceId, xrayFinish[1], body))
+      }
+      if (path === '/api/executor/qa/claim' && method === 'POST') {
+        return json(response, 200, await qa.claimRun(pool, deviceId, leaseSeconds))
+      }
+      if (qaFinish && method === 'POST') {
+        return json(response, 200, await qa.finishRun(pool, deviceId, qaFinish[1], body))
+      }
+      if (path === '/api/executor/repo-reads/claim' && method === 'POST') {
+        return json(response, 200, await files.claimReadJob(pool, deviceId, leaseSeconds))
+      }
+      if (repoReadFinish && method === 'POST') {
+        return json(response, 200, await files.finishReadJob(pool, deviceId, repoReadFinish[1], body))
+      }
+      if (path === '/api/executor/deployments/claim' && method === 'POST') {
+        return json(response, 200, await deployments.claimObservation(pool, deviceId, leaseSeconds))
+      }
+      if (deployFinish && method === 'POST') {
+        return json(response, 200, await deployments.finishObservation(pool, deviceId, deployFinish[1], body))
       }
       if (path === '/api/executor/token' && method === 'POST') {
         return json(response, 200, { token: await auth.issueAccessToken(pool, deviceId) })
@@ -881,6 +1214,14 @@ export async function createApp ({
     }
 
     // Signing in and creating an account.
+    if (path === '/api/desktop-auth/requests' && method === 'POST') {
+      const req = await auth.requestDesktopAuth(pool)
+      return json(response, 201, { ...req, approveUrl: `${origin}/?desktop_auth=${req.requestId}` })
+    }
+    if (path === '/api/desktop-auth/claim' && method === 'POST') {
+      const claimed = await auth.claimDesktopAuth(pool, { ...await readBody(request, BODY_LIMIT), userAgent: request.headers['user-agent'] })
+      return json(response, 200, claimed)
+    }
     if (path === '/api/auth/config' && method === 'GET') {
       return json(response, 200, {
         needsSetup: !(await accounts.hasAccount(pool)),
@@ -997,7 +1338,7 @@ async function serveFile (request, response, path) {
   let file, type
   if (COCKPIT[path]) {
     [file, type] = COCKPIT[path]
-    response.setHeader('Content-Security-Policy', "default-src 'self'; frame-ancestors 'none'; base-uri 'none'")
+    response.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'")
     response.setHeader('Cache-Control', 'no-store')
   } else if (/^\/(?:gallery\.html|features\/f\d+-[a-z0-9-]+\/preview\/index\.html|atlas\/figures\/\d\d\.en\.svg)$/.test(path)) {
     file = `docs${path}`

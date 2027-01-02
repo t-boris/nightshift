@@ -2,6 +2,7 @@
 import { canonical, newId, sha256 } from '../shared/protocol.mjs'
 import { readSnapshot, transaction } from './db.mjs'
 import { computer, person, record } from './activity.mjs'
+import { check } from './access.mjs'
 import { HttpError } from './errors.mjs'
 import { assessRisk } from './risk.mjs'
 import { lockDevice, PRIORITIES } from './scheduler.mjs'
@@ -422,14 +423,24 @@ export async function followUp (pool, accountId, taskId, requestKey, input) {
 export async function cancelTaskIn (db, accountId, taskId, by, { lockedDevice = null } = {}) {
   if (!by) throw new Error('cancelTask requires an explicit actor')
   const locked = lockedDevice ?? await lockComputerOf(db, taskId, accountId)
-  const { rows: [task] } = await db.query('SELECT status FROM task WHERE id = $1 AND account_id = $2 FOR UPDATE',
+  const { rows: [task] } = await db.query('SELECT status, shared_project_id FROM task WHERE id = $1 AND account_id = $2 FOR UPDATE',
     [taskId, accountId])
   if (!task) throw new HttpError(404, 'Unknown task')
   if (task.status === 'cancelled' || task.status === 'cancelling') return { status: task.status }
+  const rememberStop = async () => {
+    await record(db, { owner: accountId, by, subject: 'task', id: taskId, action: 'cancel' })
+    if (task.shared_project_id) {
+      const { rows: [project] } = await db.query('SELECT account_id FROM project WHERE id = $1', [task.shared_project_id])
+      if (project) await record(db, {
+        owner: project.account_id, by, subject: 'project', id: task.shared_project_id,
+        action: 'cancel_task', detail: { taskId }
+      })
+    }
+  }
   if (task.status === 'waiting') {
     await db.query(`UPDATE task SET status = 'cancelled', status_reason = 'Cancelled before any executor started it',
       cancel_requested_at = now(), updated_at = now() WHERE id = $1`, [taskId])
-    await record(db, { owner: accountId, by, subject: 'task', id: taskId, action: 'cancel' })
+    await rememberStop()
     return { status: 'cancelled' }
   }
   if (task.status !== 'assigned' && task.status !== 'running') throw new HttpError(409, `The task is already ${task.status}`)
@@ -443,8 +454,19 @@ export async function cancelTaskIn (db, accountId, taskId, by, { lockedDevice = 
   await db.query(`UPDATE approval SET status = 'expired' WHERE attempt_id = $1 AND status = 'pending'`, [attempt.id])
   await appendCommand(db, attempt.device_id, attempt.id,
     { op: 'cancel', attempt: attempt.id, generation: attempt.generation })
-  await record(db, { owner: accountId, by, subject: 'task', id: taskId, action: 'cancel' })
+  await rememberStop()
   return { status: 'cancelling' }
+}
+
+/** Stop a task visible to the caller (owner, shared project member, or computer owner running the attempt). */
+export async function cancelVisibleTask (pool, accountId, taskId) {
+  return transaction(pool, async db => {
+    const { rows: [task] } = await db.query('SELECT account_id FROM task WHERE id = $1', [taskId])
+    if (!task) throw new HttpError(404, 'Unknown task')
+    const lockedDevice = await lockComputerOf(db, taskId, task.account_id)
+    await check(db, { account: accountId }, 'cancel', 'task', [taskId])
+    return cancelTaskIn(db, task.account_id, taskId, person(accountId), { lockedDevice })
+  })
 }
 
 /** Stop a task: on the site by a person, from MCP by a computer, or automatically by the system (`by`, see activity.mjs). */
@@ -580,6 +602,17 @@ export async function revokeDevice (pool, accountId, deviceId) {
       `UPDATE call_notice SET state = 'expired', note = 'The computer was revoked'
        WHERE device_id = $1 AND state IN ('asking', 'accepted', 'recording')`, [deviceId])
     await db.query('UPDATE repository SET removed_at = now() WHERE device_id = $1 AND removed_at IS NULL', [deviceId])
+    await db.query(
+      `UPDATE code_analyzer_grant SET revoked_at = now(), revoked_reason = 'The computer was revoked', updated_at = now()
+       WHERE device_id = $1 AND revoked_at IS NULL`, [deviceId])
+    await db.query(
+      `UPDATE xray_run SET status = 'blocked', status_reason = 'The computer was revoked',
+         next_action = 'change_computer', lease_expires_at = now(), cancel_requested_at = coalesce(cancel_requested_at, now()),
+         finished_at = coalesce(finished_at, now()), updated_at = now()
+       WHERE device_id = $1 AND status IN ('queued', 'running')`, [deviceId])
+    await db.query(
+      `UPDATE code_analyzer_prepare_request SET status = 'cancelled', error = 'The computer was revoked', updated_at = now()
+       WHERE device_id = $1 AND status IN ('pending', 'queued')`, [deviceId])
     const { rows } = await db.query(
       `UPDATE attempt SET state = 'revoked', finished_at = now() WHERE device_id = $1 AND state = 'open'
        RETURNING id, task_id`, [deviceId])
@@ -685,6 +718,14 @@ export async function removeRepository (pool, deviceId, repositoryId) {
     const removed = await db.query(
       'UPDATE repository SET removed_at = now() WHERE id = $1 AND device_id = $2 AND removed_at IS NULL RETURNING project_repository_id',
       [repositoryId, deviceId])
+    await db.query(
+      `UPDATE xray_run SET status = 'blocked', status_reason = 'The local repository copy was removed from this computer',
+         next_action = 'prepare_copy', lease_expires_at = now(), cancel_requested_at = coalesce(cancel_requested_at, now()),
+         finished_at = coalesce(finished_at, now()), updated_at = now()
+       WHERE repository_id = $1 AND device_id = $2 AND status IN ('queued', 'running')`, [repositoryId, deviceId])
+    await db.query(
+      `UPDATE code_analyzer_grant SET repository_id = NULL, updated_at = now()
+       WHERE repository_id = $1 AND device_id = $2 AND revoked_at IS NULL`, [repositoryId, deviceId])
     await db.query(`UPDATE task SET status = 'cancelled', status_reason = 'The repository permission was withdrawn',
       updated_at = now() WHERE repository_id = $1 AND status = 'waiting' AND routing IS DISTINCT FROM 'any'
       AND repository_id IN (SELECT id FROM repository WHERE device_id = $2)`, [repositoryId, deviceId])
@@ -919,6 +960,15 @@ export async function taskDetailOn (db, accountId, taskId) {
                 WHERE task_id = $1 ORDER BY created_at, id`, [taskId])
   const reviews = await db.query(`SELECT id, attempt_id, head_commit, base_commit, verdict, note, risk, reviewer_account, created_at FROM review
                 WHERE task_id = $1 ORDER BY created_at`, [taskId])
+  const { rows: [deliveryRow] } = await db.query(
+    `SELECT pd.*,
+       CASE WHEN pd.second_reviewer_account IS NOT NULL THEN (SELECT name FROM account WHERE id = pd.second_reviewer_account) END AS second_reviewer_name
+     FROM pull_request_delivery pd WHERE pd.task_id = $1`, [taskId])
+  const { rows: [issueSource] } = task.work_item_id
+    ? await db.query(
+        `SELECT repository_slug AS repository, issue_number AS number, source_url AS url, remote_state AS state, remote_author AS author
+         FROM work_item_source WHERE work_item_id = $1`, [task.work_item_id])
+    : { rows: [] }
   const { rows: [computer] } = await db.query(
     `SELECT d.id, d.name, coalesce(d.connected_until > now(), false) AND d.revoked_at IS NULL AS online, d.last_seen_at
      FROM repository r JOIN device d ON d.id = r.device_id WHERE r.id = $1`, [task.repository_id])
@@ -927,9 +977,45 @@ export async function taskDetailOn (db, accountId, taskId) {
   delete task.account_id
   delete task.queued_mode
   const change = attempts.rows.findLast(a => (a.mode === 'change' || a.mode === 'refresh') && a.result?.headCommit)
+  const confirmationValid = Boolean(deliveryRow?.second_reviewer_account && deliveryRow.second_reviewer_head_sha === deliveryRow.head_sha && !deliveryRow.mismatch_reason)
+  const delivery = deliveryRow ? {
+    repositorySlug: deliveryRow.repository_slug,
+    number: Number(deliveryRow.pr_number),
+    url: deliveryRow.pr_url,
+    headRepo: deliveryRow.head_repo,
+    branch: deliveryRow.head_branch,
+    headSha: deliveryRow.head_sha,
+    baseRepo: deliveryRow.base_repo,
+    baseBranch: deliveryRow.base_branch,
+    state: deliveryRow.pr_state,
+    draft: Boolean(deliveryRow.draft),
+    githubAuthor: deliveryRow.github_author,
+    reviews: Array.isArray(deliveryRow.reviews) ? deliveryRow.reviews : [],
+    ciState: deliveryRow.ci_state,
+    ciChecks: Array.isArray(deliveryRow.ci_checks) ? deliveryRow.ci_checks : [],
+    requiredChecks: deliveryRow.required_checks ?? [],
+    ciHeadSha: deliveryRow.ci_head_sha,
+    ciError: deliveryRow.ci_error,
+    mergedAt: deliveryRow.merged_at,
+    mergeCommitSha: deliveryRow.merge_commit_sha,
+    mergedBy: deliveryRow.merged_by,
+    closesIssueNumber: deliveryRow.closes_issue_number ? Number(deliveryRow.closes_issue_number) : null,
+    issueClosed: deliveryRow.issue_closed,
+    mismatchReason: deliveryRow.mismatch_reason,
+    secondReviewer: confirmationValid ? {
+      accountId: deliveryRow.second_reviewer_account,
+      name: deliveryRow.second_reviewer_name ?? null,
+      headSha: deliveryRow.second_reviewer_head_sha,
+      note: deliveryRow.second_reviewer_note ?? '',
+      at: deliveryRow.second_reviewer_at
+    } : null,
+    syncedAt: deliveryRow.synced_at
+  } : null
   return {
     ...task,
     computer,
+    delivery,
+    github_issue: issueSource ?? null,
     moveOptions: options.map(({ id, name }) => ({ id, name })),
     attempts: attempts.rows,
     approvals: approvals.rows.map(({ rule_project_id: ruleProjectId, rule_project_name: ruleProjectName, ...a }) => ({

@@ -518,8 +518,9 @@ export async function renderFlows ({ kind, id, detail }) {
   // can only be one of a repository that belongs to no project.
   const shown = inProject ? overview.within(own.runs)
     : runs.filter(r => !overview.everything.find(x => x.id === r.repository_id)?.project_id)
+  const defaultId = overview.projects.find(p => p.id === overview.project)?.default_workflow_id
   const stateOf = w => w.unpublished ? 'unpublished' : w.version ? `v${w.version}` : 'draft'
-  draw('flow-list', [workflows, library, shown, selected, inProject, pendingImport], () => {
+  draw('flow-list', [workflows, library, shown, selected, inProject, defaultId, pendingImport], () => {
     const row = (kind, id, text, badge) => el('li', { class: selected[kind] === id ? 'selected' : '' },
       el('button', { class: 'plain', onclick: () => ui.openObject(kind, id) }, text),
       badge && el('span', { class: 'badge' }, badge))
@@ -537,7 +538,7 @@ export async function renderFlows ({ kind, id, detail }) {
       (inProject || shown.length > 0) && el('ul', { class: 'item-list' }, shown.map(r => row('run', r.id, `${r.number}: ${r.item}`, r.awaits_owner ? 'needs you' : r.status))),
       inProject && !shown.length && el('p', { class: 'hint' }, 'No run in this project yet.'),
       el('h2', {}, inProject ? 'Workflows of the project' : 'Workflows'),
-      el('ul', { class: 'item-list' }, workflows.map(w => row('workflow', w.id, w.name, stateOf(w)))),
+      el('ul', { class: 'item-list' }, workflows.map(w => row('workflow', w.id, w.name, w.id === defaultId ? `Default · ${stateOf(w)}` : stateOf(w)))),
       !workflows.length && el('p', { class: 'hint' }, inProject
         ? 'No workflow in this project yet. Add one from the library below, or import a file.'
         : 'No workflow yet.'),

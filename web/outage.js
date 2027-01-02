@@ -32,14 +32,19 @@ export function causeOfSilence (error, online = true) {
   return online ? 'network' : 'offline'
 }
 
+/** One clear sentence explaining why a load failed, without claiming a stale screen is still shown. */
+export function reason (error) {
+  if (!error?.outage) return `The page could not draw the data (${error?.message ?? 'unknown error'}).`
+  if (error.status && error.status < 500) return `${error.message}.`
+  const reference = error.correlationId ? ` (reference ${String(error.correlationId).slice(0, 8)})` : ''
+  return `${WORDS[error.cause] ?? WORDS.internal}${reference}.`
+}
+
 /**
  * The line shown while the last saved view is kept. An error of the page itself is told as it is, never as a
  * failure of the site; a refusal of the site (a 4xx) says what the site said.
  */
 export function banner (error) {
   const kept = 'Showing the last saved view'
-  if (!error?.outage) return `The page could not draw the data (${error?.message ?? 'unknown error'}). ${kept}`
-  if (error.status && error.status < 500) return `${error.message}. ${kept}`
-  const reference = error.correlationId ? ` (reference ${String(error.correlationId).slice(0, 8)})` : ''
-  return `${WORDS[error.cause] ?? WORDS.internal}${reference}. ${kept}`
+  return `${reason(error)} ${kept}`
 }

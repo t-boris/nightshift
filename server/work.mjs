@@ -1,9 +1,11 @@
-// Work items: criteria, notes, evidence and the gated lifecycle (F35, F52, F62, F63).
+// Work items: criteria, notes, evidence, GitHub issue import (F38) and the gated lifecycle (F35, F52, F62, F63).
 import { newId } from '../shared/protocol.mjs'
 import { projectMembership } from './access.mjs'
 import { person, record } from './activity.mjs'
 import { transaction } from './db.mjs'
 import { HttpError } from './errors.mjs'
+import * as github from './github.mjs'
+import { projectForMember } from './project-members.mjs'
 import { insertTask } from './tasks.mjs'
 
 const text = (value, name, max) => {
@@ -349,10 +351,18 @@ export async function acceptNote (pool, accountId, noteId, input) {
 export async function listItems (pool, accountId, projectId = null) {
   const { rows } = await pool.query(
     `SELECT w.id, w.number, w.kind, w.title, w.state, w.repository_id, w.project_repository_id,
+       w.labels, w.source_url,
+       (SELECT a.name FROM account a WHERE a.id = coalesce(w.author_account, w.account_id)) AS author,
        coalesce(p.name, r.name) AS repository,
-       CASE WHEN p.id IS NULL THEN r.project_id ELSE p.project_id END AS project_id
+       CASE WHEN p.id IS NULL THEN r.project_id ELSE p.project_id END AS project_id,
+       CASE WHEN s.id IS NOT NULL THEN jsonb_build_object(
+         'provider', s.provider, 'repository', s.repository_slug, 'number', s.issue_number,
+         'url', s.source_url, 'state', s.remote_state, 'author', s.remote_author,
+         'title', s.remote_title, 'labels', s.labels, 'syncedAt', s.synced_at
+       ) END AS github_issue
      FROM work_item w JOIN repository r ON r.id = w.repository_id
      LEFT JOIN project_repository p ON p.id = w.project_repository_id
+     LEFT JOIN work_item_source s ON s.work_item_id = w.id
      WHERE ($2::text IS NULL AND w.account_id = $1) OR
        ($2::text = CASE WHEN p.id IS NULL THEN r.project_id ELSE p.project_id END
          AND (w.account_id = $1 OR ${projectMembership('$2', '$1')}))
@@ -364,16 +374,40 @@ const STATES = ['draft', 'ready', 'implementing', 'checking', 'review', 'done', 
 
 export async function itemDetail (pool, accountId, itemId) {
   const { rows: [item] } = await pool.query(
-    `SELECT w.*, CASE WHEN p.id IS NULL THEN r.project_id ELSE p.project_id END AS project_id
+    `SELECT w.*, CASE WHEN p.id IS NULL THEN r.project_id ELSE p.project_id END AS project_id,
+       coalesce(p.name, r.name) AS repository,
+       (SELECT a.name FROM account a WHERE a.id = coalesce(w.author_account, w.account_id)) AS author,
+       CASE WHEN s.id IS NOT NULL THEN jsonb_build_object(
+         'provider', s.provider, 'repository', s.repository_slug, 'number', s.issue_number,
+         'url', s.source_url, 'state', s.remote_state, 'author', s.remote_author,
+         'title', s.remote_title, 'labels', s.labels, 'syncedAt', s.synced_at
+       ) END AS github_issue
      FROM work_item w JOIN repository r ON r.id = w.repository_id
      LEFT JOIN project_repository p ON p.id = w.project_repository_id
+     LEFT JOIN work_item_source s ON s.work_item_id = w.id
      WHERE w.id = $1 AND (w.account_id = $2 OR
        ${projectMembership('CASE WHEN p.id IS NULL THEN r.project_id ELSE p.project_id END', '$2')})`, [itemId, accountId])
   if (!item) throw new HttpError(404, 'Unknown work item')
   const proof = await criteriaWithProof(pool, itemId)
   const [tasks, notes, events] = await Promise.all([
-    pool.query(`SELECT id, number, mode, status, instruction, integrated_commit, created_at FROM task
-                WHERE work_item_id = $1 AND mode <> 'decision' ORDER BY number`, [itemId]),
+    pool.query(`SELECT t.id, t.number, t.mode, t.status, t.instruction, t.integrated_commit, t.created_at,
+                  t.agent, d.name AS computer,
+                  (SELECT a.name FROM account a WHERE a.id = coalesce(t.author_account, t.account_id)) AS started_by,
+                  t.data->'pullRequest' AS pull_request,
+                  CASE WHEN pd.task_id IS NOT NULL THEN jsonb_build_object(
+                    'number', pd.pr_number, 'url', pd.pr_url, 'state', pd.pr_state, 'draft', pd.draft,
+                    'branch', pd.head_branch, 'headSha', pd.head_sha, 'baseBranch', pd.base_branch,
+                    'githubAuthor', pd.github_author, 'ciState', pd.ci_state, 'ciChecks', pd.ci_checks,
+                    'reviews', pd.reviews, 'mergedAt', pd.merged_at, 'mergeCommitSha', pd.merge_commit_sha,
+                    'issueClosed', pd.issue_closed, 'mismatchReason', pd.mismatch_reason,
+                    'secondReviewer', CASE WHEN pd.second_reviewer_account IS NOT NULL AND pd.second_reviewer_head_sha = pd.head_sha THEN jsonb_build_object(
+                      'name', (SELECT name FROM account WHERE id = pd.second_reviewer_account),
+                      'headSha', pd.second_reviewer_head_sha, 'note', pd.second_reviewer_note, 'at', pd.second_reviewer_at
+                    ) END
+                  ) END AS delivery
+                FROM task t JOIN repository r ON r.id = t.repository_id JOIN device d ON d.id = r.device_id
+                LEFT JOIN pull_request_delivery pd ON pd.task_id = t.id
+                WHERE t.work_item_id = $1 AND t.mode <> 'decision' ORDER BY t.number`, [itemId]),
     pool.query(`SELECT n.id, n.kind, n.body, n.answer, n.status, n.created_at, n.decided_at, n.author_account, n.decided_account,
                   t.status AS sync_status,
                   t.status_reason AS sync_reason,
@@ -390,4 +424,260 @@ export async function itemDetail (pool, accountId, itemId) {
     if (missing && !missing[0]?.startsWith('An item in')) next[state] = missing
   }
   return { ...item, ...proof, tasks: tasks.rows, notes: notes.rows, events: events.rows, next }
+}
+
+/** Extract GitHub Markdown checklist items (`- [ ] ...` / `* [x] ...`), ignoring fenced code blocks. */
+export function extractChecklistCriteria (markdown) {
+  const criteria = []
+  let fence = null
+  let truncated = false
+  for (const rawLine of String(markdown ?? '').split(/\r?\n/)) {
+    const fenceMatch = /^\s*(`{3,}|~{3,})/.exec(rawLine)
+    if (fenceMatch) {
+      if (!fence) fence = fenceMatch[1][0]
+      else if (fenceMatch[1][0] === fence) fence = null
+      continue
+    }
+    if (fence) continue
+    const match = /^\s*[-*+]\s+\[([ xX])\]\s+(.+?)\s*$/.exec(rawLine)
+    if (!match) continue
+    const body = match[2].trim().slice(0, 2000)
+    if (!body) continue
+    if (criteria.length >= 50) { truncated = true; break }
+    criteria.push({ body, checked: match[1].toLowerCase() === 'x' })
+  }
+  return { criteria, truncated }
+}
+
+async function boundGitHubRepositories (db, projectId) {
+  const { rows } = await db.query(
+    `SELECT pr.id, pr.name, pr.git_address,
+       ARRAY(SELECT r.id FROM repository r JOIN device d ON d.id = r.device_id
+             WHERE r.project_repository_id = pr.id AND r.removed_at IS NULL AND d.revoked_at IS NULL
+             ORDER BY r.id) AS clone_ids
+     FROM project_repository pr
+     WHERE pr.project_id = $1 AND EXISTS (
+       SELECT 1 FROM repository r JOIN device d ON d.id = r.device_id
+       WHERE r.project_repository_id = pr.id AND r.removed_at IS NULL AND d.revoked_at IS NULL
+     )
+     ORDER BY pr.name, pr.id`, [projectId])
+  return rows
+    .map(row => ({ ...row, slug: github.githubSlug(row.git_address) }))
+    .filter(row => Boolean(row.slug))
+}
+
+async function resolveGitHubIssueTarget (db, projectId, { repositoryId, url, number } = {}) {
+  const bound = await boundGitHubRepositories(db, projectId)
+  if (!bound.length) {
+    throw new HttpError(409, 'This project has no bound GitHub repository yet. Add one in Settings → Repositories first.')
+  }
+  if (url && String(url).trim()) {
+    const parsed = github.parseIssueUrl(url)
+    if (!parsed) throw new HttpError(400, 'Enter a GitHub issue URL (for example https://github.com/owner/repo/issues/12).')
+    const match = bound.find(repo => repo.slug === parsed.slug)
+    if (!match) {
+      throw new HttpError(409, `Repository ${parsed.slug} is not bound to this project. Bind it in Settings → Repositories first.`)
+    }
+    if (repositoryId) {
+      const requested = bound.find(repo => repo.id === repositoryId || repo.clone_ids.includes(repositoryId))
+      if (requested && requested.id !== match.id) {
+        throw new HttpError(409, `That issue belongs to ${parsed.slug}, not the selected repository ${requested.slug}.`)
+      }
+    }
+    return { repository: match, slug: parsed.slug, number: parsed.number }
+  }
+  const parsedNumber = Number(number)
+  if (!Number.isSafeInteger(parsedNumber) || parsedNumber < 1 || parsedNumber > 9_999_999_999) {
+    throw new HttpError(400, 'Choose an issue or paste a GitHub issue URL.')
+  }
+  const match = repositoryId
+    ? bound.find(repo => repo.id === repositoryId || repo.clone_ids.includes(repositoryId))
+    : bound.length === 1 ? bound[0] : null
+  if (!match) {
+    throw new HttpError(409, repositoryId
+      ? 'That repository is not a bound GitHub repository of this project.'
+      : 'Choose which GitHub repository of this project to import from.')
+  }
+  return { repository: match, slug: match.slug, number: parsedNumber }
+}
+
+function mapGitHubIssue (raw, slug, number, overrideKind) {
+  if (!raw || typeof raw !== 'object') throw new HttpError(404, 'GitHub issue was not found or could not be read.')
+  if (raw.pull_request) throw new HttpError(400, 'That GitHub item is a pull request, not an issue.')
+  const rawTitle = String(raw.title ?? '').trim()
+  if (!rawTitle) throw new HttpError(502, 'GitHub returned an issue without a title.')
+  const rawBody = String(raw.body ?? '')
+  const limits = []
+  const title = rawTitle.length > 200 ? (limits.push('Title exceeds 200 characters and will be truncated.'), rawTitle.slice(0, 200)) : rawTitle
+  const description = rawBody.length > 20000 ? (limits.push('Description exceeds 20,000 characters and will be truncated.'), rawBody.slice(0, 20000)) : rawBody
+  const labels = [...new Set((Array.isArray(raw.labels) ? raw.labels : [])
+    .map(l => typeof l === 'string' ? l.trim() : String(l?.name ?? '').trim())
+    .filter(Boolean))].slice(0, 30)
+  const { criteria, truncated } = extractChecklistCriteria(rawBody)
+  if (truncated) limits.push('More than 50 checklist items were found; only the first 50 will be imported.')
+  const inferredKind = labels.some(l => l.toLowerCase() === 'bug') ? 'bug' : 'feature'
+  const kind = overrideKind === 'bug' || overrideKind === 'feature' ? overrideKind : inferredKind
+  const sourceUrl = String(raw.html_url || `https://github.com/${slug}/issues/${number}`)
+  return {
+    number,
+    repositorySlug: slug,
+    providerRepoId: raw.repository?.id ? String(raw.repository.id) : null,
+    title,
+    remoteTitle: rawTitle.slice(0, 500),
+    description,
+    kind,
+    labels,
+    criteria,
+    sourceUrl,
+    remoteState: String(raw.state ?? 'open').toLowerCase(),
+    remoteAuthor: typeof raw.user?.login === 'string' ? raw.user.login : null,
+    remoteUpdatedAt: raw.updated_at ? new Date(raw.updated_at) : null,
+    limits
+  }
+}
+
+/** List open/closed GitHub issues from a bound project repository (F38 Wave 1 pilot). */
+export async function listGitHubIssues (pool, config, accountId, projectId, { repositoryId, state = 'open', q = '' } = {}) {
+  await transaction(pool, db => projectForMember(db, accountId, projectId))
+  const bound = await boundGitHubRepositories(pool, projectId)
+  if (!bound.length) return { repository: null, repositories: [], issues: [] }
+  const chosen = repositoryId
+    ? bound.find(repo => repo.id === repositoryId || repo.clone_ids.includes(repositoryId))
+    : bound[0]
+  if (!chosen) throw new HttpError(404, 'Unknown repository')
+  const [issues, { rows: existing }] = await Promise.all([
+    github.listIssues(pool, config, accountId, chosen.slug, { state, search: q }),
+    pool.query(
+      `SELECT s.issue_number, s.work_item_id, w.number AS item_number, w.state AS item_state
+       FROM work_item_source s JOIN work_item w ON w.id = s.work_item_id
+       WHERE s.project_id = $1 AND s.provider = 'github' AND s.repository_slug = $2`,
+      [projectId, chosen.slug])
+  ])
+  const linked = new Map(existing.map(row => [row.issue_number, row]))
+  return {
+    repository: { id: chosen.id, name: chosen.name, slug: chosen.slug, gitAddress: chosen.git_address },
+    repositories: bound.map(r => ({ id: r.id, name: r.name, slug: r.slug, gitAddress: r.git_address })),
+    issues: issues.map(entry => {
+      const boundItem = linked.get(entry.number)
+      return {
+        ...entry,
+        checklistCount: extractChecklistCriteria(entry.body).criteria.length,
+        imported: boundItem ? { id: boundItem.work_item_id, number: Number(boundItem.item_number), state: boundItem.item_state } : null
+      }
+    })
+  }
+}
+
+/** Preview a selected GitHub issue before creating or refreshing its linked work item (F38). */
+export async function previewGitHubIssue (pool, config, accountId, projectId, input = {}) {
+  const target = await transaction(pool, async db => {
+    await projectForMember(db, accountId, projectId)
+    return resolveGitHubIssueTarget(db, projectId, input)
+  })
+  const raw = await github.issue(pool, config, accountId, target.slug, target.number)
+  const mapped = mapGitHubIssue(raw, target.slug, target.number)
+  const { rows: [existing] } = await pool.query(
+    `SELECT s.work_item_id, w.number, w.title, w.state, s.remote_title
+     FROM work_item_source s JOIN work_item w ON w.id = s.work_item_id
+     WHERE s.project_id = $1 AND s.provider = 'github' AND s.repository_slug = $2 AND s.issue_number = $3`,
+    [projectId, target.slug, target.number])
+  return {
+    repository: { id: target.repository.id, name: target.repository.name, slug: target.slug },
+    preview: mapped,
+    existing: existing ? {
+      id: existing.work_item_id,
+      number: Number(existing.number),
+      title: existing.title,
+      state: existing.state,
+      titleChanged: existing.title !== mapped.title
+    } : null
+  }
+}
+
+/**
+ * Atomically import one selected GitHub issue into a project work item (F38 Wave 1 pilot).
+ * Repeat and concurrent imports (even across two accounts) resolve to the exact same work item
+ * and refresh only source-owned metadata without overwriting local edits or criteria decisions.
+ */
+export async function importGitHubIssue (pool, config, accountId, projectId, input = {}) {
+  const target = await transaction(pool, async db => {
+    await projectForMember(db, accountId, projectId)
+    return resolveGitHubIssueTarget(db, projectId, input)
+  })
+  const raw = await github.issue(pool, config, accountId, target.slug, target.number)
+  const mapped = mapGitHubIssue(raw, target.slug, target.number, input?.kind)
+  return transaction(pool, async db => {
+    await projectForMember(db, accountId, projectId)
+    // Serialize concurrent imports of the same project + GitHub issue across accounts.
+    await db.query('SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))',
+      [`f38-import:${projectId}`, `${target.slug}#${target.number}`])
+    const bound = await boundGitHubRepositories(db, projectId)
+    const repo = bound.find(r => r.id === target.repository.id)
+    if (!repo) throw new HttpError(409, `Repository ${target.slug} is no longer bound to this project.`)
+    const { rows: [existing] } = await db.query(
+      `SELECT s.id AS source_id, s.work_item_id, w.number, w.title, w.state
+       FROM work_item_source s JOIN work_item w ON w.id = s.work_item_id
+       WHERE s.project_id = $1 AND s.provider = 'github' AND s.repository_slug = $2 AND s.issue_number = $3
+       FOR UPDATE OF w, s`,
+      [projectId, target.slug, target.number])
+    if (existing) {
+      await db.query(
+        `UPDATE work_item_source
+         SET remote_state = $2, remote_author = coalesce($3, remote_author), remote_title = $4,
+             remote_updated_at = $5, labels = $6, source_url = $7, synced_at = now()
+         WHERE id = $1`,
+        [existing.source_id, mapped.remoteState, mapped.remoteAuthor, mapped.remoteTitle,
+          mapped.remoteUpdatedAt, mapped.labels, mapped.sourceUrl])
+      await db.query(
+        `UPDATE work_item SET labels = $2, source_url = $3, updated_at = now() WHERE id = $1`,
+        [existing.work_item_id, mapped.labels, mapped.sourceUrl])
+      await record(db, {
+        owner: accountId, by: person(accountId), subject: 'item', id: existing.work_item_id,
+        action: 'sync_github_issue', detail: { repository: target.slug, number: target.number }
+      })
+      return {
+        id: existing.work_item_id,
+        number: Number(existing.number),
+        existing: true,
+        sourceUrl: mapped.sourceUrl,
+        titleChanged: existing.title !== mapped.title,
+        remoteTitle: mapped.remoteTitle
+      }
+    }
+    const { rows: [anchor] } = await db.query(
+      `SELECT r.id FROM repository r JOIN device d ON d.id = r.device_id
+       WHERE r.project_repository_id = $1 AND r.removed_at IS NULL AND d.revoked_at IS NULL AND r.kind = 'git'
+       ORDER BY (d.account_id = $2) DESC, r.id LIMIT 1`,
+      [repo.id, accountId])
+    if (!anchor) throw new HttpError(409, 'This project repository has no active computer clone yet.')
+    const id = newId('item')
+    const { rows: [created] } = await db.query(
+      `INSERT INTO work_item (id, account_id, repository_id, project_repository_id, kind, title, description, labels, source_url, author_account)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$2) RETURNING number`,
+      [id, accountId, anchor.id, repo.id, mapped.kind, mapped.title, mapped.description, mapped.labels, mapped.sourceUrl])
+    for (const criterion of mapped.criteria) {
+      await addCriterion(db, id, { body: criterion.body }, accountId)
+    }
+    await db.query(
+      `INSERT INTO work_item_source (
+         id, project_id, project_repository_id, work_item_id, provider, repository_slug,
+         provider_repo_id, issue_number, source_url, remote_state, remote_author, remote_title,
+         remote_updated_at, labels, imported_by
+       ) VALUES ($1,$2,$3,$4,'github',$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+      [newId('src'), projectId, repo.id, id, target.slug, mapped.providerRepoId, target.number,
+        mapped.sourceUrl, mapped.remoteState, mapped.remoteAuthor, mapped.remoteTitle,
+        mapped.remoteUpdatedAt, mapped.labels, accountId])
+    await record(db, {
+      owner: accountId, by: person(accountId), subject: 'item', id,
+      action: 'import_github_issue', detail: { repository: target.slug, number: target.number, url: mapped.sourceUrl }
+    })
+    return {
+      id,
+      number: Number(created.number),
+      existing: false,
+      sourceUrl: mapped.sourceUrl,
+      criteriaImported: mapped.criteria.length,
+      limits: mapped.limits
+    }
+  })
 }

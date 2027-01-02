@@ -94,12 +94,57 @@ async function seed (t) {
   const { rows: [session] } = await q('SELECT id FROM session WHERE account_id = $1 ORDER BY created_at LIMIT 1', [owner])
   await q('INSERT INTO agent_role (id, account_id) VALUES ($1,$2)', [id('role'), owner])
   const { rows: [prrepo] } = await q('SELECT project_repository_id AS id FROM repository WHERE id = $1', [id('repo')])
+  // Seed F06/F23/F49 X-Ray resources owned by this account (with a separate neutral peer account so
+  // Alice and Bob have zero grant/prepare links to each other during foreign-ID access walking).
+  const peer = id('peer')
+  await q(`INSERT INTO account (id, name, email, password_hash) VALUES ($1,$2,$3,NULL)`,
+    [peer, `Peer f86${t}`, `peer-f86-${t}@example.test`])
+  await q(`INSERT INTO code_analyzer_grant (id, project_id, project_repository_id, device_id, repository_id, owner_account_id, grantee_account_id)
+    VALUES ($1,$2,$3,$4,$5,$6,$7)`, [id('xgr'), id('prj'), prrepo.id, id('dev'), id('repo'), owner, peer])
+  await q(`INSERT INTO code_analyzer_prepare_request (id, project_id, project_repository_id, device_id, grant_id, requester_account_id, owner_account_id)
+    VALUES ($1,$2,$3,$4,$5,$6,$7)`, [id('xprep'), id('prj'), prrepo.id, id('dev'), id('xgr'), peer, owner])
+  await q(`INSERT INTO xray_run (id, project_id, project_repository_id, device_id, device_owner_id, repository_id, initiator_account_id, request_key, request_hash, selector_kind, selector_value, resolved_sha)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'h','commit','sha',$9)`, [id('xrun'), id('prj'), prrepo.id, id('dev'), owner, id('repo'), owner, `xkey-f86${t}`, 'a'.repeat(40)])
+  await q(`INSERT INTO xray_finding (id, project_id, project_repository_id, xray_run_id, author_account_id, head_sha, kind, severity, title, file_path, start_line, end_line)
+    VALUES ($1,$2,$3,$4,$5,$6,'audit','warning',$7,'src/app.mjs',1,2)`, [id('xfnd'), id('prj'), prrepo.id, id('xrun'), owner, 'a'.repeat(40), `Finding f86${t}`])
+  // Seed Wave 1 Step 5 engineering tool resources owned by this account.
+  await q(`INSERT INTO desktop_auth_request (id, secret_hash, user_code, account_id, approved_at, expires_at)
+    VALUES ($1,$2,$3,$4, now(), now() + interval '1 hour')`, [id('dauth'), `dsecret-f86${t}`, `D86${t}`.toUpperCase(), owner])
+  await q(`INSERT INTO cockpit_plan (id, project_id, account_id, name, steps)
+    VALUES ($1,$2,$3,$4,'[]')`, [id('cplan'), id('prj'), owner, `Plan f86${t}`])
+  await q(`INSERT INTO cockpit_batch (id, project_id, plan_id, account_id, execution_account_id, device_id, request_key, request_hash, frozen_plan, status)
+    VALUES ($1,$2,$3,$4,$4,$5,$6,'h','{"steps":[]}','succeeded')`, [id('cbatch'), id('prj'), id('cplan'), owner, id('dev'), `cbkey-f86${t}`])
+  await q(`INSERT INTO discussion_thread (id, project_id, work_item_id, title, scope, created_by)
+    VALUES ($1,$2,$3,$4,'item',$5)`, [id('dthr'), id('prj'), id('item'), `Thread f86${t}`, owner])
+  await q(`INSERT INTO discussion_message (id, thread_id, project_id, author_account_id, body)
+    VALUES ($1,$2,$3,$4,$5)`, [id('dmsg'), id('dthr'), id('prj'), owner, `Message f86${t}`])
+  await q(`INSERT INTO discussion_item (id, thread_id, project_id, message_id, kind, body, author_account_id)
+    VALUES ($1,$2,$3,$4,'decision',$5,$6)`, [id('ditm'), id('dthr'), id('prj'), id('dmsg'), `Decision f86${t}`, owner])
+  await q(`INSERT INTO project_environment (id, project_id, project_repository_id, account_id, name, kind, base_url, reader_device_id)
+    VALUES ($1,$2,$3,$4,$5,'preview','http://127.0.0.1:4317',$6)`, [id('env'), id('prj'), prrepo.id, owner, `env-f86${t}`, id('dev')])
+  await q(`INSERT INTO environment_observation (id, project_id, environment_id, device_id, initiator_account_id, status)
+    VALUES ($1,$2,$3,$4,$5,'succeeded')`, [id('eobs'), id('prj'), id('env'), id('dev'), owner])
+  await q(`INSERT INTO qa_scenario (id, project_id, work_item_id, project_repository_id, account_id, name, kind, target_url)
+    VALUES ($1,$2,$3,$4,$5,$6,'api','http://127.0.0.1:4317')`, [id('qasc'), id('prj'), id('item'), prrepo.id, owner, `Scenario f86${t}`])
+  await q(`INSERT INTO qa_run (id, project_id, scenario_id, scenario_version, work_item_id, device_id, initiator_account_id, target_url, request_key, request_hash, status)
+    VALUES ($1,$2,$3,1,$4,$5,$6,'http://127.0.0.1:4317',$7,'h','passed')`, [id('qarun'), id('prj'), id('qasc'), id('item'), id('dev'), owner, `qakey-f86${t}`])
+  await q(`INSERT INTO repo_read_job (id, project_id, project_repository_id, device_id, repository_id, initiator_account_id, kind, resolved_sha, status)
+    VALUES ($1,$2,$3,$4,$5,$6,'tree',$7,'succeeded')`, [id('rjob'), id('prj'), prrepo.id, id('dev'), id('repo'), owner, 'a'.repeat(40)])
+  await q(`INSERT INTO project_prototype (id, project_id, work_item_id, project_repository_id, author_account_id, title, html_bundle)
+    VALUES ($1,$2,$3,$4,$5,$6,'<p>ok</p>')`, [id('proto'), id('prj'), id('item'), prrepo.id, owner, `Proto f86${t}`])
+  await q(`INSERT INTO ui_preview_snapshot (id, project_id, work_item_id, prototype_id, author_account_id, label, revision_sha, png_base64)
+    VALUES ($1,$2,$3,$4,$5,'before',$6,'iVBORw0KGgo=')`, [id('snap'), id('prj'), id('item'), id('proto'), owner, 'a'.repeat(40)])
   return {
     approval: id('appr'), budget: id('bud'), callNotice: id('cn'), candidate: id('cand'), criterion: id('crit'), device: id('dev'),
     discovery: id('disc'), evidence: id('evi'), expense: id('exp'), file: id('file'), item: id('item'), note: id('note'),
     pairRequest: id('preq'), passage: id('pas'), project: id('prj'), projectRepository: prrepo.id, pushSubscription: pushEndpoint, rate: id('rate'),
     role: id('role'), repository: id('repo'), run: id('run'), session: session.id, share: id('shr'), source: id('src'),
-    subscription: id('sub'), task: id('task'), voice: id('vox'), workflow: id('wf')
+    subscription: id('sub'), task: id('task'), voice: id('vox'), workflow: id('wf'),
+    xrayFinding: id('xfnd'), xrayGrant: id('xgr'), xrayPrepare: id('xprep'), xrayRun: id('xrun'),
+    desktopAuth: id('dauth'), cockpitPlan: id('cplan'), cockpitBatch: id('cbatch'),
+    discussionThread: id('dthr'), discussionMessage: id('dmsg'), discussionItem: id('ditm'),
+    projectEnvironment: id('env'), environmentObservation: id('eobs'),
+    qaScenario: id('qasc'), qaRun: id('qarun'), repoReadJob: id('rjob'), prototype: id('proto'), uiSnapshot: id('snap')
   }
 }
 
@@ -140,7 +185,7 @@ function setAt (target, field, value) {
     const key = list ? part.slice(0, -2) : part
     const last = i === parts.length - 1
     if (last) target[key] = list ? [value] : value
-    else if (list) target = (target[key] = [{}])[0]
+    else if (list) target = (target[key] ??= [{}])[0]
     else target = (target[key] ??= {})
   })
 }

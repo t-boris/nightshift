@@ -16,9 +16,9 @@ async function lockMembership (db, accountId, projectId, exclusive = false) {
   return project
 }
 
-export async function projectForMember (db, accountId, id) {
+export async function projectForMember (db, accountId, id, { exclusive = false } = {}) {
   if (id === undefined || id === null || id === '') return null
-  return (await lockMembership(db, accountId, id)).id
+  return (await lockMembership(db, accountId, id, exclusive)).id
 }
 
 export async function createInvitation (pool, accountId, projectId) {
@@ -49,11 +49,21 @@ export async function memberUsage (pool, accountId, projectId) {
 export async function sharedTasks (pool, accountId, projectId) {
   const { rows } = await pool.query(
     `SELECT t.id, t.number, t.instruction, t.status, t.created_at, a.name AS author,
+            t.agent, d.name AS computer,
             CASE WHEN attempt.output_redacted THEN attempt.result->>'summary' END AS summary,
-            attempt.result->>'headCommit' AS revision, t.data->'pullRequest' AS pull_request
+            attempt.result->>'headCommit' AS revision, t.data->'pullRequest' AS pull_request,
+            CASE WHEN pd.task_id IS NOT NULL THEN jsonb_build_object(
+              'number', pd.pr_number, 'url', pd.pr_url, 'state', pd.pr_state, 'draft', pd.draft,
+              'branch', pd.head_branch, 'headSha', pd.head_sha, 'baseBranch', pd.base_branch,
+              'githubAuthor', pd.github_author, 'ciState', pd.ci_state, 'ciChecks', pd.ci_checks,
+              'reviews', pd.reviews, 'mergedAt', pd.merged_at, 'mergeCommitSha', pd.merge_commit_sha,
+              'issueClosed', pd.issue_closed, 'mismatchReason', pd.mismatch_reason
+            ) END AS delivery
      FROM project p JOIN task t ON t.shared_project_id = p.id
      JOIN account a ON a.id = coalesce(t.author_account, t.account_id)
+     JOIN repository r ON r.id = t.repository_id JOIN device d ON d.id = r.device_id
      LEFT JOIN attempt ON attempt.task_id = t.id AND attempt.generation = t.generation
+     LEFT JOIN pull_request_delivery pd ON pd.task_id = t.id
      WHERE p.id = $1 AND (p.account_id = $2 OR ${MEMBER})
      ORDER BY t.created_at DESC, t.id LIMIT 50`, [projectId, accountId])
   return { tasks: rows }
@@ -125,6 +135,20 @@ export async function leaveProject (pool, accountId, projectId) {
       WHERE project_id = $1 AND account_id = $2 AND status = 'pending'`, [projectId, accountId])
     await db.query('DELETE FROM project_member WHERE project_id = $1 AND account_id = $2', [projectId, accountId])
     await db.query('DELETE FROM project_invitation WHERE project_id = $1 AND created_by = $2 AND used_at IS NULL', [projectId, accountId])
+    await db.query(
+      `UPDATE code_analyzer_grant SET revoked_at = now(), revoked_reason = 'Project membership ended', updated_at = now()
+       WHERE project_id = $1 AND (grantee_account_id = $2 OR owner_account_id = $2) AND revoked_at IS NULL`,
+      [projectId, accountId])
+    await db.query(
+      `UPDATE xray_run SET status = 'blocked', status_reason = 'Project membership ended',
+         next_action = 'request_access', lease_expires_at = now(), cancel_requested_at = coalesce(cancel_requested_at, now()),
+         finished_at = coalesce(finished_at, now()), updated_at = now()
+       WHERE project_id = $1 AND (initiator_account_id = $2 OR device_owner_id = $2) AND status IN ('queued', 'running')`,
+      [projectId, accountId])
+    await db.query(
+      `UPDATE code_analyzer_prepare_request SET status = 'cancelled', error = 'Project membership ended', updated_at = now()
+       WHERE project_id = $1 AND (requester_account_id = $2 OR owner_account_id = $2) AND status IN ('pending', 'queued')`,
+      [projectId, accountId])
     await record(db, { owner: project.owner, by: person(accountId), subject: 'project', id: projectId, action: 'leave_project' })
     return {}
   })

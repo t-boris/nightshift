@@ -9,6 +9,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { ALWAYS_SERVED, manifestAssets, moduleImports, pageAssets } from './page-assets.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const PROJECT = process.env.NIGHTSHIFT_PROJECT || 'nightshift'
@@ -40,15 +41,15 @@ async function served (port, revision, check) {
   }
   const page = await fetch(url)
   if (!page.ok) throw new Error('The page is not served')
-  // Everything the page loads, and what those modules import, must be in the image too.
-  const wanted = [...(await page.text()).matchAll(/(?:src|href)="(\/[^"#?]+\.(?:js|css))"/g)].map(m => m[1])
+  // Everything the page loads, what those modules import (also from subfolders) and what the manifest names must be
+  // in the image too. A page that cannot load its modules stays empty while the service reports that it is ready.
+  const wanted = [...new Set([...pageAssets(await page.text()), ...ALWAYS_SERVED])]
   for (const file of wanted) {
     const response = await fetch(url + file)
     if (!response.ok) throw new Error(`${file} is not served`)
-    if (!file.endsWith('.js')) continue
-    for (const [, name] of (await response.text()).matchAll(/from '\.\/([\w-]+\.js)'/g)) {
-      if (!wanted.includes(`/${name}`)) wanted.push(`/${name}`)
-    }
+    const more = file.endsWith('.js') ? moduleImports(file, await response.text())
+      : file.endsWith('.webmanifest') ? manifestAssets(await response.text()) : []
+    for (const path of more) if (!wanted.includes(path)) wanted.push(path)
   }
   if (check) {
     const result = spawnSync(check, { shell: true, stdio: 'inherit', env: { ...process.env, NIGHTSHIFT_URL: url } })

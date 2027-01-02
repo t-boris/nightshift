@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { execFile, spawn } from 'node:child_process'
 import { hostname } from 'node:os'
 import { basename, join, resolve } from 'node:path'
-import { existsSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { assertSafeSite } from '../shared/protocol.mjs'
 import { DEFAULT_DESTINATIONS } from '../shared/agents.mjs'
 import { AGENTS } from './agents/index.mjs'
@@ -27,6 +27,7 @@ import { acquireLock, ensureHome, readJson, runningPid, writeJson } from './stat
 import { destinationsOf, exclude, reconcile, setWorkspace, workspaceOf } from './workspace.mjs'
 import { managerAccess, managerCodexProfile, projectCodexAvailable } from './project-scope.mjs'
 import { CodexAppServer, browserCodexLogin } from './codex.mjs'
+import { siteApi, siteAuthPoll, siteAuthStart, siteSignOut, siteStatus } from './site-session.mjs'
 
 const USAGE = `Usage: npm run executor -- <command>
 
@@ -50,6 +51,7 @@ const USAGE = `Usage: npm run executor -- <command>
   repo remove <path>                          Withdraw permission
   start                                       Run the executor in this terminal
   status [--json] [--tools]                   Show whether it is running and connected
+  logs [--lines <1-400>]                      Show the tail of this computer's executor log
   agent list                                  Show installed agents and what they may do
   agent check <id>                            Check an agent's controls with two short real runs
   mcp                                         Serve the local MCP server for an IDE on stdio
@@ -97,24 +99,36 @@ function worktrees () {
   const journal = readJson(join(home, 'journal.json'), null)
   const invocations = Object.values(journal?.invocations ?? {}).filter(i => i.worktree)
   const latest = new Map(invocations.map(i => [i.worktree.directory, i]))
-  return [...latest.values()].map(i => ({
-    attempt: i.attempt,
-    task: i.command.number,
-    branch: i.worktree.branch,
-    directory: i.worktree.directory,
-    state: i.state,
-    exists: existsSync(i.worktree.directory),
-    repository: i.command.repository,
-    worktree: i.worktree
-  }))
+  return [...latest.values()].map(i => {
+    const finished = live.read(home, i.attempt).findLast(step => step.kind === 'finished')?.data
+    return {
+      attempt: i.attempt,
+      task: i.command.number,
+      branch: i.worktree.branch,
+      directory: i.worktree.directory,
+      state: i.state,
+      exists: existsSync(i.worktree.directory),
+      repository: i.command.repository,
+      headCommit: finished?.headCommit ?? null,
+      worktree: i.worktree
+    }
+  })
 }
 
 async function readStatus (withTools) {
   const pairing = readJson(files.pairing, null)
   const pid = runningPid(home)
   const status = readJson(files.status, {})
+  const rawRepos = readJson(files.repositories, [])
+  const repositories = await Promise.all(rawRepos.map(async repo => {
+    const remote = await gitAddress(repo.path).catch(() => null)
+    return { ...repo, gitAddress: remote || null, github: githubRepository(remote) }
+  }))
+  const managerSupported = projectCodexAvailable()
+  const managerSignedIn = managerSupported ? Boolean(managerAccess(managerCodexProfile(home))) : null
   return {
     home,
+    logPath: join(home, 'executor.log'),
     running: pid,
     paired: pairing && { site: pairing.site, name: pairing.name, revoked: pairing.revoked === true },
     connected: Boolean(pid && status.connected),
@@ -123,6 +137,7 @@ async function readStatus (withTools) {
     transport: pid ? status.transport ?? null : null,
     paused: existsSync(pauseFile(home)),
     active: pid ? status.active ?? null : null,
+    managerSignedIn,
     recording: recordings.recording(home)?.title ?? null,
     watching: recordings.settings(home).watch === true && featureAvailable('call-notice'),
     call: callState(home),
@@ -131,7 +146,7 @@ async function readStatus (withTools) {
     speechModel: recordings.modelPath(home),
     modelSize: model.published().size,
     modelDownload: model.downloadState(home),
-    repositories: readJson(files.repositories, []),
+    repositories,
     workspace: workspaceOf(home).path,
     concierge: conciergeOn(home),
     worktrees: worktrees().map(({ worktree, ...rest }) => rest),
@@ -617,6 +632,16 @@ const commands = {
     }
   },
 
+  async logs (args) {
+    const requested = Number(option(args, '--lines') ?? 80)
+    const count = Number.isInteger(requested) ? Math.min(Math.max(requested, 1), 400) : 80
+    const path = join(home, 'executor.log')
+    if (!existsSync(path)) return console.log('No executor log recorded yet.')
+    const raw = readFileSync(path, 'utf8')
+    const tail = raw.slice(-32768).split(/\r?\n/).slice(-count).join('\n').trim()
+    console.log(tail || 'No executor log recorded yet.')
+  },
+
   async status (args) {
     const status = await readStatus(args.includes('--tools'))
     if (args.includes('--json')) return console.log(JSON.stringify(status))
@@ -824,6 +849,21 @@ const commands = {
     if (!pid) return console.log('The executor is not running')
     process.kill(pid, 'SIGTERM')
     console.log('Stop requested')
+  },
+
+  async site ([action, ...rest]) {
+    if (action === 'status') return console.log(JSON.stringify(siteStatus(home)))
+    if (action === 'auth-start') return console.log(JSON.stringify(await siteAuthStart(home, rest[0])))
+    if (action === 'auth-poll') return console.log(JSON.stringify(await siteAuthPoll(home)))
+    if (action === 'sign-out') return console.log(JSON.stringify(await siteSignOut(home)))
+    if (action === 'api') {
+      const chunks = []
+      for await (const chunk of process.stdin) chunks.push(chunk)
+      const raw = Buffer.concat(chunks).toString('utf8').trim()
+      const payload = raw ? JSON.parse(raw) : {}
+      return console.log(JSON.stringify(await siteApi(home, payload)))
+    }
+    throw new Error('Use site status | auth-start [site] | auth-poll | sign-out | api')
   },
 
   async unpair () {

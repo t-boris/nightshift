@@ -12,6 +12,10 @@
 !web/*.js
 !web/*.css
 !web/install.sh
+!web/backdrops/*.js
+!web/icons/*.png
+!web/manifest.webmanifest
+!web/NOTICES.txt
 !docs/gallery.html
 !docs/atlas/figures/*.en.svg
 !docs/features/*/preview/index.html

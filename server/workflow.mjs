@@ -1,7 +1,7 @@
 // Publishing workflows and running them (F53). The engine keeps no memory of its own: each pass reads the
 // run from the database and starts what has become possible, so any instance can continue any run.
 import { newId, sha256 } from '../shared/protocol.mjs'
-import { projectMembership } from './access.mjs'
+import { check, projectMembership } from './access.mjs'
 import { projectForMember } from './project-members.mjs'
 import { blockReason } from '../shared/agents.mjs'
 import { transaction } from './db.mjs'
@@ -287,46 +287,54 @@ export async function importWorkflow (pool, accountId, document, input = {}) {
   })
 }
 
-/** Run one work item through the newest published version. */
-export async function startRun (pool, accountId, requestKey, input = {}) {
+/** Start a run inside an existing transaction (supports pinned workflow version for Cockpit nested steps). */
+export async function startRunIn (db, accountId, requestKey, input = {}) {
   if (typeof requestKey !== 'string' || !/^[A-Za-z0-9_-]{8,100}$/.test(requestKey)) {
     throw new HttpError(400, 'An Idempotency-Key header of 8 to 100 characters is required')
   }
-  const result = await transaction(pool, async db => {
-    const { rows: [known] } = await db.query('SELECT id FROM run WHERE account_id = $1 AND request_key = $2',
-      [accountId, requestKey])
-    if (known) return { id: known.id, existing: true }
-    const workflow = await ownedWorkflow(db, accountId, input.workflowId)
-    if (workflow.unpublished_at) throw new HttpError(409, 'The workflow is unpublished. Publish it first')
-    const { rows: [version] } = await db.query(
-      'SELECT id, definition FROM workflow_version WHERE workflow_id = $1 ORDER BY number DESC LIMIT 1', [input.workflowId])
-    if (!version) throw new HttpError(409, 'Publish the workflow first')
-    const { rows: [item] } = await db.query('SELECT * FROM work_item WHERE id = $1 AND account_id = $2 FOR UPDATE',
-      [input.workItemId, accountId])
-    if (!item) throw new HttpError(404, 'Unknown work item')
-    if (!['ready', 'implementing'].includes(item.state)) throw new HttpError(409, 'Mark the work item ready first')
-    if (workflow.project_id) {
-      const { rows: [folder] } = await db.query(
-        `SELECT CASE WHEN p.id IS NULL THEN r.project_id ELSE p.project_id END AS project_id
-         FROM repository r LEFT JOIN project_repository p ON p.id = $2 WHERE r.id = $1`,
-        [item.repository_id, item.project_repository_id])
-      if (folder?.project_id !== workflow.project_id) throw new HttpError(409, 'The work item is not in the project of this workflow')
-    }
-    const problems = validate(version.definition, await eligibility(db, accountId))
-    if (problems.length) throw new HttpError(409, problems.map(p => p.message).join('; '))
-    const id = newId('run')
-    const roles = await workflowRoles(db, accountId, workflow.project_id, version.definition)
-    const snapshots = Object.fromEntries(version.definition.steps.filter(s => s.roleId).map(s =>
-      [s.id, snapshot(roles.get(s.roleId), s.role === 'review' ? 'reviewer' : 'worker')]))
-    const defaults = await repositoryDefaults(db, accountId, item.project_repository_id ?? item.repository_id)
-    await db.query(
-      `INSERT INTO run (id, account_id, request_key, version_id, work_item_id, repository_id, priority, author_account, worker_defaults, role_snapshots)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$2,$8,$9)`,
-      [id, accountId, requestKey, version.id, item.id, item.repository_id, ['normal', 'high', 'urgent'].indexOf(input.priority ?? 'normal'), defaults, snapshots])
-    await record(db, { owner: accountId, by: person(accountId), subject: 'run', id, action: 'start', detail: { workflowId: input.workflowId, workItemId: item.id } })
-    if (item.state === 'ready') await move(db, item, 'implementing', accountId)
-    return { id, existing: false }
-  })
+  const { rows: [known] } = await db.query('SELECT id FROM run WHERE account_id = $1 AND request_key = $2',
+    [accountId, requestKey])
+  if (known) return { id: known.id, existing: true }
+  const { rows: [workflow] } = await db.query(
+    `SELECT w.* FROM workflow w WHERE w.id = $1 AND w.removed_at IS NULL
+      AND (w.account_id = $2 OR ${projectMembership('w.project_id', '$2')})`, [input.workflowId, accountId])
+  if (!workflow) throw new HttpError(404, 'Unknown workflow')
+  if (workflow.unpublished_at && !input.versionId) throw new HttpError(409, 'The workflow is unpublished. Publish it first')
+  const { rows: [version] } = input.versionId
+    ? await db.query('SELECT id, definition FROM workflow_version WHERE id = $1 AND workflow_id = $2', [input.versionId, input.workflowId])
+    : await db.query('SELECT id, definition FROM workflow_version WHERE workflow_id = $1 ORDER BY number DESC LIMIT 1', [input.workflowId])
+  if (!version) throw new HttpError(409, 'Publish the workflow first')
+  const { rows: [item] } = await db.query(
+    `SELECT w.*, CASE WHEN p.id IS NULL THEN r.project_id ELSE p.project_id END AS project_id
+     FROM work_item w JOIN repository r ON r.id = w.repository_id
+     LEFT JOIN project_repository p ON p.id = w.project_repository_id
+     WHERE w.id = $1 AND (w.account_id = $2 OR ${projectMembership('CASE WHEN p.id IS NULL THEN r.project_id ELSE p.project_id END', '$2')}) FOR UPDATE OF w`,
+    [input.workItemId, accountId])
+  if (!item) throw new HttpError(404, 'Unknown work item')
+  if (!['ready', 'implementing'].includes(item.state)) throw new HttpError(409, 'Mark the work item ready first')
+  if (workflow.project_id && item.project_id !== workflow.project_id) {
+    throw new HttpError(409, 'The work item is not in the project of this workflow')
+  }
+  const problems = validate(version.definition, await eligibility(db, accountId))
+  if (problems.length) throw new HttpError(409, problems.map(p => p.message).join('; '))
+  const id = newId('run')
+  const roles = await workflowRoles(db, workflow.account_id, workflow.project_id, version.definition)
+  const snapshots = Object.fromEntries(version.definition.steps.filter(s => s.roleId).map(s =>
+    [s.id, snapshot(roles.get(s.roleId), s.role === 'review' ? 'reviewer' : 'worker')]))
+  const defaults = await repositoryDefaults(db, accountId, item.project_repository_id ?? item.repository_id)
+  const repoId = input.repositoryId || item.repository_id
+  await db.query(
+    `INSERT INTO run (id, account_id, request_key, version_id, work_item_id, repository_id, priority, author_account, worker_defaults, role_snapshots)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$2,$8,$9)`,
+    [id, accountId, requestKey, version.id, item.id, repoId, ['normal', 'high', 'urgent'].indexOf(input.priority ?? 'normal'), defaults, snapshots])
+  await record(db, { owner: accountId, by: person(accountId), subject: 'run', id, action: 'start', detail: { workflowId: input.workflowId, workItemId: item.id, versionId: version.id } })
+  if (item.state === 'ready') await move(db, item, 'implementing', accountId)
+  return { id, existing: false }
+}
+
+/** Run one work item through the newest published version. */
+export async function startRun (pool, accountId, requestKey, input = {}) {
+  const result = await transaction(pool, db => startRunIn(db, accountId, requestKey, input))
   await advance(pool, result.id)
   return result
 }
@@ -360,31 +368,50 @@ export async function runDetail (pool, accountId, id) {
   return { ...publicRun, steps: detail }
 }
 
-/** The owner passes or refuses an approval gate. */
+/** A project member passes or refuses an approval gate. */
 export async function decide (pool, accountId, runId, stepId, { approve } = {}) {
   await transaction(pool, async db => {
     const run = await lockRun(db, runId)
-    if (!run || run.account_id !== accountId) throw new HttpError(404, 'Unknown run')
+    if (!run) throw new HttpError(404, 'Unknown run')
+    await check(db, { account: accountId }, 'member', 'run', [runId])
     const done = await db.query(
       `UPDATE run_step SET status = $3, finished_at = now(), decided_account = $4
        WHERE run_id = $1 AND step_id = $2 AND current AND status = 'waiting'`, [runId, stepId, approve ? 'passed' : 'failed', accountId])
     if (!done.rowCount) throw new HttpError(409, 'This approval is not waiting')
-    await record(db, { owner: accountId, by: person(accountId), subject: 'run', id: runId, action: 'gate', detail: { stepId, approve: Boolean(approve) } })
+    const by = person(accountId)
+    const detail = { stepId, approve: Boolean(approve) }
+    await record(db, { owner: run.account_id, by, subject: 'run', id: runId, action: 'gate', detail })
+    await recordProjectRunAction(db, runId, by, 'answer_workflow_gate', detail)
   })
   await advance(pool, runId)
   return { id: runId }
 }
 
+async function recordProjectRunAction (db, runId, by, action, detail = {}) {
+  const { rows: [project] } = await db.query(
+    `SELECT p.id, p.account_id FROM run r
+     JOIN work_item i ON i.id = r.work_item_id JOIN repository repo ON repo.id = r.repository_id
+     LEFT JOIN project_repository logical ON logical.id = i.project_repository_id
+     JOIN project p ON p.id = CASE WHEN logical.id IS NULL THEN repo.project_id ELSE logical.project_id END
+     WHERE r.id = $1`, [runId])
+  if (project) await record(db, { owner: project.account_id, by, subject: 'project', id: project.id,
+    action, detail: { runId, ...detail } })
+}
+
 export async function stopRun (pool, accountId, runId) {
   const by = person(accountId)
-  const running = await transaction(pool, async db => {
+  const { owner, tasks } = await transaction(pool, async db => {
     const run = await lockRun(db, runId)
-    if (!run || run.account_id !== accountId) throw new HttpError(404, 'Unknown run')
-    if (run.status !== 'running') return []
-    await record(db, { owner: accountId, by, subject: 'run', id: runId, action: 'stop' })
-    return finishRun(db, run, 'stopped', 'Stopped by the owner')
+    if (!run) throw new HttpError(404, 'Unknown run')
+    await check(db, { account: accountId }, 'member', 'run', [runId])
+    const owner = run.account_id
+    if (run.status !== 'running') return { owner, tasks: [] }
+    await record(db, { owner, by, subject: 'run', id: runId, action: 'stop' })
+    await recordProjectRunAction(db, runId, by, 'stop_workflow_run')
+    const tasks = await finishRun(db, run, 'stopped', owner === accountId ? 'Stopped by the owner' : 'Stopped by a project member')
+    return { owner, tasks }
   })
-  await cancelAll(pool, accountId, running, by)
+  await cancelAll(pool, owner, tasks, by)
   return { id: runId }
 }
 
@@ -599,7 +626,8 @@ async function start (db, run, steps, step, rows) {
     mode,
     priority: ['normal', 'high', 'urgent'][run.priority],
     workItemId: item.id,
-    criteria: criteria.filter(c => c.check_command === command && mode !== 'investigate').map(c => c.id)
+    criteria: criteria.filter(c => c.check_command === command && mode !== 'investigate').map(c => c.id),
+    ...(step.role === 'review' && change?.head ? { data: { reviewReadOnly: true } } : {})
   }, system('workflow'))
   await db.query('UPDATE task SET run_id = $2 WHERE id = $1', [task.id, run.id])
   return { status: 'active', taskId: task.id }

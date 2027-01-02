@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { root } from './helpers.mjs'
 
-for (const file of ['computers.js', 'voice.js', 'inbox.js', 'projects.js', 'workspace.js', 'discovery.js']) {
+for (const file of ['computers.js', 'voice.js', 'inbox.js', 'projects.js', 'workspace.js', 'discovery.js', 'xray.js', 'cockpit.js', 'qa.js', 'discussions.js', 'files.js', 'deployments.js']) {
   test(`${file} reaches the page helpers only through ui`, () => {
     const source = readFileSync(join(root, 'web', file), 'utf8')
     assert.match(source, /\bui\.api\(/, `${file} is expected to call the API through ui.api`)
