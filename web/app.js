@@ -559,8 +559,10 @@ async function refresh ({ fresh = true } = {}) {
         el('div', { class: 'actions' },
           el('button', { type: 'button', onclick: () => visit({ fresh: true }) }, 'Try again'),
           el('button', { type: 'button', class: 'plain', onclick: () => history.back() }, 'Go back')))
+      $('connection').textContent = outage.reason(error)
+    } else {
+      $('connection').textContent = message
     }
-    $('connection').textContent = message
   } finally {
     rendering = false
     if (again) {
