@@ -251,7 +251,7 @@ export function renderPage (project, rerender) {
 
   const topCard = el('section', { class: 'ws-card', 'aria-label': 'End-to-End QA' },
     el('div', { class: 'ws-row wrap' },
-      el('h2', {}, icon('shield', 15), ' End-to-End QA (F111)'),
+      el('h2', {}, 'Scenarios'),
       el('span', { class: 'grow' }),
       el('button', { type: 'button', onclick: () => { state.editorOpen = !state.editorOpen; rerender() } }, icon('plus', 13), ' New scenario')),
     state.error && el('p', { class: 'error', role: 'alert' }, state.error),

@@ -257,7 +257,7 @@ export function renderPage (project, rerender) {
 
   const selectorCard = el('section', { class: 'ws-card ck-selector', 'aria-label': 'Select ready work items' },
     el('div', { class: 'ws-row wrap' },
-      el('h2', {}, icon('workflow', 15), ' Copilot Cockpit · Pilot Queue'),
+      el('h2', {}, 'Launch'),
       el('span', { class: 'ws-chip run' }, 'Concurrency: 1'),
       el('span', { class: 'grow' }),
       el('button', { type: 'button', class: 'plain', onclick: () => ui.setFacet('flows') }, icon('workflow', 13), ' Edit Workflows')),

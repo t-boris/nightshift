@@ -890,7 +890,7 @@ export function createBrowser ({ baseUrl, initialLocalStorage = {} }) {
           wsError: document.getElementById('ws-error')?.textContent,
           projectsHidden: document.getElementById('projects')?.hidden,
           projectsText: document.getElementById('projects')?.textContent?.slice(0, 200),
-          projectContext: document.getElementById('project-context')?.textContent,
+          projectContext: document.querySelectorAll('#breadcrumbs li')[1]?.textContent,
           errors: __harness.errors
         }`)
         throw new Error(`Timed out waiting for ${what}: ${JSON.stringify(diag)}`)

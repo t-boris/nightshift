@@ -101,7 +101,7 @@ export function renderPage (project, rerender) {
   bodyIn.addEventListener('input', () => { state.newBody = bodyIn.value })
 
   const createForm = el('form', { class: 'ws-card disc-new' },
-    el('h2', {}, icon('messages-square', 15), ' Discussions'),
+    el('h2', {}, 'New thread'),
     state.error && el('p', { class: 'error', role: 'alert' }, state.error),
     state.notice && el('p', { class: 'note', role: 'status' }, state.notice),
     el('div', { class: 'ws-fields' },

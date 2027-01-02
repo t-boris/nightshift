@@ -3,6 +3,7 @@ import { multiWorkerFields, workerAgents } from './worker-settings.js'
 // The workspace of a project: the project chosen in the header shows everything about it, with what can be started
 // from it and its settings. Tasks, Discovery and Costs are the screens of the site, drawn inside the workspace.
 import { icon } from './icons.js'
+import { GROUPS, pageHead, sectionOf } from './layout.js'
 import { createProjectScope } from './project-scope.js'
 import * as projects from './projects.js'
 import * as work from './work.js'
@@ -18,14 +19,6 @@ let ui
 const $ = id => document.getElementById(id)
 const scope = createProjectScope()
 
-// What is configured (repositories, computers, costs and limits) is in Settings, so the list holds what is worked in.
-export const FACETS = [
-  ['overview', 'house', 'Overview'], ['cockpit', 'workflow', 'Cockpit'], ['xray', 'compass', 'X-Ray'],
-  ['qa', 'shield', 'E2E QA'], ['discussions', 'messages-square', 'Discussions'], ['files', 'file-text', 'Files & Preview'],
-  ['deployments', 'activity', 'Deployments'], ['usage', 'chart-column', 'AI Usage'],
-  ['agents', 'bot', 'Agents'], ['tasks', 'list-checks', 'Tasks'], ['items', 'clipboard-list', 'Work items'],
-  ['flows', 'workflow', 'Workflows'], ['discovery', 'calendar-days', 'Calls'], ['settings', 'sliders-horizontal', 'Settings']
-]
 /** The sections that are drawn by a screen of the site, and which one. */
 export const BORROWED = { tasks: 'work', items: 'items', flows: 'flows', discovery: 'discovery', usage: 'usage' }
 /** The sections of Settings, the page where the project is configured. */
@@ -33,8 +26,8 @@ const SECTIONS = [['general', 'sliders-horizontal', 'General'], ['roles', 'bot',
 /** Sections that moved into Settings: a choice saved in this browser, or an old link, goes there. */
 const MOVED = { repositories: 'repositories', computers: 'computers', costs: 'costs' }
 /** The section of the list that a saved name stands for. */
-export const facetOf = name => FACETS.some(([id]) => id === name) ? name : name in MOVED ? 'settings' : 'overview'
-export const isFacet = name => FACETS.some(([id]) => id === name) || name in MOVED
+export const facetOf = name => sectionOf(name) ? name : name in MOVED ? 'settings' : 'overview'
+export const isFacet = name => Boolean(sectionOf(name)) || name in MOVED
 
 const SPEND_MS = 30000
 const BUDGET_MS = 4000
@@ -146,18 +139,24 @@ const dollars = value => value === null || value === undefined ? '—' : `$${Num
 // The left list ------------------------------------------------------------------------------------------------
 
 const NAV = 'nightshift.nav-open'
-/** The list is icons until the owner opens it into words; the choice is kept in this browser. */
-let navOpen = localStorage.getItem(NAV) === '1'
+/** The list has words until the owner folds it into icons, or starts on a narrow window; the choice is kept in this browser. */
+let navOpen = localStorage.getItem(NAV) ? localStorage.getItem(NAV) === '1' : !(globalThis.innerWidth < 1100)
+/** On a phone the list is one button with the name of the open section. This is the place it was opened at: leaving it closes the list. */
+let menuAt = null
 
 function renderNav (project, summary, overview) {
   const { el, draw } = ui
+  const place = `${project?.id}/${ui.facet()}`
+  const menuOpen = menuAt === place
   const counts = { agents: summary.working, tasks: overview.tasks.length }
   const repoCount = (summary.projectRepositories ?? []).filter(r => r.clones.length).length
-  draw('ws-nav', [project?.id, project?.name, project?.color, project?.folder, counts, ui.facet(), repoCount, summary.computers.length, navOpen], () => {
+  draw('ws-nav', [project?.id, project?.name, project?.color, project?.folder, counts, ui.facet(), repoCount, summary.computers.length, navOpen, menuOpen], () => {
     const nav = $('project-nav')
     if (!project) return nav.replaceChildren()
     nav.classList.toggle('collapsed', !navOpen)
-    const link = ([id, name, label]) => el('a', {
+    nav.classList.toggle('menu-open', menuOpen)
+    const link = ({ id, icon: name, title: label }) => el('a', {
+      onclick: () => { menuAt = null },
       href: '#/projects/' + project.id + '/' + id, 'aria-current': String(ui.facet() === id), 'data-facet': id, 'data-label': label, 'data-focus': `facet-${id}`,
       // The name read aloud keeps the count that is only drawn when the list is open.
       'aria-label': id === 'agents' ? `${label}, ${counts.agents} working` : counts[id] !== undefined ? `${label}, ${counts[id]}` : label
@@ -166,6 +165,7 @@ function renderNav (project, summary, overview) {
       id === 'agents' ? (counts[id] ? [el('span', { class: 'n' }, String(counts[id])), el('span', { class: 'w' }, 'working')] : null) : String(counts[id])))
     const letter = projects.swatch(el('span', { class: 'ws-letter', 'aria-hidden': 'true' }, [...project.name][0]?.toUpperCase() ?? '?'), project.color)
     const label = navOpen ? 'Show icons only' : 'Show names'
+    const here = sectionOf(ui.facet()) ?? sectionOf('overview')
     nav.setAttribute('aria-label', `${project.name}, sections`)
     nav.replaceChildren(
       el('a', {
@@ -173,10 +173,11 @@ function renderNav (project, summary, overview) {
       }, icon('chevron-left', 17), el('span', { class: 'label' }, 'All projects')),
       el('div', { class: 'title', title: project.name }, letter, el('span', { class: 'name' }, project.name)),
       el('div', { class: 'sub' }, `folder ${project.folder} · ${summary.computers.length} ${summary.computers.length === 1 ? 'computer' : 'computers'} · ${repoCount} ${repoCount === 1 ? 'repository' : 'repositories'}`),
-      ...FACETS.filter(([id]) => id !== 'settings').map(link),
-      el('h4', {}, 'Project'),
-      el('hr'),
-      link(FACETS.find(([id]) => id === 'settings')),
+      el('button', {
+        type: 'button', class: 'nav-menu', 'data-focus': 'nav-menu', 'aria-expanded': String(menuOpen), onclick: () => { menuAt = menuOpen ? null : place; ui.refresh() }
+      }, icon(here.icon, 17), el('span', {}, here.title), el('span', { class: 'grow' }), icon('chevron-down', 14)),
+      ...GROUPS.map(({ name, sections }) => el('div', { class: 'nav-group', role: 'group', 'aria-label': name || 'Project' },
+        name && el('h4', {}, name), sections.map(link))),
       el('span', { class: 'grow' }),
       el('button', {
         // One name, and aria-pressed says whether the names are shown.
@@ -188,47 +189,26 @@ function renderNav (project, summary, overview) {
 
 // Shared pieces ------------------------------------------------------------------------------------------------
 
-/** The bar over a section: where we are, quick workbench icon actions and Start. */
-function topBar (project, title, summary, { start = true, overviewActions = false } = {}) {
+/** The head of a section. Overview and Agents have the one menu that starts or adds something; a tool has its own actions. */
+function head (summary, { start = true } = {}) {
   const { el } = ui
   const startItem = (name, text, note, run) => el('button', { type: 'button', class: 'row', role: 'menuitem', onclick: () => { state.start = false; run() } },
     icon(name, 16), el('div', {}, el('b', {}, text), el('span', { class: 'sub' }, note)))
-  const cmdIcon = (iconName, label, onclick, { active = false, busy = false, focusKey } = {}) => el('button', {
-    type: 'button',
-    class: `ib${active ? ' on' : ''}${busy ? ' busy' : ''}`,
-    title: label,
-    'aria-label': label,
-    'aria-pressed': active ? 'true' : null,
-    'data-focus': focusKey ?? null,
-    onclick
-  }, icon(iconName, 15))
-  return el('div', { class: 'ws-top' },
-    el('h1', {}, el('span', { class: 'crumb' }, `${project.name} /`), ` ${title}`), el('span', { class: 'grow' }),
-    overviewActions && el('div', { class: 'ws-cmd-bar', role: 'toolbar', 'aria-label': 'Workbench commands' },
-      cmdIcon('download', 'Import GitHub issue', () => setImporting(!state.importing, 'wb-cmd-import'), { active: state.importing, focusKey: 'wb-cmd-import' }),
-      cmdIcon('workflow', 'Open Copilot Cockpit queue', () => ui.setFacet('cockpit'), { focusKey: 'wb-cmd-cockpit' }),
-      cmdIcon('compass', 'Open Code X-Ray', () => ui.setFacet('xray'), { focusKey: 'wb-cmd-xray' }),
-      cmdIcon('shield', 'Open End-to-End QA', () => ui.setFacet('qa'), { focusKey: 'wb-cmd-qa' }),
-      cmdIcon('messages-square', 'Open Discussions', () => ui.setFacet('discussions'), { focusKey: 'wb-cmd-discussions' }),
-      cmdIcon('file-text', 'Open Files, Docs & Preview', () => ui.setFacet('files'), { focusKey: 'wb-cmd-files' }),
-      cmdIcon('activity', 'Open Deployments & CI', () => ui.setFacet('deployments'), { focusKey: 'wb-cmd-deployments' }),
-      cmdIcon('chart-column', 'Open Project AI Usage', () => ui.setFacet('usage'), { focusKey: 'wb-cmd-usage' }),
-      cmdIcon('refresh-cw', 'Recheck project readiness', () => recheckProject(project.id), { busy: state.rechecking, focusKey: 'wb-cmd-recheck' }),
-      cmdIcon('terminal', 'Toggle readiness and preparation log', () => { state.readinessLog = !state.readinessLog; render() }, { active: state.readinessLog, focusKey: 'wb-cmd-log' }),
-      cmdIcon('folder', 'Repositories and computer setup', () => openSection('repositories'), { focusKey: 'wb-cmd-repos' })),
+  const { title, lead } = sectionOf(ui.facet())
+  return pageHead(ui, { title, lead, actions: [
     start && el('span', { class: 'ws-start-wrap' },
-      el('button', { type: 'button', class: 'ws-start', 'aria-haspopup': 'true', 'aria-expanded': String(state.start),
+      el('button', { type: 'button', class: 'ws-start', 'data-focus': 'ws-start', 'aria-haspopup': 'true', 'aria-expanded': String(state.start),
         onclick: () => { state.start = !state.start; render() } }, icon('play', 14), ' Start ', icon('chevron-down', 12)),
       state.start && el('div', { class: 'menu ws-start-menu', role: 'menu' },
         summary.manager
           ? startItem('bot', 'Project manager', `${projects.managerState(summary.manager)} — open it`, () => ui.setFacet('agents'))
           : startItem('bot', 'Project manager…', "answers the questions of this project's agents", () => { state.manager = true; ui.setFacet('overview') }),
-        startItem('download', 'Import GitHub issue…', 'pick an open issue or paste its URL', () => { state.importing = true; state.importReturnFocus = 'wb-cmd-import'; ui.setFacet('overview') }),
-        startItem('play', 'New task…', 'on a repository of this project', () => { ui.setFacet('tasks'); setTimeout(() => $('instruction')?.focus(), 500) }),
+        startItem('download', 'Import GitHub issue…', 'pick an open issue or paste its URL', () => { state.importing = true; state.importReturnFocus = 'ws-start'; ui.setFacet('overview') }),
+        startItem('play', 'New task…', 'on a repository of this project', () => ui.newTask()),
         startItem('calendar-days', 'Call…', 'plan, record or write down a call or a note', () => ui.setFacet('discovery')),
         el('hr'),
         startItem('folder', 'Prepare on this computer…', 'get this project’s GitHub repositories', () => openSection('repositories')),
-        startItem('git-branch', 'Add repository…', 'clone an address or start a new one', () => { state.adding = true; openSection('repositories') }))))
+        startItem('git-branch', 'Add repository…', 'clone an address or start a new one', () => { state.adding = true; openSection('repositories') })))] })
 }
 
 async function recheckProject (projectId) {
@@ -275,18 +255,6 @@ function chipFor (item) {
   if (item.approvals?.some(a => !a.routed_to) || item.pending_approvals) return chip('needs you', 'wait')
   return chip({ running: 'working', assigned: 'starting', cancelling: 'stopping', succeeded: 'done' }[item.status] ?? item.status,
     { running: 'run', assigned: 'run', cancelling: 'run', succeeded: 'ok', failed: 'bad', interrupted: 'bad' }[item.status] ?? '')
-}
-
-/** Running agents first, then the latest tasks. */
-function taskList (summary, overview, limit = 6) {
-  const { el } = ui
-  const running = new Set(summary.active.map(a => a.id))
-  const lately = overview.tasks.filter(t => !running.has(t.id)).slice(0, Math.max(0, limit - summary.active.length))
-  const rows = [...summary.active.map(a => ({ ...a, where: `${ui.agentName(a.agent)} · ${a.device}` })),
-    ...lately.map(t => ({ ...t, where: `${t.repository} · ${agoOf(t.created_at)}` }))]
-  if (!rows.length) return el('p', { class: 'hint' }, 'No task yet. Start → New task.')
-  return el('ul', { class: 'ws-list' }, rows.map(t => el('li', { class: 'link', onclick: () => ui.openProjectTask(t.id) },
-    chipFor(t), el('div', { class: 'g' }, el('b', {}, `#${t.number} ${t.instruction.slice(0, 70)}`), el('small', {}, `${t.where} · ${work.starterLabel(t.started_by)}`)))))
 }
 
 // The project manager --------------------------------------------------------------------------------------------
@@ -435,14 +403,16 @@ function tiles (project, summary, overview) {
   const done = week.filter(t => t.status === 'succeeded').length
   const failed = week.filter(t => ['failed', 'interrupted'].includes(t.status)).length
   const money = spendOf(project)
-  const tile = (name, label, value, note, hot) => el('div', { class: `ws-tile${hot ? ' hot' : ''}` },
+  // A figure leads to the section it is about.
+  const tile = (name, label, value, note, place, hot) => el('a', { class: `ws-tile${hot ? ' hot' : ''}`, href: `#/projects/${project.id}/${place}` },
     el('small', {}, icon(name, 13), label), el('strong', {}, value), el('span', {}, note))
+  const computers = n => `on ${n} ${n === 1 ? 'computer' : 'computers'}`
   return el('div', { class: 'ws-tiles' },
-    tile('bell', 'Waiting for you', String(summary.waiting), summary.waiting ? 'a request of an agent' : 'nothing', summary.waiting > 0),
-    tile('bot', 'Agents working', String(summary.working), `on ${new Set(summary.active.map(a => a.device)).size} computers`),
-    tile('list-checks', 'Tasks this week', String(week.length), `${done} done · ${failed} failed`),
-    tile('wallet', 'Spend so far', dollars(money.usd), 'API equivalent, all of the project'),
-    tile('git-branch', 'Repositories', String(summary.projectRepositories.filter(r => r.clones.length).length), `on ${summary.computers.length} computers`))
+    tile('bell', 'Waiting for you', String(summary.waiting), summary.waiting ? 'a request of an agent' : 'nothing', 'agents', summary.waiting > 0),
+    tile('bot', 'Agents working', String(summary.working), computers(new Set(summary.active.map(a => a.device)).size), 'agents'),
+    tile('list-checks', 'Tasks this week', String(week.length), `${done} done · ${failed} failed`, 'tasks'),
+    tile('wallet', 'Spend so far', dollars(money.usd), 'API equivalent', 'usage'),
+    tile('git-branch', 'Repositories', String(summary.projectRepositories.filter(r => r.clones.length).length), computers(summary.computers.length), 'settings/repositories'))
 }
 
 function sharedTaskCard (tasks) {
@@ -590,6 +560,7 @@ function readinessStrip (project, workbench) {
           el('button', {
             type: 'button', class: `ib${state.readinessLog ? ' on' : ''}`, title: 'Open readiness log', 'aria-label': 'Open readiness log',
             'aria-pressed': String(state.readinessLog),
+            'data-focus': 'wb-log',
             onclick: () => { state.readinessLog = !state.readinessLog; render() }
           }, icon('terminal', 14))),
         el('small', { class: `wb-next-reason ${next.tone}` }, next.reason))),
@@ -785,14 +756,11 @@ function workbenchDetailPane (project, row, environments = []) {
       row.itemId && ['ready', 'implementing'].includes(row.state) && el('button', {
         type: 'button', class: 'plain',
         onclick: () => { cockpit.preselectWorkItems([row.itemId]); ui.setFacet('cockpit') }
-      }, icon('workflow', 13), ' Cockpit'),
+      }, icon('play', 13), ' Cockpit'),
       row.itemId && el('button', {
         type: 'button', class: 'plain',
         onclick: () => { discussions.openForWorkItem(row.itemId); ui.setFacet('discussions') }
       }, icon('messages-square', 13), ' Discuss'),
-      el('button', { type: 'button', class: 'plain', onclick: () => ui.setFacet('qa') }, icon('shield', 13), ' QA'),
-      el('button', { type: 'button', class: 'plain', onclick: () => ui.setFacet('files') }, icon('file-text', 13), ' Files'),
-      el('button', { type: 'button', class: 'plain', onclick: () => ui.setFacet('usage') }, icon('chart-column', 13), ' Usage'),
       prUrl && el('a', { class: 'button-link', href: prUrl, target: '_blank', rel: 'noopener noreferrer' }, icon('external-link', 13), ` PR #${prNumber}`),
       row.canSyncPr && !delivery && el('button', {
         type: 'button', class: 'plain',
@@ -845,7 +813,7 @@ function workbenchSection (project, workbench) {
           el('p', { class: 'hint' }, 'No work items or tasks in this project yet.'),
           el('div', { class: 'actions' },
             el('button', { type: 'button', 'data-focus': 'wb-empty-import', onclick: () => setImporting(true, 'wb-empty-import') }, icon('download', 13), ' Import GitHub issue'),
-            el('button', { type: 'button', class: 'plain', onclick: () => ui.setFacet('tasks') }, icon('play', 13), ' New task')))
+            el('button', { type: 'button', class: 'plain', onclick: () => ui.newTask() }, icon('play', 13), ' New task')))
         : el('div', { class: 'ws-table-wrap', role: 'region', 'aria-label': 'Project queue', tabindex: '0' },
           el('table', { class: 'wb-table' },
             el('colgroup', {},
@@ -939,23 +907,15 @@ function workbenchSection (project, workbench) {
             cockpit.preselectWorkItems(readyIds)
             ui.setFacet('cockpit')
           }
-        }, icon('workflow', 13), state.checkedItemIds.length ? ` Launch ${state.checkedItemIds.length} in Cockpit` : ' Pilot queue'),
-        el('button', {
-          type: 'button', class: 'plain', 'data-focus': 'wb-btn-import',
-          onclick: () => setImporting(!state.importing, 'wb-btn-import')
-        }, icon('download', 13), ' Import issue'),
-        el('button', {
-          type: 'button', class: 'plain',
-          onclick: () => { ui.setFacet('tasks'); setTimeout(() => $('instruction')?.focus(), 500) }
-        }, icon('plus', 13), ' New task')),
+        }, icon('play', 13), state.checkedItemIds.length ? ` Launch ${state.checkedItemIds.length} in Cockpit` : ' Pilot queue')),
       tableContent),
     workbenchDetailPane(project, selected, workbench?.environments ?? []))
 }
 
-function overviewPage (project, summary, overview, { sharedTasks, workbench }) {
-  const { el } = ui
+function overviewPage (project, summary, overview, { workbench }) {
   return [
     state.manager && !summary.manager && managerForm(project, summary, overview),
+    tiles(project, summary, overview),
     readinessStrip(project, workbench),
     state.importing && work.githubImportPanel(project.id, {
       compact: true,
@@ -972,16 +932,7 @@ function overviewPage (project, summary, overview, { sharedTasks, workbench }) {
       }
     }),
     workbenchSection(project, workbench),
-    tiles(project, summary, overview),
-    managerCard(summary, overview),
-    sharedTaskCard(sharedTasks),
-    el('div', { class: 'ws-cols' },
-      el('section', { class: 'ws-card' }, el('h3', {}, 'Agents and tasks', el('span', { class: 'grow' }),
-        el('button', { class: 'ib go', title: 'New task', 'aria-label': 'New task', onclick: () => { ui.setFacet('tasks'); setTimeout(() => $('instruction')?.focus(), 500) } }, icon('plus', 14))),
-        taskList(summary, overview)),
-      el('section', { class: 'ws-card' }, el('h3', {}, 'Repositories', el('span', { class: 'grow' }),
-        el('button', { class: 'ib go', title: 'Add a repository', 'aria-label': 'Add a repository', onclick: () => openSection('repositories') }, icon('plus', 14))),
-        repositoryList(project, summary)))
+    managerCard(summary, overview)
   ]
 }
 
@@ -1115,7 +1066,7 @@ function computersSection (project, summary, overview, { grantsData } = {}) {
   ]
 }
 
-function agentsPage (project, summary, overview) {
+function agentsPage (project, summary, overview, { sharedTasks }) {
   const { el } = ui
   const running = new Set(summary.active.map(a => a.id))
   const finished = overview.tasks.filter(t => !running.has(t.id) && ['succeeded', 'failed', 'cancelled', 'interrupted'].includes(t.status)).slice(0, 8)
@@ -1124,6 +1075,7 @@ function agentsPage (project, summary, overview) {
     managerCard(summary, overview),
     el('section', {}, el('h2', {}, 'Working now'),
       ...(summary.active.length ? summary.active.map(ui.activityCard) : [el('p', { class: 'hint' }, 'No agent of this project is working.')])),
+    sharedTaskCard(sharedTasks),
     finished.length > 0 && el('section', {}, el('h2', {}, 'Finished lately'),
       el('ul', { class: 'ws-list' }, finished.map(t => el('li', { class: 'link', onclick: () => ui.openProjectTask(t.id) },
         chipFor(t), el('div', { class: 'g' }, el('b', {}, `#${t.number} ${t.instruction.slice(0, 70)}`), el('small', {}, `${t.repository} · ${agoOf(t.updated_at ?? t.created_at)}`))))))
@@ -1169,7 +1121,7 @@ function spendCard (project) {
       rows.map(t => el('tr', {}, cells([t.key, t.attempts, `${dollars(t.usd)}${t.unpriced ? ` (${t.unpriced} unpriced)` : ''}`, tokens(t.totalTokens), runTime(t.seconds)]))),
       el('tr', { class: 'total' }, cells(['All', sum('attempts'), dollars(priced.length ? priced.reduce((total, t) => total + t.usd, 0) : null), tokens(sum('totalTokens')), runTime(sum('seconds'))])))
       : el('p', { class: 'hint' }, 'Nothing has been spent on this project yet.'),
-    el('p', { class: 'hint' }, 'A total counts only attempts that reported a reading. The costs of every project together are under Usage at the top of the site.'))
+    el('p', { class: 'hint' }, 'A total counts only attempts that reported a reading. The costs of every project together are under AI usage at the top of the site.'))
 }
 
 function memberCostsCard (project) {
@@ -1427,7 +1379,6 @@ const PAGES = {
   agents: agentsPage,
   settings: settingsPage
 }
-const TITLES = Object.fromEntries(FACETS.map(([id, , title]) => [id, title]))
 
 /** The cards of all projects, or the section of the chosen project that is drawn here. */
 export async function render (routeDetail = null) {
@@ -1441,7 +1392,7 @@ export async function render (routeDetail = null) {
   // A card asked for the form that starts a manager.
   if (projects.wanted.manager) { projects.wanted.manager = false; state.manager = true }
   const section = state.section
-  const sharedTasks = facet === 'overview'
+  const sharedTasks = facet === 'agents'
     ? (await ui.api(`/api/projects/${project.id}/shared-tasks`).catch(() => ({}))).tasks ?? [] : []
   const workbench = facet === 'overview'
     ? (await scope.open(ui.api, project.id, { force: true })).data ?? scope.snapshot() : null
@@ -1512,7 +1463,7 @@ export async function render (routeDetail = null) {
     : [base, shape, overview.devices.map(d => [d.id, d.online])]
   draw(`ws-${facet}`, signature, () => {
     const page = PAGES[facet](project, summary, overview, { members, sharedTasks, workbench, workflows, changes, grantsData }).filter(Boolean)
-    $('projects').replaceChildren(topBar(project, TITLES[facet], summary, { start: facet !== 'settings', overviewActions: facet === 'overview' }), ...page)
+    $('projects').replaceChildren(head(summary, { start: ['overview', 'agents'].includes(facet) }), ...page)
     // The form for a repository is shown for one computer once, when asked for.
     if (facet === 'settings' && state.section === 'repositories') { state.adding = false; state.addDevice = null }
   })

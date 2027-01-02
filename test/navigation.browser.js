@@ -1,7 +1,7 @@
 // Evaluate in MarkView Browser on Alpha / Settings / Costs after the stand smoke.
 // Run at phone width in both themes. The sum repository must have a numeric total.
 (() => {
-  const title = document.querySelector('#project-context')
+  const title = document.querySelector('#breadcrumbs li:nth-child(2) a')
   const views = document.querySelector('#views')
   const stage = document.querySelector('#stage')
   const table = stage.querySelector('.ws-card table')

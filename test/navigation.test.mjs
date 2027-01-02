@@ -129,7 +129,7 @@ test('F33 REQ-001/003 & Z8: two real web/app.js windows keep Costs, Tasks, draft
     const right = await browser.openWindow({ url: '/#/projects/' + b + '/tasks', cookie: ownerCookie })
 
     await left.waitFor(`return !document.getElementById('stage').hidden && !document.getElementById('projects').hidden && document.querySelector('.ws-tabs [data-focus="section-costs"][aria-selected="true"]')`, 'left on Alpha Costs')
-    await right.waitFor(`return !document.getElementById('stage').hidden && !document.getElementById('app').hidden && document.getElementById('project-context').textContent === 'Beta'`, 'right on Beta Tasks')
+    await right.waitFor(`return !document.getElementById('stage').hidden && !document.getElementById('app').hidden && document.querySelectorAll('#breadcrumbs li')[1]?.textContent === 'Beta'`, 'right on Beta Tasks')
 
     // M2: legacy localStorage keys were removed.
     const ls = browser.readLocalStorage()
@@ -140,14 +140,14 @@ test('F33 REQ-001/003 & Z8: two real web/app.js windows keep Costs, Tasks, draft
     // Pass: reload both windows; each returns to its own screen, never collapsing to one project.
     await left.reload()
     await right.reload()
-    await left.waitFor(`return !document.getElementById('stage').hidden && document.querySelector('.ws-tabs [data-focus="section-costs"][aria-selected="true"]') && document.getElementById('project-context').textContent === 'Alpha'`, 'left restored Alpha Costs')
-    await right.waitFor(`return !document.getElementById('stage').hidden && !document.getElementById('app').hidden && document.getElementById('project-context').textContent === 'Beta'`, 'right restored Beta Tasks')
+    await left.waitFor(`return !document.getElementById('stage').hidden && document.querySelector('.ws-tabs [data-focus="section-costs"][aria-selected="true"]') && document.querySelectorAll('#breadcrumbs li')[1]?.textContent === 'Alpha'`, 'left restored Alpha Costs')
+    await right.waitFor(`return !document.getElementById('stage').hidden && !document.getElementById('app').hidden && document.querySelectorAll('#breadcrumbs li')[1]?.textContent === 'Beta'`, 'right restored Beta Tasks')
 
     // REQ-001.1: both windows open Alpha Tasks, enter different drafts and filters, reload both, and verify independence.
     await left.eval(`location.hash = '#/projects/' + arg + '/tasks'`, a)
     await right.eval(`location.hash = '#/projects/' + arg + '/tasks'`, a)
-    await left.waitFor(`return !document.getElementById('app').hidden && document.getElementById('project-context').textContent === 'Alpha' && document.getElementById('repository').options.length > 0`, 'left on Alpha Tasks')
-    await right.waitFor(`return !document.getElementById('app').hidden && document.getElementById('project-context').textContent === 'Alpha' && document.getElementById('repository').options.length > 0`, 'right on Alpha Tasks')
+    await left.waitFor(`return !document.getElementById('app').hidden && document.querySelectorAll('#breadcrumbs li')[1]?.textContent === 'Alpha' && document.getElementById('repository').options.length > 0`, 'left on Alpha Tasks')
+    await right.waitFor(`return !document.getElementById('app').hidden && document.querySelectorAll('#breadcrumbs li')[1]?.textContent === 'Alpha' && document.getElementById('repository').options.length > 0`, 'right on Alpha Tasks')
 
     await left.eval(`
       const instr = document.getElementById('instruction')
@@ -179,7 +179,7 @@ test('F33 REQ-001/003 & Z8: two real web/app.js windows keep Costs, Tasks, draft
 
     // REQ-003.2: real history Back & Forward traversal in right window leaves left untouched.
     await right.eval(`history.back()`)
-    await right.waitFor(`return location.hash === '#/projects/' + arg + '/tasks' && document.getElementById('project-context').textContent === 'Beta'`, 'right back to Beta Tasks', 10000, b)
+    await right.waitFor(`return location.hash === '#/projects/' + arg + '/tasks' && document.querySelectorAll('#breadcrumbs li')[1]?.textContent === 'Beta'`, 'right back to Beta Tasks', 10000, b)
     assert.equal(await right.eval(`return document.getElementById('instruction').value`), '', 'enterRoute reset draft for Beta')
     await right.eval(`history.forward()`)
     await right.waitFor(`return location.hash === '#/projects/' + arg + '/tasks' && document.getElementById('instruction').value === 'right alpha draft'`, 'right forward back to Alpha Tasks', 10000, a)
@@ -202,9 +202,9 @@ test('F33 REQ-001/003 & Z8: two real web/app.js windows keep Costs, Tasks, draft
     await left.eval(`location.hash = '#/tasks/' + arg`, task)
     await new Promise(r => setTimeout(r, 40))
     await left.eval(`location.hash = '#/projects/' + arg + '/settings/costs'`, b)
-    await left.waitFor(`return location.hash === '#/projects/' + arg + '/settings/costs' && !document.getElementById('projects').hidden && document.getElementById('project-context').textContent === 'Beta'`, 'navigated to Beta Costs', 10000, b)
+    await left.waitFor(`return location.hash === '#/projects/' + arg + '/settings/costs' && !document.getElementById('projects').hidden && document.querySelectorAll('#breadcrumbs li')[1]?.textContent === 'Beta'`, 'navigated to Beta Costs', 10000, b)
     await new Promise(r => setTimeout(r, 450))
-    assert.equal(await left.eval(`return !document.getElementById('projects').hidden && document.getElementById('project-context').textContent === 'Beta'`), true, 'stale slow task fetch did not overwrite Beta Costs')
+    assert.equal(await left.eval(`return !document.getElementById('projects').hidden && document.querySelectorAll('#breadcrumbs li')[1]?.textContent === 'Beta'`), true, 'stale slow task fetch did not overwrite Beta Costs')
     await left.clearDelays()
   } finally {
     await browser.close()

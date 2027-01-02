@@ -1,3 +1,6 @@
+import { icon } from './icons.js'
+import { PLACES, moneyTabs, pageHead, sectionOf } from './layout.js'
+
 const METRICS = { usd: 'API equivalent', totalTokens: 'Tokens', requests: 'Requests', assistantSeconds: 'Assistant time' }
 const GROUPS = { project: 'Project', task: 'Task', item: 'Work item', model: 'Model', agent: 'Assistant', type: 'Type of work',
   operation: 'Operation', source: 'Started from', person: 'Initiator', computer: 'Computer', repository: 'Repository', billing: 'Billing' }
@@ -110,12 +113,10 @@ export async function usageDashboard (ui, { dollars, costView, fixedProject = ''
         el('small', {}, `${report.attempts.length ? state.offset + 1 : 0}–${state.offset + report.attempts.length} of ${report.totalAttempts}`),
         report.nextOffset != null && el('button', { class: 'plain', onclick: () => change({ offset: report.nextOffset }, true) }, 'Next page')))
 
-    const projectTitle = fixedProject ? overview.projects.find(p => p.id === fixedProject)?.name : null
     document.getElementById('usage').replaceChildren(el('div', { class: 'usage-dashboard' },
-      el('div', { class: 'ws-row wrap' },
-        el('h2', {}, projectTitle ? `${projectTitle} / AI usage` : 'AI usage'),
-        el('span', { class: 'grow' }),
-        fixedProject && el('button', { type: 'button', class: 'plain', onclick: () => ui.open('usage') }, 'All projects usage')),
+      pageHead(ui, fixedProject
+        ? { ...sectionOf('usage'), actions: [el('a', { class: 'button-link', href: `#/projects/${fixedProject}/settings/costs` }, icon('wallet', 13), ' Limits of the project')] }
+        : { ...PLACES.usage, tabs: moneyTabs(ui, 'usage') }),
       el('div', { class: 'usage-filters' },
         !fixedProject && select('Project', [['', 'All projects'], ...overview.projects.map(p => [p.id, p.name])], state.project,
           project => change({ project, key: null })),

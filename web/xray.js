@@ -407,7 +407,7 @@ function controlsBar (ws, redraw) {
 
   return el('section', { class: 'ws-card xr-controls', 'aria-label': 'X-Ray settings and revision' },
     el('div', { class: 'ws-row wrap' },
-      el('h2', {}, icon('compass', 15), ' Code X-Ray'),
+      el('h2', {}, 'Revision to analyse'),
       chip('Static · 0 model tokens', 'ok'),
       el('small', { class: 'hint' }, `${ws.analyzer.name} v${ws.analyzer.version} · schema v${ws.analyzer.schemaVersion}`),
       el('span', { class: 'grow' }),

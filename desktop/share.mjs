@@ -16,7 +16,7 @@ const shared = `${ui}shared/`
 
 const SHARED_FILES = [
   'style.css', 'appearance.js', 'themes.js', 'icons.js', 'backdrops', 'icons/app-192.png', 'NOTICES.txt',
-  'navigation.js', 'project-scope.js', 'workspace.js', 'projects.js', 'work.js', 'flow.js', 'usage.js',
+  'layout.js', 'navigation.js', 'project-scope.js', 'workspace.js', 'projects.js', 'work.js', 'flow.js', 'usage.js',
   'spend.js', 'discovery.js', 'calendar.js', 'health.js', 'outage.js', 'roles.js', 'worker-settings.js',
   'xray.js', 'xray-projections.js', 'cockpit.js', 'qa.js', 'discussions.js',
   'files.js', 'deployments.js'

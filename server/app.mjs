@@ -82,7 +82,7 @@ const COCKPIT = {
   '/voice.js': ['web/voice.js', 'text/javascript; charset=utf-8'],
   '/sw.js': ['web/sw.js', 'text/javascript; charset=utf-8'],
   ...Object.fromEntries(['appearance', 'themes', 'icons', 'backdrops/host', 'backdrops/signal', 'backdrops/dev',
-    'backdrops/nature', 'backdrops/science', 'outage', 'worker-settings', 'roles'].map(name => [`/${name}.js`, [`web/${name}.js`, 'text/javascript; charset=utf-8']])),
+    'backdrops/nature', 'backdrops/science', 'layout', 'outage', 'worker-settings', 'roles'].map(name => [`/${name}.js`, [`web/${name}.js`, 'text/javascript; charset=utf-8']])),
   '/manifest.webmanifest': ['web/manifest.webmanifest', 'application/manifest+json'],
   '/icons/app-192.png': ['web/icons/app-192.png', 'image/png'],
   '/icons/app-512.png': ['web/icons/app-512.png', 'image/png'],
