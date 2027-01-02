@@ -1207,6 +1207,16 @@ strong.code { font: 600 1.3rem var(--mono); letter-spacing: .15em; color: var(--
 .md-doc table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 12.5px; }
 .md-doc th, .md-doc td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; }
 .ck-preview { border-color: color-mix(in srgb, var(--blue) 45%, var(--line)); }
-.ck-ready-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ck-ready-list li { display: grid; grid-template-columns: minmax(0, 1fr) 7.5rem minmax(4.5rem, 11rem); align-items: center; gap: 6px 12px; }
+.ck-ready-list .ck-item-label { display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0; }
+.ck-ready-list .ck-item-num { flex: none; white-space: nowrap; }
+.ck-ready-list .ck-item-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ck-ready-list .ck-item-state { justify-self: start; }
+.ck-ready-list .ck-item-repo { text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 600px) {
+  .ck-ready-list li { grid-template-columns: minmax(0, 1fr) auto; }
+  .ck-ready-list .ck-item-title { white-space: normal; overflow-wrap: anywhere; }
+  .ck-ready-list .ck-item-repo { grid-column: 1 / -1; text-align: left; }
+}
 .disc-md p { margin: 4px 0; }
 .files-viewer { min-width: 0; overflow: auto; }

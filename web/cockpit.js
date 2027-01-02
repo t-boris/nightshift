@@ -282,10 +282,13 @@ export function renderPage (project, rerender) {
               state.preview = null
               rerender()
             })
-            return el('li', {},
-              el('label', { class: 'check' }, cb, el('strong', {}, `Item #${item.number}`), ` ${item.title}`),
-              el('span', { class: 'ws-chip wait' }, item.state),
-              el('small', {}, item.repository_name))
+            return el('li', { class: 'ck-ready-row' },
+              el('label', { class: 'check ck-item-label' },
+                cb,
+                el('strong', { class: 'ck-item-num' }, `Item #${item.number}`),
+                el('span', { class: 'ck-item-title', title: item.title }, item.title)),
+              el('span', { class: 'ws-chip wait ck-item-state', title: item.state }, item.state),
+              el('small', { class: 'ck-item-repo', title: item.repository_name }, item.repository_name))
           }))
         : el('p', { class: 'hint' }, 'No ready work items yet. Mark a work item ready in Work items or import a GitHub issue.')),
     el('div', { class: 'actions' },
