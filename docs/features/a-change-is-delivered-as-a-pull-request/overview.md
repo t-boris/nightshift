@@ -1,8 +1,8 @@
 ---
 type: feature
 id: a-change-is-delivered-as-a-pull-request
-title: P2.24 · F92 A change is delivered as a pull request
-status: backlog
+title: P2.24 · F92 A change is delivered as a pull request · Wave 1 pilot
+status: done
 owner: Boris Tsekinovsky
 created: 2026-12-30
 provenance: "Created by an AI agent through MarkView from Second-wave review 2026-12-30: owner uses GitHub for everything; server/delivery.mjs merges by a local squash; no code opens a pull request; a workflow run leaves the work item in \"implementing\"; F61 REQ-002 merge modes"
@@ -21,9 +21,10 @@ understanding:
 schema: 1
 ui_change: yes
 priority: high
+updated: 2027-01-01
 ---
 
-# P2.24 · F92 A change is delivered as a pull request
+# P2.24 · F92 A change is delivered as a pull request · Wave 1 pilot
 
 ## Idea
 
@@ -42,3 +43,7 @@ priority: high
 ## Problem
 
 ## Scope
+
+## Preview
+
+[Open the HTML preview](preview/index.html)

@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>F111 · End-to-End QA, Sandboxed Prototypes &amp; UI Preview — UI Preview</title>
+  <style>
+    :root { --bg: #1e1e1e; --side: #252526; --text: #d4d4d4; --dim: #9aa0a6; --bright: #fff; --line: #3c3c3c; --blue: #569cd6; --green: #4ec9b0; --yellow: #dcdcaa; --red: #f44747; --mono: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+    header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 16px; background: var(--side); border-bottom: 2px solid var(--blue); }
+    header strong { color: var(--bright); }
+    nav { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+    nav button { padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--text); cursor: pointer; font: inherit; font-size: 12px; }
+    nav button[aria-pressed="true"] { background: #37373d; border-color: var(--blue); color: var(--bright); font-weight: 600; }
+    main { max-width: 960px; margin: 16px auto; padding: 0 14px; display: grid; gap: 12px; }
+    .card { padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--side); }
+    .card h2 { margin: 0 0 8px; font-size: 15px; color: var(--bright); }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
+    .chip { display: inline-block; padding: 2px 8px; border-radius: 99px; font-size: 11px; font-weight: 600; background: rgba(255,255,255,.08); }
+    .ok { color: var(--green); } .bad { color: var(--red); } .warn { color: var(--yellow); }
+    pre { margin: 8px 0 0; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: #141414; color: #c8c8c8; font-family: var(--mono); font-size: 12px; overflow: auto; }
+  </style>
+</head>
+<body>
+  <header>
+    <strong>P3.23 · F111 A browser the agents drive (E2E QA, Safe Prototype &amp; UI Preview)</strong>
+    <nav aria-label="QA and preview views">
+      <button type="button" data-s="qa_fail" aria-pressed="true">QA failure + Bug + Redaction</button>
+      <button type="button" data-s="qa_export" aria-pressed="false">Replay Passed + Playwright Export</button>
+      <button type="button" data-s="preview" aria-pressed="false">Sandboxed Prototype &amp; Visual Diff</button>
+    </nav>
+  </header>
+  <main id="view"></main>
+  <script>
+    const STATES = {
+      qa_fail: {
+        title: 'Wave 1 API & Web QA Run · Failed at step 4',
+        chips: [['Browser opt-in: off by default', 'warn'], ['Allowlist enforced across redirects', 'ok'], ['Linked Bug #7 created in own project', 'bad']],
+        body: 'Step 1 GET /api/version -> 200 OK (SHA 7c6da59b642f matched)\nStep 2 GET /api/health -> 200 OK (ready: true)\nStep 3 GET /secret-echo -> 200 OK (Set-Cookie & Bearer tokens redacted)\nStep 4 GET /flaky -> 500 Internal Server Error (expected 200)\nAction: File linked bug in this project (idempotent; cross-project target refused 409).'
+      },
+      qa_export: {
+        title: 'Replay Passed · Standalone Playwright Regression Export',
+        chips: [['4/4 steps passed', 'ok'], ['SHA 7c6da59b642f verified', 'ok'], ['Secret scanner: 0 leaks', 'ok']],
+        body: 'Generated files:\n- wave-1-api-smoke.spec.mjs\n- playwright.config.mjs\n- README.md\nRun locally: npx playwright test --config=playwright.config.mjs wave-1-api-smoke.spec.mjs'
+      },
+      preview: {
+        title: 'Sandboxed HTML Prototype & Before/After UI Preview Diff',
+        chips: [['iframe sandbox="allow-scripts" (no allow-same-origin)', 'ok'], ['Pinned SHA 7c6da59b642f', 'ok'], ['Visual diff: 4/256 px delta highlighted', 'warn']],
+        body: 'Prototype iframe runs without cookies, parent DOM access, or Tauri IPC.\nUI Preview snapshots compare exact before/after PNGs on allowlisted test data with route, viewport, seed, and SHA metadata.'
+      }
+    }
+    function render (key) {
+      const s = STATES[key]
+      const view = document.getElementById('view')
+      view.replaceChildren()
+      const card = document.createElement('section')
+      card.className = 'card'
+      const h2 = document.createElement('h2')
+      h2.textContent = s.title
+      const row = document.createElement('div')
+      row.className = 'row'
+      for (const [label, cls] of s.chips) {
+        const span = document.createElement('span')
+        span.className = `chip ${cls}`
+        span.textContent = label
+        row.append(span)
+      }
+      const pre = document.createElement('pre')
+      pre.textContent = s.body
+      card.append(h2, row, pre)
+      view.append(card)
+      for (const btn of document.querySelectorAll('nav button')) {
+        btn.setAttribute('aria-pressed', String(btn.dataset.s === key))
+      }
+    }
+    for (const btn of document.querySelectorAll('nav button')) {
+      btn.addEventListener('click', () => render(btn.dataset.s))
+    }
+    render('qa_fail')
+  </script>
+</body>
+</html>

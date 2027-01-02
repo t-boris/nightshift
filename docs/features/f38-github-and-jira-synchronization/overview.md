@@ -1,8 +1,8 @@
 ---
 type: feature
 id: f38-github-and-jira-synchronization
-title: P2.23 · F38 GitHub issues and work items
-status: backlog
+title: P2.23 · F38 GitHub issues and work items · Wave 1 pilot
+status: done
 owner: Boris Tsekinovsky
 created: 2026-12-29
 provenance: Created by an AI agent through MarkView from NS-07B · V06 · docs/architecture/orders.md
@@ -21,10 +21,10 @@ understanding:
 schema: 1
 ui_change: yes
 priority: high
-updated: 2026-12-30
+updated: 2027-01-01
 ---
 
-# P2.23 · F38 GitHub issues and work items
+# P2.23 · F38 GitHub issues and work items · Wave 1 pilot
 
 ## Idea
 

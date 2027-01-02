@@ -42,7 +42,8 @@ for(const f of entries) {
     assert.equal(f.priority,plans[f.level])
     assert.equal(f.rank,'P'+f.level+'.'+String(++ranks[f.level]).padStart(2,'0'))
   }
-  assert(spec.includes('title: '+f.rank+' · F'+f.n+' '+f.title+'\n'),file)
+  const title = spec.match(/^title: (.+)$/m)?.[1]
+  assert.equal(title?.replace(/ · Wave [1-9]\d* pilot$/, ''), `${f.rank} · F${f.n} ${f.title}`, file)
   assert(spec.includes('**Delivery**  '+f.rank+' · '),file)
   const row=roadmap.indexOf('| '+f.rank+' | [F'+f.n+' ')
   assert(row>lastRow,'Missing or misordered backlog row for '+f.rank)

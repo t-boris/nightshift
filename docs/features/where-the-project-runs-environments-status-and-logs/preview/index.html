@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>F110 · Environments, Revision Verification &amp; Logs — UI Preview</title>
+  <style>
+    :root { --bg: #1e1e1e; --side: #252526; --text: #d4d4d4; --dim: #9aa0a6; --bright: #fff; --line: #3c3c3c; --blue: #569cd6; --green: #4ec9b0; --yellow: #dcdcaa; --red: #f44747; --mono: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+    header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 16px; background: var(--side); border-bottom: 2px solid var(--blue); }
+    header strong { color: var(--bright); }
+    nav { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+    nav button { padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--text); cursor: pointer; font: inherit; font-size: 12px; }
+    nav button[aria-pressed="true"] { background: #37373d; border-color: var(--blue); color: var(--bright); font-weight: 600; }
+    main { max-width: 960px; margin: 16px auto; padding: 0 14px; display: grid; gap: 12px; }
+    .card { padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--side); }
+    .card h2 { margin: 0 0 8px; font-size: 15px; color: var(--bright); }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
+    .chip { display: inline-block; padding: 2px 8px; border-radius: 99px; font-size: 11px; font-weight: 600; background: rgba(255,255,255,.08); }
+    .ok { color: var(--green); } .bad { color: var(--red); } .warn { color: var(--yellow); }
+    code, pre { font-family: var(--mono); font-size: 12px; }
+    pre { margin: 8px 0 0; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: #141414; color: #c8c8c8; overflow: auto; }
+  </style>
+</head>
+<body>
+  <header>
+    <strong>P3.22 · F110 Where the project runs, with environments, status and logs</strong>
+    <nav aria-label="Environment observation states">
+      <button type="button" data-s="matched" aria-pressed="true">Matched SHA + Pass</button>
+      <button type="button" data-s="mismatch" aria-pressed="false">Healthy wrong SHA</button>
+      <button type="button" data-s="unhealthy" aria-pressed="false">Unreachable / No stale mask</button>
+    </nav>
+  </header>
+  <main id="view"></main>
+  <script>
+    const STATES = {
+      matched: {
+        env: 'wave1-preview (preview)',
+        url: 'http://127.0.0.1:4317',
+        reader: 'Mac-Alice (online, read-only probe)',
+        sha: ['SHA: matched (7c6da59b642f)', 'ok'],
+        smoke: ['Smoke: Pass (version + health)', 'ok'],
+        gate: ['Gate passed', 'ok'],
+        log: '[GET /api/version] 200 OK commit=7c6da59b642fd999f53b424212b8c155b9c4e0a5\n[GET /api/health] 200 OK {"ready":true}\n[redacted] authorization/cookie headers stripped'
+      },
+      mismatch: {
+        env: 'wave1-preview (preview)',
+        url: 'http://127.0.0.1:4317',
+        reader: 'Mac-Alice (online, read-only probe)',
+        sha: ['SHA: mismatch (expected 7c6da59b642f, observed 4cad6e81d00e)', 'bad'],
+        smoke: ['Smoke: Pass (service healthy)', 'ok'],
+        gate: ['Gate held: revision mismatch', 'bad'],
+        log: '[GET /api/version] 200 OK commit=4cad6e81d00e45a9aba93738b546e7a112442dce\n[GET /api/health] 200 OK {"ready":true}\nExact full-SHA comparison failed; gate remains held.'
+      },
+      unhealthy: {
+        env: 'wave1-preview (preview)',
+        url: 'http://127.0.0.1:4317',
+        reader: 'Mac-Alice (online, read-only probe)',
+        sha: ['SHA: matched (7c6da59b642f)', 'ok'],
+        smoke: ['Smoke: Failed (HTTP 503, ready=false)', 'bad'],
+        gate: ['Gate held: current observation failed (prior Pass ignored)', 'bad'],
+        log: '[GET /api/version] 200 OK commit=7c6da59b642fd999f53b424212b8c155b9c4e0a5\n[GET /api/health] 503 Service Unavailable {"ready":false}'
+      }
+    }
+    function render (key) {
+      const s = STATES[key]
+      const view = document.getElementById('view')
+      view.replaceChildren()
+      const card = document.createElement('section')
+      card.className = 'card'
+      const h2 = document.createElement('h2')
+      h2.textContent = s.env
+      const p = document.createElement('p')
+      p.textContent = `${s.url} · Reader Mac: ${s.reader}`
+      const row = document.createElement('div')
+      row.className = 'row'
+      for (const [label, cls] of [s.sha, s.smoke, s.gate]) {
+        const span = document.createElement('span')
+        span.className = `chip ${cls}`
+        span.textContent = label
+        row.append(span)
+      }
+      const pre = document.createElement('pre')
+      pre.textContent = s.log
+      card.append(h2, p, row, pre)
+      view.append(card)
+      for (const btn of document.querySelectorAll('nav button')) {
+        btn.setAttribute('aria-pressed', String(btn.dataset.s === key))
+      }
+    }
+    for (const btn of document.querySelectorAll('nav button')) {
+      btn.addEventListener('click', () => render(btn.dataset.s))
+    }
+    render('matched')
+  </script>
+</body>
+</html>

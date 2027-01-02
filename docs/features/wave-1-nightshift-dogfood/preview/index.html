@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Wave 1 · NightShift Dogfood — Project Workbench Preview</title>
+  <style>
+    :root {
+      --bg: #1e1e1e; --bg-side: #252526; --bg-hover: #2a2d2e; --bg-active: #37373d; --bg-banner: #1b1b1f;
+      --text: #d4d4d4; --dim: #9aa0a6; --bright: #fff; --line: #3c3c3c; --blue: #569cd6; --green: #4ec9b0;
+      --yellow: #dcdcaa; --orange: #ce9178; --red: #f44747; --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+    button { font: inherit; cursor: pointer; }
+    :focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+    .topbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 14px; background: var(--bg-side); border-bottom: 2px solid var(--blue); }
+    .topbar strong { color: var(--bright); }
+    .state-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+    .state-tabs button { padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--text); font-size: 12px; }
+    .state-tabs button[aria-pressed="true"] { background: var(--bg-active); border-color: var(--blue); color: var(--bright); font-weight: 600; }
+    .frame { max-width: 1400px; margin: 12px auto; padding: 0 12px; }
+    .frame.narrow { max-width: 390px; }
+    .shell { display: grid; grid-template-columns: 48px minmax(0, 1fr); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--bg); }
+    .frame.narrow .shell { grid-template-columns: minmax(0, 1fr); }
+    .rail { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 10px 4px; background: var(--bg-side); border-right: 1px solid var(--line); }
+    .frame.narrow .rail { flex-direction: row; border-right: 0; border-bottom: 1px solid var(--line); padding: 6px 8px; }
+    .rail span { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 6px; font-size: 11px; font-weight: 700; color: var(--dim); }
+    .rail span.cur { background: var(--bg-active); color: var(--bright); }
+    .main { padding: 12px; min-width: 0; display: grid; gap: 10px; }
+    .readiness { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg-side); align-items: center; }
+    .readiness .item small { display: block; color: var(--dim); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+    .readiness .item b { color: var(--bright); font-size: 12.5px; }
+    .readiness .cta { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+    .btn { padding: 5px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg-active); color: var(--bright); font-size: 12px; }
+    .btn.primary { background: #007acc; border-color: #007acc; font-weight: 600; }
+    .workbench { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(280px, 1fr); gap: 10px; align-items: start; }
+    .frame.narrow .workbench { grid-template-columns: minmax(0, 1fr); }
+    .table-wrap { max-height: 360px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--bg-side); }
+    table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 12px; }
+    thead th { position: sticky; top: 0; z-index: 2; background: var(--bg-banner); color: var(--dim); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; padding: 7px 8px; border-bottom: 1px solid var(--line); text-align: left; }
+    tbody td { padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    tbody tr { cursor: pointer; }
+    tbody tr:hover td { background: var(--bg-hover); }
+    tbody tr[aria-selected="true"] td { background: #264f78; color: var(--bright); }
+    .num { font-variant-numeric: tabular-nums; text-align: right; color: var(--dim); }
+    .badge { display: inline-block; padding: 1px 6px; border-radius: 99px; font-size: 11px; font-weight: 600; background: rgba(255,255,255,.08); }
+    .ok { color: var(--green); }
+    .bad { color: var(--red); }
+    .warn { color: var(--yellow); }
+    .run { color: var(--blue); }
+    .ib { width: 26px; height: 26px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); font-size: 11px; }
+    .detail { border: 1px solid var(--line); border-radius: 8px; padding: 12px; background: var(--bg-side); display: grid; gap: 8px; }
+    .detail h2 { margin: 0; font-size: 14px; color: var(--bright); overflow-wrap: anywhere; }
+    .meta-grid { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 3px 10px; font-size: 12px; margin: 0; }
+    .meta-grid dt { color: var(--dim); }
+    .meta-grid dd { margin: 0; overflow-wrap: anywhere; }
+    .log { margin: 0; padding: 8px; border-radius: 6px; background: #111; color: #d4d4d4; font: 11px/1.45 var(--mono); max-height: 140px; overflow: auto; white-space: pre-wrap; }
+    .frame.narrow table, .frame.narrow thead, .frame.narrow tbody, .frame.narrow tr, .frame.narrow td { display: block; }
+    .frame.narrow thead { display: none; }
+    .frame.narrow tbody tr { padding: 8px; border-bottom: 1px solid var(--line); }
+    .frame.narrow tbody td { border: 0; padding: 2px 0; white-space: normal; }
+    .frame.narrow tbody td::before { content: attr(data-label) ": "; color: var(--dim); font-weight: 600; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <strong>Wave 1 · NightShift Dogfood</strong>
+    <span>Project Workbench UI Preview</span>
+    <div class="state-tabs" role="toolbar" aria-label="Preview states">
+      <button type="button" data-state="ready" aria-pressed="true">Ready + 10 rows</button>
+      <button type="button" data-state="redci" aria-pressed="false">Red CI + Open log</button>
+      <button type="button" data-state="offline" aria-pressed="false">Offline Mac</button>
+      <button type="button" data-state="empty" aria-pressed="false">Empty project</button>
+      <button type="button" data-state="narrow" aria-pressed="false">Narrow 390px</button>
+    </div>
+  </header>
+  <div id="frame" class="frame">
+    <div class="shell">
+      <nav class="rail" aria-label="Project sections">
+        <span class="cur" title="Overview">OV</span>
+        <span title="Work items">WI</span>
+        <span title="Tasks">TK</span>
+        <span title="Workflows">WF</span>
+        <span title="Settings">ST</span>
+      </nav>
+      <main class="main">
+        <section id="readiness" class="readiness" aria-label="Project readiness"></section>
+        <div class="workbench">
+          <div id="table-panel" class="table-wrap" tabindex="0" role="region" aria-label="Project queue"></div>
+          <aside id="detail-panel" class="detail" aria-label="Selected item details"></aside>
+        </div>
+      </main>
+    </div>
+  </div>
+  <script>
+    const ROWS = [
+      { id: 'r1', issue: '#104', title: 'Import selected GitHub issue with checklist criteria and cross-account idempotency', state: 'review', tone: 'run', person: 'Boris · PR @t-boris', mac: 'Boris-MBP', ci: 'NightShift CI failed', ciTone: 'bad', branch: 'nightshift/task-41-a9c12e', sha: '7a91bc402f1e', pr: '#108', agent: 'Codex', log: '$ npm test -- test/project-members.test.mjs\nFAIL: NightShift CI reported exit 1 in check-delivery\nExpected PR head 7a91bc402f1e to match checked commit' },
+      { id: 'r2', issue: '#105', title: 'Compact project workbench with sticky headers, aligned tracks, tooltips and narrow-screen return to selected row', state: 'implementing', tone: 'run', person: 'Elena · PR @elena-dev', mac: 'Elena-Mac-Studio', ci: 'NightShift CI passed', ciTone: 'ok', branch: 'nightshift/task-42-f01e3c', sha: '3e2f11a98c44', pr: '#109', agent: 'Claude Code', log: '$ npm test -- test/navigation.test.mjs\nPASS: 14 tests passed' },
+      { id: 'r3', issue: '#106', title: 'Verify GitHub PR repo, branch and commit SHA before delivery reconciliation', state: 'done', tone: 'ok', person: 'Boris · PR @t-boris', mac: 'Boris-MBP', ci: 'Merged · CI passed', ciTone: 'ok', branch: 'nightshift/task-43-b771a0', sha: '908d42cc12a1', pr: '#110', agent: 'Codex', log: 'Merged on GitHub · merge commit 4f1a09c2b8 · Issue #106 closed' },
+      { id: 'r4', issue: '#107', title: 'Project readiness strip on site and Mac', state: 'ready', tone: 'warn', person: 'Boris', mac: 'Boris-MBP', ci: 'No PR yet', ciTone: 'warn', branch: '—', sha: '—', pr: '—', agent: '—', log: 'Prepared copy found in ~/work/NightShift/nightshift' },
+      { id: 'r5', issue: '#108', title: 'Add keyboard focus indicator on toolbar icons', state: 'checking', tone: 'run', person: 'Elena', mac: 'Elena-Mac-Studio', ci: 'Pending', ciTone: 'warn', branch: 'nightshift/task-44-09cd11', sha: '11a2b3c4d5e6', pr: '#111', agent: 'Codex', log: 'Waiting for NightShift CI check run' },
+      { id: 'r6', issue: '#109', title: 'Show distinct initiator, computer, agent and GitHub author on delivery card', state: 'review', tone: 'run', person: 'Boris · PR @t-boris', mac: 'Boris-MBP', ci: 'NightShift CI passed', ciTone: 'ok', branch: 'nightshift/task-45-3d21af', sha: '551c2e3a4b90', pr: '#112', agent: 'Codex', log: 'Approved by @elena-dev on 551c2e3a4b90' },
+      { id: 'r7', issue: '#110', title: 'Preserve F33 tab state and breadcrumb return from computer logs', state: 'done', tone: 'ok', person: 'Boris', mac: 'Boris-MBP', ci: 'Merged · CI passed', ciTone: 'ok', branch: 'nightshift/task-46-66ab01', sha: '66ab01fe2234', pr: '#113', agent: 'Codex', log: 'All F33 navigation tests green' },
+      { id: 'r8', issue: '#111', title: 'Reject mismatched repository URLs on GitHub issue import', state: 'done', tone: 'ok', person: 'Elena', mac: 'Elena-Mac-Studio', ci: 'Merged · CI passed', ciTone: 'ok', branch: 'nightshift/task-47-88cd12', sha: '88cd12ab4410', pr: '#114', agent: 'Codex', log: 'Cross-repo import rejected with 409' },
+      { id: 'r9', issue: '#112', title: 'Expose executor log tail in Mac readiness card', state: 'ready', tone: 'warn', person: 'Boris', mac: 'Boris-MBP', ci: 'No PR yet', ciTone: 'warn', branch: '—', sha: '—', pr: '—', agent: '—', log: 'Ready for assignment' },
+      { id: 'r10', issue: '#113', title: 'Keep narrow-screen detail return focus on selected row', state: 'review', tone: 'run', person: 'Elena', mac: 'Elena-Mac-Studio', ci: 'NightShift CI passed', ciTone: 'ok', branch: 'nightshift/task-48-aa109f', sha: 'aa109f776655', pr: '#115', agent: 'Codex', log: 'Verified at 390px viewport' }
+    ];
+    let currentState = 'ready';
+    let selectedId = 'r1';
+    let narrowDetailOpen = false;
+    function render() {
+      const frame = document.getElementById('frame');
+      frame.classList.toggle('narrow', currentState === 'narrow');
+      document.querySelectorAll('[data-state]').forEach(btn => btn.setAttribute('aria-pressed', String(btn.dataset.state === currentState)));
+      const readiness = document.getElementById('readiness');
+      const isOffline = currentState === 'offline';
+      const isEmpty = currentState === 'empty';
+      readiness.innerHTML =
+        '<div class="item"><small>Repository</small><b>' + (isEmpty ? 'No repository bound' : 't-boris/nightshift') + '</b></div>' +
+        '<div class="item"><small>Computer &amp; Folder</small><b>' + (isOffline ? 'Boris-MBP (offline) · ~/work/NightShift' : 'Boris-MBP (online) · ~/work/NightShift') + '</b></div>' +
+        '<div class="item"><small>Sign-in &amp; Executor</small><b>' + (isOffline ? 'Signed in · Executor offline' : 'Signed in · Codex ready') + '</b></div>' +
+        '<div class="cta"><button class="btn primary" type="button">' + (isEmpty ? 'Add repository' : isOffline ? 'Open computer' : 'Import GitHub issue') + '</button><button class="btn" type="button">Recheck</button><button class="btn" type="button">Log</button></div>';
+      const tablePanel = document.getElementById('table-panel');
+      const detailPanel = document.getElementById('detail-panel');
+      if (isEmpty) {
+        tablePanel.innerHTML = '<div style="padding:18px;color:var(--dim)">No issues or tasks in this project yet. Connect a GitHub repository and import an issue to begin.</div>';
+        detailPanel.innerHTML = '<h2>Nothing selected</h2><p style="margin:0;color:var(--dim)">Select a row to inspect PR status, CI checks, and execution logs.</p>';
+        return;
+      }
+      const hideTable = currentState === 'narrow' && narrowDetailOpen;
+      const hideDetail = currentState === 'narrow' && !narrowDetailOpen;
+      tablePanel.hidden = hideTable;
+      detailPanel.hidden = hideDetail;
+      const rowsHtml = ROWS.map(r =>
+        '<tr data-id="' + r.id + '" aria-selected="' + String(r.id === selectedId) + '">' +
+          '<td class="num" data-label="Issue">' + r.issue + '</td>' +
+          '<td data-label="Title" title="' + r.title + '">' + r.title + '</td>' +
+          '<td data-label="State"><span class="badge ' + r.tone + '">' + r.state + '</span></td>' +
+          '<td data-label="Person">' + r.person + '</td>' +
+          '<td data-label="Computer">' + (isOffline ? r.mac + ' (offline)' : r.mac) + '</td>' +
+          '<td data-label="CI / PR"><span class="badge ' + r.ciTone + '">' + r.ci + '</span></td>' +
+          '<td data-label="Actions"><button class="ib" title="Open log" aria-label="Open log for ' + r.issue + '">L</button> <button class="ib" title="Open PR" aria-label="Open PR for ' + r.issue + '">PR</button></td>' +
+        '</tr>'
+      ).join('');
+      tablePanel.innerHTML =
+        '<table><thead><tr><th scope="col" style="width:58px">Issue</th><th scope="col">Title</th><th scope="col" style="width:92px">State</th><th scope="col" style="width:130px">Person</th><th scope="col" style="width:115px">Computer</th><th scope="col" style="width:132px">CI / PR</th><th scope="col" style="width:74px">Actions</th></tr></thead><tbody>' + rowsHtml + '</tbody></table>';
+      tablePanel.querySelectorAll('tbody tr').forEach(tr => {
+        tr.addEventListener('click', () => {
+          selectedId = tr.dataset.id;
+          if (currentState === 'narrow') narrowDetailOpen = true;
+          render();
+        });
+      });
+      const sel = ROWS.find(r => r.id === selectedId) || ROWS[0];
+      detailPanel.innerHTML =
+        (currentState === 'narrow' ? '<button class="btn" id="back-row" type="button">← Back to list</button>' : '') +
+        '<h2>' + sel.issue + ' · ' + sel.title + '</h2>' +
+        '<dl class="meta-grid">' +
+          '<dt>Initiator / GitHub</dt><dd>' + sel.person + '</dd>' +
+          '<dt>Computer / Agent</dt><dd>' + sel.mac + ' · ' + sel.agent + '</dd>' +
+          '<dt>Branch / SHA</dt><dd><code>' + sel.branch + '</code> · <code>' + sel.sha + '</code></dd>' +
+          '<dt>Pull Request / CI</dt><dd>' + sel.pr + ' · <span class="badge ' + sel.ciTone + '">' + sel.ci + '</span></dd>' +
+        '</dl>' +
+        '<pre class="log">' + sel.log + '</pre>';
+      const backBtn = document.getElementById('back-row');
+      if (backBtn) backBtn.addEventListener('click', () => { narrowDetailOpen = false; render(); });
+    }
+    document.querySelectorAll('[data-state]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        currentState = btn.dataset.state;
+        if (currentState === 'redci') selectedId = 'r1';
+        narrowDetailOpen = false;
+        render();
+      });
+    });
+    render();
+  </script>
+</body>
+</html>
